@@ -35,6 +35,8 @@ pub struct MarblesWidget {
     model: SharedModel,
     /// Re-used buffer for draining transport — avoids re-allocating each frame.
     msg_buf: Vec<PeerMsg>,
+    /// Shared with the QR child so we can hide it once the phone connects.
+    qr_visible: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl MarblesWidget {
@@ -44,8 +46,9 @@ impl MarblesWidget {
         diagnostics_window: Box<dyn Widget>,
     ) -> Self {
         let qr_text = model.borrow().phone_url_with_peer();
+        let qr_visible = std::rc::Rc::new(std::cell::Cell::new(true));
         let children: Vec<Box<dyn Widget>> = vec![
-            Box::new(QrWidget::new(qr_text)),
+            Box::new(QrWidget::new(qr_text, qr_visible.clone())),
             menu_bar,
             diagnostics_window,
         ];
@@ -54,7 +57,13 @@ impl MarblesWidget {
             children,
             model,
             msg_buf: Vec::new(),
+            qr_visible,
         }
+    }
+
+    fn sync_qr_visibility(&self) {
+        let show = !self.model.borrow().transport.borrow().is_connected();
+        self.qr_visible.set(show);
     }
 
     fn position_children(&mut self) {
@@ -206,26 +215,28 @@ impl MarblesWidget {
     fn paint_hud(&self, ctx: &mut dyn DrawCtx) {
         let model = self.model.borrow();
         let h = self.bounds.height;
-
-        // Drop-shadow card behind the QR child. The QR widget itself sits
-        // on top of this and is rendered by the framework after `paint()`
-        // returns (children paint above their parent).
         let w = self.bounds.width;
-        let badge_size = 180.0_f64.min(w * 0.25).min(h * 0.35);
-        let pad = 16.0;
-        ctx.set_fill_color(Color::from_rgba8(255, 255, 255, 240));
-        ctx.begin_path();
-        ctx.rounded_rect(
-            w - badge_size - pad - 6.0,
-            h - badge_size - pad - 6.0,
-            badge_size + 12.0,
-            badge_size + 12.0,
-            8.0,
-        );
-        ctx.fill();
+
+        let connected = model.transport.borrow().is_connected();
+
+        // Drop-shadow card behind the QR child — only when the QR itself
+        // is showing. Once the phone connects we want both to disappear.
+        if !connected {
+            let badge_size = 180.0_f64.min(w * 0.25).min(h * 0.35);
+            let pad = 16.0;
+            ctx.set_fill_color(Color::from_rgba8(255, 255, 255, 240));
+            ctx.begin_path();
+            ctx.rounded_rect(
+                w - badge_size - pad - 6.0,
+                h - badge_size - pad - 6.0 - MENU_BAR_HEIGHT,
+                badge_size + 12.0,
+                badge_size + 12.0,
+                8.0,
+            );
+            ctx.fill();
+        }
 
         // Connection status pill.
-        let connected = model.transport.borrow().is_connected();
         let (label, fill) = if connected {
             ("Phone connected", Color::from_rgb8(46, 160, 67))
         } else {
@@ -272,6 +283,7 @@ impl Widget for MarblesWidget {
 
     fn paint(&mut self, ctx: &mut dyn DrawCtx) {
         self.step_simulation();
+        self.sync_qr_visibility();
         self.paint_scene_2d(ctx);
         self.paint_hud(ctx);
     }

@@ -2,6 +2,9 @@
 //! module is rasterised once and reused as a cached bitmap on subsequent
 //! frames. Cheap on the steady-state hot path even with hundreds of modules.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use agg_gui::color::Color;
 use agg_gui::draw_ctx::DrawCtx;
 use agg_gui::geometry::Size;
@@ -16,16 +19,20 @@ pub struct QrWidget {
     /// diverges, we invalidate the cache so the next paint re-rasterises.
     rasterised_text: String,
     cache: agg_gui::widget::BackbufferCache,
+    /// Shared visibility flag. The parent flips this when the phone
+    /// connects so the QR is hidden once it's served its purpose.
+    visible: Rc<Cell<bool>>,
 }
 
 impl QrWidget {
-    pub fn new<S: Into<String>>(text: S) -> Self {
+    pub fn new<S: Into<String>>(text: S, visible: Rc<Cell<bool>>) -> Self {
         Self {
             bounds: Rect::new(0.0, 0.0, 160.0, 160.0),
             children: Vec::new(),
             text: text.into(),
             rasterised_text: String::new(),
             cache: agg_gui::widget::BackbufferCache::new(),
+            visible,
         }
     }
 
@@ -67,6 +74,10 @@ impl Widget for QrWidget {
 
     fn hit_test(&self, _local_pos: agg_gui::Point) -> bool {
         false
+    }
+
+    fn is_visible(&self) -> bool {
+        self.visible.get()
     }
 
     fn layout(&mut self, available: Size) -> Size {
