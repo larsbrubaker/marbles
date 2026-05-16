@@ -77,11 +77,8 @@ async fn handle(mut sock: TcpStream) -> std::io::Result<()> {
     let mut writer = write_half;
     let want_favicon = request_line.split_whitespace().nth(1) == Some("/favicon.ico");
     if want_favicon {
-        let body = b"";
-        let response =
-            format!("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let response = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         writer.write_all(response.as_bytes()).await?;
-        let _ = writer.write_all(body).await;
     } else {
         let body = PHONE_HTML.as_bytes();
         let response = format!(
