@@ -105,10 +105,6 @@ fn main() {
             .expect("create window"),
     );
     agg_gui::set_device_scale(window.scale_factor());
-    // Mirror agg-gui's demo default: enable LCD subpixel text rendering at
-    // standard DPI. The Label widgets the UI uses honour this flag so all
-    // text gets per-channel coverage instead of grayscale outlines.
-    agg_gui::font_settings::set_lcd_enabled(agg_gui::device_scale() <= 1.25);
 
     let mut gpu = Gpu::new(window.clone());
 
