@@ -30,6 +30,8 @@ mod tests {
         let id = generate();
         assert!(id.starts_with("mb-"));
         assert_eq!(id.len(), 9);
-        assert!(id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
+        assert!(id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
     }
 }

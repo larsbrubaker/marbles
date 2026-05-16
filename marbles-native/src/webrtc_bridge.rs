@@ -77,9 +77,8 @@ async fn run_signaling(
             .collect()
     };
 
-    let url = format!(
-        "wss://0.peerjs.com/peerjs?key=peerjs&id={peer_id}&token={token}&version=1.5.4"
-    );
+    let url =
+        format!("wss://0.peerjs.com/peerjs?key=peerjs&id={peer_id}&token={token}&version=1.5.4");
     eprintln!("marbles signaling: opening {url}");
 
     let (ws_stream, _resp) = tokio_tungstenite::connect_async(&url)

@@ -12,8 +12,8 @@
 use agg_gui::color::Color;
 use agg_gui::draw_ctx::DrawCtx;
 use agg_gui::geometry::Size;
-use agg_gui::{Event, EventResult, Rect, Widget};
 use agg_gui::timestep::FIXED_DT;
+use agg_gui::{Event, EventResult, Rect, Widget};
 use web_time::Instant;
 
 use crate::net::protocol::PeerMsg;

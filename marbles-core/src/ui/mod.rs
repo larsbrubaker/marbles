@@ -51,11 +51,5 @@ pub fn build_marbles_app(phone_url: PhoneUrl) -> (App, MarblesAppHandles) {
     let root = MarblesWidget::new(model.clone());
     let app = App::new(Box::new(root));
 
-    (
-        app,
-        MarblesAppHandles {
-            model,
-            transport,
-        },
-    )
+    (app, MarblesAppHandles { model, transport })
 }

@@ -11,9 +11,7 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PeerMsg {
     /// Initial greeting from the phone once the data channel opens.
-    Hello {
-        phone_id: String,
-    },
+    Hello { phone_id: String },
     /// Accelerometer sample. Units are m/s² in the phone's device frame
     /// (gravity excluded — what `DeviceMotionEvent.acceleration` reports).
     /// Phone-flat == `(0, 0, 0)`.

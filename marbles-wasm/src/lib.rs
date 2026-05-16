@@ -12,10 +12,10 @@ use std::sync::Mutex;
 
 use agg_gui::{App, Modifiers, MouseButton};
 use demo_wgpu::{begin_frame, WgpuGfxCtx};
+use marbles_core::build_marbles_app;
 use marbles_core::net::protocol::PeerMsg;
 use marbles_core::net::transport::QueuedTransport;
 use marbles_core::ui::{MarblesAppHandles, PhoneUrl};
-use marbles_core::build_marbles_app;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
@@ -118,8 +118,7 @@ async fn init_wgpu_async() -> Result<WgpuInit, String> {
         .dyn_into::<web_sys::HtmlCanvasElement>()
         .map_err(|_| "#marbles-canvas is not a canvas")?;
 
-    let mut instance_desc =
-        wgpu::InstanceDescriptor::new_with_display_handle(Box::new(WebDisplay));
+    let mut instance_desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(WebDisplay));
     instance_desc.backends = wgpu::Backends::GL;
     let instance = wgpu::Instance::new(instance_desc);
     let surface = instance
