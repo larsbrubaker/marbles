@@ -18,13 +18,8 @@ use winit::event::{ElementState, Event, MouseScrollDelta, WindowEvent};
 use winit::event_loop::EventLoop;
 use winit::window::{Window, WindowAttributes};
 
+mod phone_server;
 mod webrtc_bridge;
-
-/// URL the QR will point the phone at. Public GitHub Pages copy of the
-/// `/phone` page is the simplest path — both the native game and the phone
-/// reach peerjs's signaling cloud over the internet and form a WebRTC
-/// connection over STUN.
-const PHONE_URL: &str = "https://larsbrubaker.github.io/marbles/phone.html";
 
 struct Gpu {
     device: Arc<wgpu::Device>,
@@ -113,13 +108,26 @@ fn main() {
 
     let mut gpu = Gpu::new(window.clone());
 
-    let phone_url = PhoneUrl(PHONE_URL.to_string());
-    let (mut app, handles) = build_marbles_app(phone_url);
+    // Tokio runtime hosts the local HTTP phone server + the WebRTC
+    // signaling client. Built before the event loop so we can resolve the
+    // LAN-reachable phone URL synchronously and pass it to the QR.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let phone_server = runtime
+        .block_on(phone_server::start())
+        .expect("start phone server");
+    eprintln!("Marbles phone URL: {}", phone_server.url);
+
+    let (mut app, handles) = build_marbles_app(PhoneUrl(phone_server.url.clone()));
 
     let peer_id = handles.model.borrow().peer_id.clone();
-    eprintln!("Marbles — peer id: {peer_id}");
-    eprintln!("Phone URL: {PHONE_URL}?peer={peer_id}");
-    let _bridge = webrtc_bridge::spawn(peer_id, handles.transport.clone());
+    eprintln!("Marbles peer id: {peer_id}");
+    eprintln!("Scan: {}?peer={peer_id}", phone_server.url);
+    let _bridge = webrtc_bridge::spawn_on(&runtime, peer_id, handles.transport.clone());
+    let _runtime_guard = runtime; // keep alive for the duration of the event loop
 
     let mut wgpu_ctx = WgpuGfxCtx::new(
         Arc::clone(&gpu.device),

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>Marbles controller</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #101218;
+        color: #e7e7e7;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        height: 100%;
+        overflow: hidden;
+        touch-action: none;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 20px;
+        padding: 24px;
+        box-sizing: border-box;
+        text-align: center;
+      }
+      h1 {
+        font-size: 36px;
+        margin: 0;
+      }
+      #start {
+        font-size: 22px;
+        padding: 24px 36px;
+        border-radius: 999px;
+        border: none;
+        background: #d24646;
+        color: white;
+        font-weight: 600;
+        box-shadow: 0 4px 24px rgba(210, 70, 70, 0.4);
+      }
+      #status {
+        font-size: 16px;
+        opacity: 0.8;
+        min-height: 1.4em;
+      }
+      .live {
+        font-size: 14px;
+        opacity: 0.65;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Marbles</h1>
+    <p id="status">Tap to start sending tilt</p>
+    <button id="start">Tap to start</button>
+    <p class="live" id="live"></p>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const peerId = params.get("peer");
+      const statusEl = document.getElementById("status");
+      const startBtn = document.getElementById("start");
+      const liveEl = document.getElementById("live");
+      function setStatus(t) { statusEl.textContent = t; }
+      if (!peerId) {
+        setStatus("Missing ?peer=<id> in URL — scan the QR from the game.");
+        startBtn.disabled = true;
+      }
+      async function requestMotionPermission() {
+        const ctor = window.DeviceMotionEvent;
+        if (ctor && typeof ctor.requestPermission === "function") {
+          try {
+            const result = await ctor.requestPermission();
+            return result === "granted";
+          } catch (err) { console.warn(err); return false; }
+        }
+        return true;
+      }
+      startBtn.addEventListener("click", async () => {
+        if (!peerId) return;
+        startBtn.disabled = true;
+        setStatus("Requesting motion permission…");
+        const ok = await requestMotionPermission();
+        if (!ok) { setStatus("Motion permission denied."); startBtn.disabled = false; return; }
+        setStatus("Connecting…");
+        const peer = new Peer({ debug: 1 });
+        let conn;
+        peer.on("open", () => {
+          conn = peer.connect(peerId, { reliable: false });
+          conn.on("open", () => {
+            setStatus("Connected — tilt the phone.");
+            try { conn.send(JSON.stringify({ type: "hello", phone_id: peer.id })); }
+            catch (err) { console.warn(err); }
+          });
+          conn.on("close", () => setStatus("Disconnected"));
+          conn.on("error", (err) => { console.warn(err); setStatus("Error: " + (err.type || err)); });
+        });
+        peer.on("error", (err) => { console.warn(err); setStatus("peerjs error: " + (err.type || err)); });
+        let lastSend = 0;
+        window.addEventListener("devicemotion", (ev) => {
+          const accel = ev.acceleration;
+          if (!accel) return;
+          const now = performance.now();
+          if (now - lastSend < 16) return;
+          lastSend = now;
+          const ax = accel.x || 0, ay = accel.y || 0, az = accel.z || 0;
+          liveEl.textContent = "tilt: " + ax.toFixed(2) + ", " + ay.toFixed(2) + ", " + az.toFixed(2);
+          const payload = JSON.stringify({ type: "tilt", ax, ay, az, t_ms: now });
+          if (conn && conn.open) conn.send(payload);
+        });
+      });
+    </script>
+  </body>
+</html>
