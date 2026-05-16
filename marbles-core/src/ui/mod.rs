@@ -11,6 +11,7 @@ use agg_gui::App;
 
 pub mod game_model;
 pub mod marbles_widget;
+pub mod qr_widget;
 
 use crate::net::transport::{NullTransport, Transport};
 use game_model::{GameModel, SharedModel};

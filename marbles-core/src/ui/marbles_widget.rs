@@ -17,8 +17,12 @@ use agg_gui::timestep::FIXED_DT;
 use web_time::Instant;
 
 use crate::net::protocol::PeerMsg;
-use crate::render::qr;
 use crate::ui::game_model::SharedModel;
+use crate::ui::qr_widget::QrWidget;
+
+/// Z-index of the QR child inside `children` — only one child for now,
+/// but naming the slot keeps intent obvious if more land.
+const QR_CHILD_IDX: usize = 0;
 
 pub struct MarblesWidget {
     bounds: Rect,
@@ -30,11 +34,26 @@ pub struct MarblesWidget {
 
 impl MarblesWidget {
     pub fn new(model: SharedModel) -> Self {
+        let qr_text = model.borrow().phone_url_with_peer();
+        let children: Vec<Box<dyn Widget>> = vec![Box::new(QrWidget::new(qr_text))];
         Self {
             bounds: Rect::new(0.0, 0.0, 800.0, 600.0),
-            children: Vec::new(),
+            children,
             model,
             msg_buf: Vec::new(),
+        }
+    }
+
+    fn position_qr(&mut self) {
+        let w = self.bounds.width;
+        let h = self.bounds.height;
+        let size = 180.0_f64.min(w * 0.25).min(h * 0.35);
+        let pad = 16.0;
+        // Upper-right in Y-up coords: y is high.
+        let qr_rect = Rect::new(w - size - pad, h - size - pad, size, size);
+        if let Some(qr) = self.children.get_mut(QR_CHILD_IDX) {
+            qr.set_bounds(qr_rect);
+            let _ = qr.layout(Size::new(qr_rect.width, qr_rect.height));
         }
     }
 
@@ -149,24 +168,24 @@ impl MarblesWidget {
 
     fn paint_hud(&self, ctx: &mut dyn DrawCtx) {
         let model = self.model.borrow();
-        let w = self.bounds.width;
         let h = self.bounds.height;
 
-        // QR badge in upper-right.
+        // Drop-shadow card behind the QR child. The QR widget itself sits
+        // on top of this and is rendered by the framework after `paint()`
+        // returns (children paint above their parent).
+        let w = self.bounds.width;
         let badge_size = 180.0_f64.min(w * 0.25).min(h * 0.35);
-        let badge_pad = 16.0;
-        let badge = Rect::new(
-            w - badge_size - badge_pad,
-            h - badge_size - badge_pad,
-            badge_size,
-            badge_size,
-        );
-        // Backing card with rounded corners.
+        let pad = 16.0;
         ctx.set_fill_color(Color::from_rgba8(255, 255, 255, 240));
         ctx.begin_path();
-        ctx.rounded_rect(badge.x - 6.0, badge.y - 6.0, badge.width + 12.0, badge.height + 12.0, 8.0);
+        ctx.rounded_rect(
+            w - badge_size - pad - 6.0,
+            h - badge_size - pad - 6.0,
+            badge_size + 12.0,
+            badge_size + 12.0,
+            8.0,
+        );
         ctx.fill();
-        qr::draw(ctx, badge, &model.phone_url_with_peer());
 
         // Connection status pill.
         let connected = model.transport.borrow().is_connected();
@@ -180,7 +199,7 @@ impl MarblesWidget {
         ctx.rounded_rect(16.0, h - 36.0, 200.0, 24.0, 12.0);
         ctx.fill();
         ctx.set_fill_color(Color::from_rgb8(255, 255, 255));
-        ctx.fill_text_gsv(label, 24.0, h - 30.0, 12.0);
+        ctx.fill_text_gsv(label, 24.0, h - 30.0, 14.0);
     }
 }
 
@@ -198,6 +217,7 @@ impl Widget for MarblesWidget {
         self.model
             .borrow_mut()
             .resize_viewport(bounds.width as f32, bounds.height as f32);
+        self.position_qr();
     }
 
     fn children(&self) -> &[Box<dyn Widget>] {
