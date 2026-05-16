@@ -98,22 +98,61 @@
         });
         peer.on("error", (err) => { console.warn(err); setStatus("peerjs error: " + (err.type || err)); });
         let lastSend = 0;
+        let motionEvents = 0;
+        let tiltsSent = 0;
+        let gyrosSent = 0;
+        let firstSampleAt = 0;
+        // Watchdog: if no devicemotion event arrives within 2 seconds of
+        // the user tapping Start, surface why — common on plain HTTP
+        // (modern browsers require a secure context for DeviceMotion).
+        const motionWatchdog = setTimeout(() => {
+          if (motionEvents === 0) {
+            const protocolHint = window.location.protocol === "https:"
+              ? "Check phone-side motion permissions in Settings."
+              : "This page is served over plain HTTP. Most modern browsers require HTTPS for DeviceMotion. Either open the WASM build over GitHub Pages, or accept the mixed-content tradeoff on a permissive browser.";
+            liveEl.textContent = "No DeviceMotion events received yet. " + protocolHint;
+          }
+        }, 2000);
         window.addEventListener("devicemotion", (ev) => {
+          motionEvents += 1;
+          if (motionEvents === 1) firstSampleAt = performance.now();
           const accel = ev.accelerationIncludingGravity;
           const rot = ev.rotationRate;
           const now = performance.now();
-          if (now - lastSend < 16) return;
+          if (now - lastSend < 16) {
+            updateLive();
+            return;
+          }
           lastSend = now;
           if (accel) {
             const ax = accel.x || 0, ay = accel.y || 0, az = accel.z || 0;
-            liveEl.textContent = "accel: " + ax.toFixed(2) + ", " + ay.toFixed(2) + ", " + az.toFixed(2);
-            if (conn && conn.open) conn.send({ type: "tilt", ax, ay, az, t_ms: now });
+            if (conn && conn.open) {
+              conn.send({ type: "tilt", ax, ay, az, t_ms: now });
+              tiltsSent += 1;
+            }
           }
           if (rot && conn && conn.open) {
             const gx = rot.alpha || 0, gy = rot.beta || 0, gz = rot.gamma || 0;
             conn.send({ type: "gyro", gx, gy, gz, t_ms: now });
+            gyrosSent += 1;
           }
+          updateLive();
         });
+        function updateLive() {
+          const ageSec = firstSampleAt
+            ? ((performance.now() - firstSampleAt) / 1000).toFixed(1)
+            : "0.0";
+          const connState = conn && conn.open ? "open" : (conn ? "opening" : "no conn");
+          liveEl.textContent =
+            "motion: " + motionEvents +
+            "   tilt sent: " + tiltsSent +
+            "   gyro sent: " + gyrosSent +
+            "   conn: " + connState +
+            "   t: " + ageSec + "s";
+        }
+        // Suppress the unused-var warning the watchdog handle would
+        // otherwise emit in strict checkers.
+        void motionWatchdog;
       });
     </script>
   </body>

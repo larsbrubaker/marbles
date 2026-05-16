@@ -363,12 +363,16 @@ async fn build_peer_connection(
                 })
             }));
 
+            let stats = Arc::new(MessageStats::default());
+            let stats_for_msg = stats.clone();
             dc.on_message(Box::new(move |msg: DataChannelMessage| {
                 let queue = queue.clone();
+                let stats = stats_for_msg.clone();
                 Box::pin(async move {
                     let text = match std::str::from_utf8(&msg.data) {
                         Ok(t) => t,
                         Err(_) => {
+                            stats.record_non_utf8();
                             eprintln!(
                                 "marbles dc: dropped non-utf8 frame ({} bytes)",
                                 msg.data.len()
@@ -378,11 +382,13 @@ async fn build_peer_connection(
                     };
                     match PeerMsg::from_json(text) {
                         Some(parsed) => {
+                            stats.record_parsed(&parsed, text);
                             if let Ok(mut q) = queue.lock() {
                                 q.push(parsed);
                             }
                         }
                         None => {
+                            stats.record_unparseable();
                             eprintln!("marbles dc: dropped unparseable frame: {text}");
                         }
                     }
@@ -392,4 +398,76 @@ async fn build_peer_connection(
     }));
 
     Ok(pc)
+}
+
+/// Per-data-channel counters so we can confirm at the console whether
+/// `devicemotion` is actually firing on the phone. The first message of
+/// each variant logs verbatim; subsequent messages just bump counters
+/// and the running totals print once per second.
+#[derive(Default)]
+struct MessageStats {
+    tilt: std::sync::atomic::AtomicU64,
+    gyro: std::sync::atomic::AtomicU64,
+    hello: std::sync::atomic::AtomicU64,
+    bye: std::sync::atomic::AtomicU64,
+    unparseable: std::sync::atomic::AtomicU64,
+    non_utf8: std::sync::atomic::AtomicU64,
+    last_log_secs: std::sync::atomic::AtomicU64,
+    started_at: std::sync::OnceLock<std::time::Instant>,
+}
+
+impl MessageStats {
+    fn now_secs(&self) -> u64 {
+        let start = self.started_at.get_or_init(std::time::Instant::now);
+        start.elapsed().as_secs()
+    }
+
+    fn record_parsed(&self, msg: &PeerMsg, raw_first_line: &str) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (counter, kind) = match msg {
+            PeerMsg::Tilt { .. } => (&self.tilt, "tilt"),
+            PeerMsg::Gyro { .. } => (&self.gyro, "gyro"),
+            PeerMsg::Hello { .. } => (&self.hello, "hello"),
+            PeerMsg::Bye => (&self.bye, "bye"),
+        };
+        let prev = counter.fetch_add(1, Relaxed);
+        if prev == 0 {
+            eprintln!("marbles dc: first {kind} frame: {raw_first_line}");
+        }
+        self.maybe_log_totals();
+    }
+
+    fn record_unparseable(&self) {
+        self.unparseable
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.maybe_log_totals();
+    }
+
+    fn record_non_utf8(&self) {
+        self.non_utf8
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.maybe_log_totals();
+    }
+
+    fn maybe_log_totals(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let secs = self.now_secs();
+        let last = self.last_log_secs.load(Relaxed);
+        if secs == last {
+            return;
+        }
+        // Race-free enough — at worst two threads both log on the same
+        // second the first time around. We're a debug counter, not a
+        // metric system.
+        self.last_log_secs.store(secs, Relaxed);
+        eprintln!(
+            "marbles dc @ {secs}s: tilt={} gyro={} hello={} bye={} unparseable={} non-utf8={}",
+            self.tilt.load(Relaxed),
+            self.gyro.load(Relaxed),
+            self.hello.load(Relaxed),
+            self.bye.load(Relaxed),
+            self.unparseable.load(Relaxed),
+            self.non_utf8.load(Relaxed),
+        );
+    }
 }
