@@ -101,6 +101,22 @@ async fn run_signaling(
         }
     });
 
+    // peerjs's signaling server expects {"type":"HEARTBEAT"} every few
+    // seconds. Without it the server eventually evicts the peer — the
+    // phone then sees `peer-unavailable` when it tries to dial us, even
+    // though our TCP socket is still nominally open. peerjs's own client
+    // sends one every 5s; we mirror that.
+    let hb_tx = out_tx.clone();
+    let heartbeat_task = tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(5));
+        loop {
+            tick.tick().await;
+            if hb_tx.send(r#"{"type":"HEARTBEAT"}"#.to_string()).is_err() {
+                break;
+            }
+        }
+    });
+
     // We lazily build the PeerConnection on the first OFFER. The metadata
     // needed to format outbound envelopes (remote peer id, connectionId)
     // is captured per-callback at OFFER time and lives in the closures the
@@ -135,6 +151,7 @@ async fn run_signaling(
     }
 
     drop(out_tx);
+    heartbeat_task.abort();
     let _ = writer_task.await;
     Ok(())
 }
