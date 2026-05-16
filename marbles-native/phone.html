@@ -99,14 +99,20 @@
         peer.on("error", (err) => { console.warn(err); setStatus("peerjs error: " + (err.type || err)); });
         let lastSend = 0;
         window.addEventListener("devicemotion", (ev) => {
-          const accel = ev.acceleration;
-          if (!accel) return;
+          const accel = ev.accelerationIncludingGravity;
+          const rot = ev.rotationRate;
           const now = performance.now();
           if (now - lastSend < 16) return;
           lastSend = now;
-          const ax = accel.x || 0, ay = accel.y || 0, az = accel.z || 0;
-          liveEl.textContent = "tilt: " + ax.toFixed(2) + ", " + ay.toFixed(2) + ", " + az.toFixed(2);
-          if (conn && conn.open) conn.send({ type: "tilt", ax, ay, az, t_ms: now });
+          if (accel) {
+            const ax = accel.x || 0, ay = accel.y || 0, az = accel.z || 0;
+            liveEl.textContent = "accel: " + ax.toFixed(2) + ", " + ay.toFixed(2) + ", " + az.toFixed(2);
+            if (conn && conn.open) conn.send({ type: "tilt", ax, ay, az, t_ms: now });
+          }
+          if (rot && conn && conn.open) {
+            const gx = rot.alpha || 0, gy = rot.beta || 0, gz = rot.gamma || 0;
+            conn.send({ type: "gyro", gx, gy, gz, t_ms: now });
+          }
         });
       });
     </script>

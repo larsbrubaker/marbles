@@ -20,9 +20,14 @@ use crate::net::protocol::PeerMsg;
 use crate::ui::game_model::SharedModel;
 use crate::ui::qr_widget::QrWidget;
 
-/// Z-index of the QR child inside `children` — only one child for now,
-/// but naming the slot keeps intent obvious if more land.
+/// Indices into `children`. Painted in this order — later children land on
+/// top of earlier ones, and hit tests resolve in reverse.
 const QR_CHILD_IDX: usize = 0;
+const MENU_CHILD_IDX: usize = 1;
+const WINDOW_CHILD_IDX: usize = 2;
+
+/// Pixel height of the top menu bar strip.
+const MENU_BAR_HEIGHT: f64 = 28.0;
 
 pub struct MarblesWidget {
     bounds: Rect,
@@ -33,9 +38,17 @@ pub struct MarblesWidget {
 }
 
 impl MarblesWidget {
-    pub fn new(model: SharedModel) -> Self {
+    pub fn new(
+        model: SharedModel,
+        menu_bar: Box<dyn Widget>,
+        diagnostics_window: Box<dyn Widget>,
+    ) -> Self {
         let qr_text = model.borrow().phone_url_with_peer();
-        let children: Vec<Box<dyn Widget>> = vec![Box::new(QrWidget::new(qr_text))];
+        let children: Vec<Box<dyn Widget>> = vec![
+            Box::new(QrWidget::new(qr_text)),
+            menu_bar,
+            diagnostics_window,
+        ];
         Self {
             bounds: Rect::new(0.0, 0.0, 800.0, 600.0),
             children,
@@ -44,16 +57,33 @@ impl MarblesWidget {
         }
     }
 
-    fn position_qr(&mut self) {
+    fn position_children(&mut self) {
         let w = self.bounds.width;
         let h = self.bounds.height;
-        let size = 180.0_f64.min(w * 0.25).min(h * 0.35);
+        let qr_size = 180.0_f64.min(w * 0.25).min(h * 0.35);
         let pad = 16.0;
-        // Upper-right in Y-up coords: y is high.
-        let qr_rect = Rect::new(w - size - pad, h - size - pad, size, size);
+        // QR upper-right, but offset down by the menu bar so they don't overlap.
+        let qr_rect = Rect::new(
+            w - qr_size - pad,
+            h - qr_size - pad - MENU_BAR_HEIGHT,
+            qr_size,
+            qr_size,
+        );
         if let Some(qr) = self.children.get_mut(QR_CHILD_IDX) {
             qr.set_bounds(qr_rect);
             let _ = qr.layout(Size::new(qr_rect.width, qr_rect.height));
+        }
+        // Menu bar across the top strip (Y-up: high y).
+        let bar_rect = Rect::new(0.0, h - MENU_BAR_HEIGHT, w, MENU_BAR_HEIGHT);
+        if let Some(bar) = self.children.get_mut(MENU_CHILD_IDX) {
+            bar.set_bounds(bar_rect);
+            let _ = bar.layout(Size::new(bar_rect.width, bar_rect.height));
+        }
+        // Window manages its own bounds after `with_bounds`; let it run its
+        // own layout against the full available space so its drag-to-edge
+        // clamps know the canvas size.
+        if let Some(win) = self.children.get_mut(WINDOW_CHILD_IDX) {
+            let _ = win.layout(Size::new(w, h));
         }
     }
 
@@ -76,8 +106,15 @@ impl MarblesWidget {
                 transport.drain(&mut self.msg_buf);
             }
             for msg in self.msg_buf.drain(..) {
-                if let PeerMsg::Tilt { ax, ay, az, .. } = msg {
-                    model.tilt.ingest(ax, ay, az);
+                match msg {
+                    PeerMsg::Tilt { ax, ay, az, .. } => {
+                        model.tilt.ingest(ax, ay, az);
+                        model.record_accel(ax, ay, az);
+                    }
+                    PeerMsg::Gyro { gx, gy, gz, .. } => {
+                        model.record_gyro(gx, gy, gz);
+                    }
+                    PeerMsg::Hello { .. } | PeerMsg::Bye => {}
                 }
             }
             model.tilt.tick(batch.dt);
@@ -217,7 +254,7 @@ impl Widget for MarblesWidget {
         self.model
             .borrow_mut()
             .resize_viewport(bounds.width as f32, bounds.height as f32);
-        self.position_qr();
+        self.position_children();
     }
 
     fn children(&self) -> &[Box<dyn Widget>] {

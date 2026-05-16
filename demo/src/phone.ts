@@ -74,19 +74,27 @@ startBtn.addEventListener("click", async () => {
 
   let lastSend = 0;
   window.addEventListener("devicemotion", (ev) => {
-    const accel = ev.acceleration;
-    if (!accel) return;
+    const accel = ev.accelerationIncludingGravity;
+    const rot = ev.rotationRate;
     const now = performance.now();
     if (now - lastSend < 16) return; // throttle to ~60 Hz
     lastSend = now;
-    const ax = accel.x ?? 0;
-    const ay = accel.y ?? 0;
-    const az = accel.z ?? 0;
-    if (liveEl) {
-      liveEl.textContent = `tilt: ${ax.toFixed(2)}, ${ay.toFixed(2)}, ${az.toFixed(2)}`;
+    if (accel) {
+      const ax = accel.x ?? 0;
+      const ay = accel.y ?? 0;
+      const az = accel.z ?? 0;
+      if (liveEl) {
+        liveEl.textContent = `accel: ${ax.toFixed(2)}, ${ay.toFixed(2)}, ${az.toFixed(2)}`;
+      }
+      if (conn && conn.open) {
+        conn.send({ type: "tilt", ax, ay, az, t_ms: now });
+      }
     }
-    if (conn && conn.open) {
-      conn.send({ type: "tilt", ax, ay, az, t_ms: now });
+    if (rot && conn && conn.open) {
+      const gx = rot.alpha ?? 0;
+      const gy = rot.beta ?? 0;
+      const gz = rot.gamma ?? 0;
+      conn.send({ type: "gyro", gx, gy, gz, t_ms: now });
     }
   });
 });

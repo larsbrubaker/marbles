@@ -1,20 +1,22 @@
 //! Tilt input state — smooths and gates phone accelerometer samples.
 //!
-//! Each [`crate::net::protocol::PeerMsg::Tilt`] sample is folded into the
-//! current `force` vector via an exponential moving average. If no message
-//! arrives for `STALE_AFTER`, the force decays to zero so the ball coasts to
-//! a stop rather than being yanked by a stale value.
+//! Each [`crate::net::protocol::PeerMsg::Tilt`] sample carries the phone's
+//! `accelerationIncludingGravity` — m/s² in the device frame. Phone face-up
+//! flat reads roughly `(0, 0, 9.81)`. We treat phone X → world +X and phone
+//! Y → world +Z, then negate so a tilt in a direction pushes the ball in
+//! the *same* direction (positive X tilts rightward → gravity reads -ax →
+//! we want +force_x).
+//!
+//! Stale samples (no message for ~300 ms) decay the smoothed force to zero.
 
 use web_time::Instant;
 
 const SMOOTHING: f32 = 0.25;
 const STALE_AFTER_SECS: f32 = 0.30;
 
-/// Horizontal force vector applied to the ball, in N. Phone-flat == zero.
+/// Horizontal force vector applied to the ball, in N (per unit mass).
 #[derive(Debug, Clone, Copy)]
 pub struct TiltState {
-    /// Horizontal force vector. X = phone X axis (left/right tilt),
-    /// Z = phone Y axis (forward/back tilt). Y is unused (gravity owns it).
     pub force_x: f32,
     pub force_z: f32,
     last_sample: Option<Instant>,
@@ -35,19 +37,19 @@ impl TiltState {
         }
     }
 
-    /// Fold a fresh accelerometer sample into the smoothed force. Both
-    /// components are in m/s² in the phone's device frame (phone-flat
-    /// reports `(0, 0, 0)`).
-    pub fn ingest(&mut self, ax: f32, _ay: f32, az: f32) {
-        // Phone screen-up axes: positive X tilts right, positive Z tilts away
-        // from the player. Multiply by ball mass + a feel scalar in the
-        // caller; here we just track the raw smoothed input.
-        self.force_x += (ax - self.force_x) * SMOOTHING;
-        self.force_z += (az - self.force_z) * SMOOTHING;
+    /// Fold a fresh `accelerationIncludingGravity` sample into the smoothed
+    /// force. Gravity itself (the +Z component on the device) is discarded;
+    /// horizontal tilt produces the (ax, ay) components we map to the
+    /// world plane.
+    pub fn ingest(&mut self, ax: f32, ay: f32, _az: f32) {
+        let target_x = -ax;
+        let target_z = -ay;
+        self.force_x += (target_x - self.force_x) * SMOOTHING;
+        self.force_z += (target_z - self.force_z) * SMOOTHING;
         self.last_sample = Some(Instant::now());
     }
 
-    /// Called each fixed step. Decays the force to zero when the phone has
+    /// Called each fixed step. Decays the force to zero if the phone has
     /// gone silent so the ball stops rather than coasting on a stale value.
     pub fn tick(&mut self, _dt: f32) {
         let stale = self

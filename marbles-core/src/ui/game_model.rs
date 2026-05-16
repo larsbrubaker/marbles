@@ -1,10 +1,11 @@
 //! Shared mutable game state.
 //!
-//! The model owns: the rapier3d world, the tilt input, the fixed-timestep
-//! scheduler, a smoothed camera target, and a handle to the platform-injected
-//! `Transport`. Widgets borrow it briefly inside paint / event handlers.
+//! Owns the rapier3d world, the tilt input, the fixed-timestep scheduler, a
+//! smoothed camera target, the WebRTC transport handle, and ring buffers of
+//! recent accel/gyro samples for the diagnostics window.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use agg_gui::FixedTimestep;
@@ -18,13 +19,26 @@ use crate::ui::PhoneUrl;
 
 pub type SharedModel = Rc<RefCell<GameModel>>;
 
+/// One timestamped 3-axis sample. `t` is seconds since the model was built,
+/// which keeps the X axis of the diagnostics graphs monotonic regardless of
+/// phone-side clock jumps.
+#[derive(Debug, Clone, Copy)]
+pub struct Sample3 {
+    pub t: f32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+/// How many samples we keep in each ring buffer. 5 s at the phone's native
+/// devicemotion rate (~60 Hz on iOS, ~50 Hz on Android) → ~300 entries.
+pub const SAMPLE_HISTORY: usize = 300;
+
 /// Smoothed camera that lerps its target toward the ball each fixed step.
 #[derive(Debug, Clone, Copy)]
 pub struct CameraPan {
-    /// World-space (x, z) the camera looks at.
     pub target_x: f32,
     pub target_z: f32,
-    /// Per-step lerp factor (0..1). Larger = snappier follow.
     pub follow: f32,
 }
 
@@ -51,16 +65,22 @@ pub struct GameModel {
     pub camera: CameraPan,
     pub timestep: FixedTimestep,
     pub last_paint: Option<Instant>,
-    /// `Transport` handle the widget reads each paint. `Rc<RefCell<Box<dyn …>>>`
-    /// so the shell can swap implementations after WebRTC connects.
     pub transport: Rc<RefCell<Box<dyn Transport>>>,
     pub phone_url: PhoneUrl,
     pub peer_id: String,
-    /// Last known viewport size in CSS pixels (for playfield scaling).
     pub viewport_w: f32,
     pub viewport_h: f32,
-    /// Pixels per world-meter — drives playfield → world unit conversion.
     pub pixels_per_meter: f32,
+    /// Most recent accelerationIncludingGravity samples (m/s², device frame).
+    pub accel_history: VecDeque<Sample3>,
+    /// Most recent rotationRate samples (deg/s, device frame).
+    pub gyro_history: VecDeque<Sample3>,
+    /// Wall clock at construction time; sample `t` values are measured
+    /// against this so the graph's x-axis is monotonic + bounded.
+    pub started_at: Instant,
+    /// Shared with the agg-gui `Window`'s `visible_cell` so the menu's
+    /// Diagnostics toggle and the window's × button stay in sync.
+    pub diagnostics_visible: Rc<Cell<bool>>,
 }
 
 impl GameModel {
@@ -82,6 +102,10 @@ impl GameModel {
             viewport_w,
             viewport_h,
             pixels_per_meter,
+            accel_history: VecDeque::with_capacity(SAMPLE_HISTORY),
+            gyro_history: VecDeque::with_capacity(SAMPLE_HISTORY),
+            started_at: Instant::now(),
+            diagnostics_visible: Rc::new(Cell::new(false)),
         }
     }
 
@@ -96,8 +120,46 @@ impl GameModel {
         self.physics.resize_playfield(pw, ph);
     }
 
-    /// Full URL to encode into the QR code.
     pub fn phone_url_with_peer(&self) -> String {
         self.phone_url.with_peer(&self.peer_id)
     }
+
+    /// Seconds since `started_at`. Used as the X axis on every diagnostic
+    /// graph.
+    pub fn elapsed_secs(&self) -> f32 {
+        self.started_at.elapsed().as_secs_f32()
+    }
+
+    pub fn record_accel(&mut self, ax: f32, ay: f32, az: f32) {
+        let t = self.elapsed_secs();
+        push_capped(
+            &mut self.accel_history,
+            Sample3 {
+                t,
+                x: ax,
+                y: ay,
+                z: az,
+            },
+        );
+    }
+
+    pub fn record_gyro(&mut self, gx: f32, gy: f32, gz: f32) {
+        let t = self.elapsed_secs();
+        push_capped(
+            &mut self.gyro_history,
+            Sample3 {
+                t,
+                x: gx,
+                y: gy,
+                z: gz,
+            },
+        );
+    }
+}
+
+fn push_capped(buf: &mut VecDeque<Sample3>, s: Sample3) {
+    if buf.len() == SAMPLE_HISTORY {
+        buf.pop_front();
+    }
+    buf.push_back(s);
 }

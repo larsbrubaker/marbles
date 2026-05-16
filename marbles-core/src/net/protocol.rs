@@ -12,14 +12,22 @@ use serde::{Deserialize, Serialize};
 pub enum PeerMsg {
     /// Initial greeting from the phone once the data channel opens.
     Hello { phone_id: String },
-    /// Accelerometer sample. Units are m/s² in the phone's device frame
-    /// (gravity excluded — what `DeviceMotionEvent.acceleration` reports).
-    /// Phone-flat == `(0, 0, 0)`.
+    /// `DeviceMotionEvent.accelerationIncludingGravity` — m/s² in the phone's
+    /// device frame. Phone face-up flat reads roughly `(0, 0, 9.81)`; tilt
+    /// shifts the projection.
     Tilt {
         ax: f32,
         ay: f32,
         az: f32,
         /// Phone-side `performance.now()` at the time of the sample (ms).
+        t_ms: f64,
+    },
+    /// `DeviceMotionEvent.rotationRate` — deg/s in the phone's device frame.
+    /// Used by the diagnostics view; not consumed by the physics step.
+    Gyro {
+        gx: f32,
+        gy: f32,
+        gz: f32,
         t_ms: f64,
     },
     /// Optional: phone disconnecting cleanly.
