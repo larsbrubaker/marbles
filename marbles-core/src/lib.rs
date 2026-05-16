@@ -4,6 +4,7 @@
 //! shells inject a [`net::transport::Transport`] impl that drains incoming
 //! WebRTC data-channel frames into a [`net::protocol::PeerMsg`] queue.
 
+pub mod app_mode;
 pub mod game;
 pub mod net;
 pub mod render;

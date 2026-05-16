@@ -11,6 +11,7 @@ use std::rc::Rc;
 use agg_gui::FixedTimestep;
 use web_time::Instant;
 
+use crate::app_mode::AppMode;
 use crate::game::physics::PhysicsWorld;
 use crate::game::tilt::TiltState;
 use crate::net::peer_id;
@@ -81,6 +82,11 @@ pub struct GameModel {
     /// Shared with the agg-gui `Window`'s `visible_cell` so the menu's
     /// Diagnostics toggle and the window's × button stay in sync.
     pub diagnostics_visible: Rc<Cell<bool>>,
+    /// What role the local process is playing right now. Defaults to
+    /// `Game`; flips to `Controller` once the in-app "connect to game"
+    /// flow lands. Lives on the model so every widget can read it via
+    /// the shared borrow without plumbing a separate handle.
+    pub mode: AppMode,
 }
 
 impl GameModel {
@@ -106,6 +112,7 @@ impl GameModel {
             gyro_history: VecDeque::with_capacity(SAMPLE_HISTORY),
             started_at: Instant::now(),
             diagnostics_visible: Rc::new(Cell::new(false)),
+            mode: AppMode::default(),
         }
     }
 

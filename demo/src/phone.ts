@@ -1,6 +1,9 @@
 // Phone-side controller. Connects to the game over peerjs by ID (from the
-// URL ?peer=… set by the QR), asks for DeviceMotion permission, and streams
-// tilt frames over the data channel.
+// URL ?peer=… set by the QR) and streams tilt frames over the data
+// channel. Two input sources, arbitrated each frame:
+//   * DeviceMotion (preferred when firing — requires a secure context),
+//   * On-screen virtual joystick (always available; sole input on phones
+//     where DeviceMotion is silent, e.g. Android Chrome over plain HTTP).
 
 import { Peer, type DataConnection } from "peerjs";
 
@@ -9,6 +12,9 @@ const peerId = params.get("peer");
 const statusEl = document.getElementById("status") as HTMLParagraphElement;
 const startBtn = document.getElementById("start") as HTMLButtonElement;
 const liveEl = document.getElementById("live") as HTMLParagraphElement;
+const padEl = document.getElementById("pad") as HTMLDivElement | null;
+const knobEl = document.getElementById("pad-knob") as HTMLDivElement | null;
+const sourceEl = document.getElementById("pad-source") as HTMLDivElement | null;
 
 function setStatus(text: string): void {
   if (statusEl) statusEl.textContent = text;
@@ -41,20 +47,18 @@ async function requestMotionPermission(): Promise<boolean> {
 startBtn.addEventListener("click", async () => {
   if (!peerId) return;
   startBtn.disabled = true;
+  startBtn.style.display = "none";
   setStatus("Requesting motion permission…");
-  const ok = await requestMotionPermission();
-  if (!ok) {
-    setStatus("Motion permission denied.");
-    startBtn.disabled = false;
-    return;
-  }
+  await requestMotionPermission();
   setStatus("Connecting…");
+  if (padEl) padEl.classList.add("active");
+
   const peer = new Peer({ debug: 1 });
   let conn: DataConnection | undefined;
   peer.on("open", () => {
-    conn = peer.connect(peerId, { reliable: false, serialization: "json" });
+    conn = peer.connect(peerId!, { reliable: false, serialization: "json" });
     conn.on("open", () => {
-      setStatus("Connected — tilt the phone.");
+      setStatus("Connected — tilt the phone or drag the pad.");
       try {
         conn!.send({ type: "hello", phone_id: peer.id });
       } catch (err) {
@@ -72,29 +76,150 @@ startBtn.addEventListener("click", async () => {
     setStatus(`peerjs error: ${err.type ?? err}`);
   });
 
-  let lastSend = 0;
-  window.addEventListener("devicemotion", (ev) => {
-    const accel = ev.accelerationIncludingGravity;
-    const rot = ev.rotationRate;
-    const now = performance.now();
-    if (now - lastSend < 16) return; // throttle to ~60 Hz
-    lastSend = now;
-    if (accel) {
-      const ax = accel.x ?? 0;
-      const ay = accel.y ?? 0;
-      const az = accel.z ?? 0;
-      if (liveEl) {
-        liveEl.textContent = `accel: ${ax.toFixed(2)}, ${ay.toFixed(2)}, ${az.toFixed(2)}`;
-      }
-      if (conn && conn.open) {
-        conn.send({ type: "tilt", ax, ay, az, t_ms: now });
-      }
+  // ── Joystick state ──
+  let knobNormX = 0;
+  let knobNormY = 0;
+  let joystickActive = false;
+  let activePointerId: number | null = null;
+  function joystickFromClient(clientX: number, clientY: number): void {
+    if (!padEl || !knobEl) return;
+    const rect = padEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const r = Math.min(rect.width, rect.height) / 2;
+    let nx = dx / r;
+    let ny = dy / r;
+    const mag = Math.hypot(nx, ny);
+    if (mag > 1.0) {
+      nx /= mag;
+      ny /= mag;
     }
-    if (rot && conn && conn.open) {
-      const gx = rot.alpha ?? 0;
-      const gy = rot.beta ?? 0;
-      const gz = rot.gamma ?? 0;
-      conn.send({ type: "gyro", gx, gy, gz, t_ms: now });
+    knobNormX = nx;
+    knobNormY = ny;
+    knobEl.style.left = `${50 + nx * 36}%`;
+    knobEl.style.top = `${50 + ny * 36}%`;
+  }
+  function joystickRelease(): void {
+    if (knobEl) {
+      knobEl.style.left = "50%";
+      knobEl.style.top = "50%";
+    }
+    joystickActive = false;
+    activePointerId = null;
+    knobNormX = 0;
+    knobNormY = 0;
+  }
+  if (padEl) {
+    padEl.addEventListener("pointerdown", (ev) => {
+      activePointerId = ev.pointerId;
+      padEl.setPointerCapture(ev.pointerId);
+      joystickActive = true;
+      joystickFromClient(ev.clientX, ev.clientY);
+    });
+    padEl.addEventListener("pointermove", (ev) => {
+      if (!joystickActive || ev.pointerId !== activePointerId) return;
+      joystickFromClient(ev.clientX, ev.clientY);
+    });
+    const finishPointer = (ev: PointerEvent) => {
+      if (ev.pointerId !== activePointerId) return;
+      try {
+        padEl.releasePointerCapture(ev.pointerId);
+      } catch {
+        // releasePointerCapture throws if the pointer was already released
+        // by the OS (rare race on touch end + pointercancel); ignore.
+      }
+      joystickRelease();
+    };
+    padEl.addEventListener("pointerup", finishPointer);
+    padEl.addEventListener("pointercancel", finishPointer);
+    padEl.addEventListener("pointerleave", finishPointer);
+  }
+
+  // ── Send loop arbitrates between DeviceMotion and the joystick ──
+  let motionEvents = 0;
+  let tiltsSent = 0;
+  let gyrosSent = 0;
+  let lastMotionMs = -1e9;
+  let lastSentTiltMs = 0;
+  let firstSampleAt = 0;
+  let lastSentSource = "—";
+  let lastTilt = { ax: 0, ay: 0, az: 0 };
+  let lastGyro = { gx: 0, gy: 0, gz: 0 };
+
+  setTimeout(() => {
+    if (motionEvents === 0 && sourceEl) {
+      const hint =
+        window.location.protocol === "https:"
+          ? "Motion permission may be denied in Settings."
+          : "Page is on plain HTTP; modern browsers gate DeviceMotion behind HTTPS. Use the joystick.";
+      sourceEl.textContent = `no motion — ${hint}`;
+    }
+  }, 2000);
+
+  window.addEventListener("devicemotion", (ev) => {
+    motionEvents += 1;
+    if (motionEvents === 1) firstSampleAt = performance.now();
+    lastMotionMs = performance.now();
+    if (ev.accelerationIncludingGravity) {
+      const a = ev.accelerationIncludingGravity;
+      lastTilt = { ax: a.x ?? 0, ay: a.y ?? 0, az: a.z ?? 0 };
+    }
+    if (ev.rotationRate) {
+      const r = ev.rotationRate;
+      lastGyro = { gx: r.alpha ?? 0, gy: r.beta ?? 0, gz: r.gamma ?? 0 };
     }
   });
+
+  function frame(): void {
+    const now = performance.now();
+    if (conn && conn.open && now - lastSentTiltMs >= 16) {
+      const motionFresh = now - lastMotionMs < 500;
+      let payload: { ax: number; ay: number; az: number; t_ms: number };
+      if (motionFresh) {
+        payload = { ...lastTilt, t_ms: now };
+        lastSentSource = "motion";
+      } else if (joystickActive || knobNormX !== 0 || knobNormY !== 0) {
+        // Map joystick displacement to the gravity-projection convention
+        // the real accelerometer reports: pad-right (+nx) maps to phone
+        // tilted right (= ax negative); pad-up (-ny on Y-down screen)
+        // maps to forward tilt (= ay negative). Scale 9.81 so the
+        // existing tilt-as-force path feels identical to physical motion.
+        payload = {
+          ax: -knobNormX * 9.81,
+          ay: knobNormY * 9.81,
+          az: 0,
+          t_ms: now,
+        };
+        lastSentSource = "joystick";
+      } else {
+        payload = { ax: 0, ay: 0, az: 0, t_ms: now };
+        lastSentSource = "rest";
+      }
+      try {
+        conn.send({ type: "tilt", ...payload });
+        tiltsSent += 1;
+      } catch (err) {
+        console.warn("send tilt", err);
+      }
+      if (motionFresh) {
+        try {
+          conn.send({ type: "gyro", ...lastGyro, t_ms: now });
+          gyrosSent += 1;
+        } catch (err) {
+          console.warn("send gyro", err);
+        }
+      }
+      lastSentTiltMs = now;
+    }
+    if (liveEl) {
+      const ageSec = firstSampleAt ? ((now - firstSampleAt) / 1000).toFixed(1) : "0.0";
+      const connState = conn && conn.open ? "open" : conn ? "opening" : "no conn";
+      liveEl.textContent =
+        `src:${lastSentSource} motion:${motionEvents} tilt:${tiltsSent} gyro:${gyrosSent} conn:${connState} t:${ageSec}s`;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
 });
