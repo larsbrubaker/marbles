@@ -139,6 +139,13 @@ impl Widget for QrWidget {
     }
 
     fn backbuffer_cache_mut(&mut self) -> Option<&mut agg_gui::widget::BackbufferCache> {
+        // When the widget is hidden, returning None drops the backbuffer
+        // path entirely so `paint_subtree` skips the cached blit as well.
+        // Without this guard the framework's invisible-widget branch still
+        // composites whatever bitmap the cache holds.
+        if !self.visible.get() {
+            return None;
+        }
         Some(&mut self.cache)
     }
 }

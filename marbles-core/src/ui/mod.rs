@@ -82,12 +82,17 @@ pub fn build_marbles_app(phone_url: PhoneUrl) -> (App, MarblesAppHandles) {
         },
     );
 
-    let diag_widget = DiagnosticsWidget::new(model.clone());
-    let diag_window = Window::new("Diagnostics", font, Box::new(diag_widget))
+    let diag_widget = DiagnosticsWidget::new(model.clone(), font.clone());
+    let diag_window = Window::new("Diagnostics", font.clone(), Box::new(diag_widget))
         .with_bounds(Rect::new(60.0, 60.0, 420.0, 460.0))
         .with_visible_cell(diag_visible);
 
-    let root = MarblesWidget::new(model.clone(), Box::new(menu_bar), Box::new(diag_window));
+    let root = MarblesWidget::new(
+        model.clone(),
+        font,
+        Box::new(menu_bar),
+        Box::new(diag_window),
+    );
     let app = App::new(Box::new(root));
 
     (app, MarblesAppHandles { model, transport })

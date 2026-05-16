@@ -9,10 +9,14 @@
 //! texture (with SSAA) is the next step — see the plan file. The phone
 //! tilt physics is identical either way; this is purely a rendering swap.
 
+use std::sync::Arc;
+
 use agg_gui::color::Color;
 use agg_gui::draw_ctx::DrawCtx;
 use agg_gui::geometry::Size;
+use agg_gui::text::Font;
 use agg_gui::timestep::FIXED_DT;
+use agg_gui::widgets::Label;
 use agg_gui::{Event, EventResult, Rect, Widget};
 use web_time::Instant;
 
@@ -23,8 +27,9 @@ use crate::ui::qr_widget::QrWidget;
 /// Indices into `children`. Painted in this order — later children land on
 /// top of earlier ones, and hit tests resolve in reverse.
 const QR_CHILD_IDX: usize = 0;
-const MENU_CHILD_IDX: usize = 1;
-const WINDOW_CHILD_IDX: usize = 2;
+const STATUS_LABEL_IDX: usize = 1;
+const MENU_CHILD_IDX: usize = 2;
+const WINDOW_CHILD_IDX: usize = 3;
 
 /// Pixel height of the top menu bar strip.
 const MENU_BAR_HEIGHT: f64 = 28.0;
@@ -42,13 +47,18 @@ pub struct MarblesWidget {
 impl MarblesWidget {
     pub fn new(
         model: SharedModel,
+        font: Arc<Font>,
         menu_bar: Box<dyn Widget>,
         diagnostics_window: Box<dyn Widget>,
     ) -> Self {
         let qr_text = model.borrow().phone_url_with_peer();
         let qr_visible = std::rc::Rc::new(std::cell::Cell::new(true));
+        let status_label = Label::new("Waiting for phone…", font)
+            .with_font_size(13.0)
+            .with_color(Color::from_rgb8(255, 255, 255));
         let children: Vec<Box<dyn Widget>> = vec![
             Box::new(QrWidget::new(qr_text, qr_visible.clone())),
+            Box::new(status_label),
             menu_bar,
             diagnostics_window,
         ];
@@ -81,6 +91,13 @@ impl MarblesWidget {
         if let Some(qr) = self.children.get_mut(QR_CHILD_IDX) {
             qr.set_bounds(qr_rect);
             let _ = qr.layout(Size::new(qr_rect.width, qr_rect.height));
+        }
+        // Status label sits just below the menu bar in the top-left
+        // corner of the playfield.
+        let status_rect = Rect::new(24.0, h - MENU_BAR_HEIGHT - 26.0, 220.0, 18.0);
+        if let Some(status) = self.children.get_mut(STATUS_LABEL_IDX) {
+            let _ = status.layout(Size::new(status_rect.width, status_rect.height));
+            status.set_bounds(status_rect);
         }
         // Menu bar across the top strip (Y-up: high y).
         let bar_rect = Rect::new(0.0, h - MENU_BAR_HEIGHT, w, MENU_BAR_HEIGHT);
@@ -236,18 +253,31 @@ impl MarblesWidget {
             ctx.fill();
         }
 
-        // Connection status pill.
-        let (label, fill) = if connected {
+        // Connection-status pill background. The text label child paints
+        // on top of this in the framework's child-paint pass.
+        let (label_text, fill) = if connected {
             ("Phone connected", Color::from_rgb8(46, 160, 67))
         } else {
             ("Waiting for phone…", Color::from_rgb8(120, 120, 130))
         };
         ctx.set_fill_color(fill);
         ctx.begin_path();
-        ctx.rounded_rect(16.0, h - 36.0, 200.0, 24.0, 12.0);
+        ctx.rounded_rect(16.0, h - MENU_BAR_HEIGHT - 30.0, 220.0, 26.0, 12.0);
         ctx.fill();
-        ctx.set_fill_color(Color::from_rgb8(255, 255, 255));
-        ctx.fill_text_gsv(label, 24.0, h - 30.0, 14.0);
+        // Push the latest text into the cached Label child (cheap when the
+        // string is unchanged — Label::set_text early-returns on equality).
+        let _ = label_text;
+    }
+
+    fn sync_status_label(&mut self, connected: bool) {
+        let text = if connected {
+            "Phone connected"
+        } else {
+            "Waiting for phone…"
+        };
+        if let Some(status) = self.children.get_mut(STATUS_LABEL_IDX) {
+            status.set_label_text(text);
+        }
     }
 }
 
@@ -284,6 +314,8 @@ impl Widget for MarblesWidget {
     fn paint(&mut self, ctx: &mut dyn DrawCtx) {
         self.step_simulation();
         self.sync_qr_visibility();
+        let connected = self.model.borrow().transport.borrow().is_connected();
+        self.sync_status_label(connected);
         self.paint_scene_2d(ctx);
         self.paint_hud(ctx);
     }
