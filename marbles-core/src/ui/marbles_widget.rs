@@ -1,0 +1,225 @@
+//! Root widget for Marbles.
+//!
+//! Owns the per-frame loop: advance `FixedTimestep`, drain the WebRTC
+//! transport, step rapier3d, then paint the scene.
+//!
+//! The 3D scene is currently rendered as a top-down 2D projection via
+//! agg-gui's `DrawCtx` so the prototype compiles on day one with no wgpu
+//! viewport plumbing. Replacing this with a wgpu-rendered widget-owned
+//! texture (with SSAA) is the next step — see the plan file. The phone
+//! tilt physics is identical either way; this is purely a rendering swap.
+
+use agg_gui::color::Color;
+use agg_gui::draw_ctx::DrawCtx;
+use agg_gui::geometry::Size;
+use agg_gui::{Event, EventResult, Rect, Widget};
+use agg_gui::timestep::FIXED_DT;
+use web_time::Instant;
+
+use crate::net::protocol::PeerMsg;
+use crate::render::qr;
+use crate::ui::game_model::SharedModel;
+
+pub struct MarblesWidget {
+    bounds: Rect,
+    children: Vec<Box<dyn Widget>>,
+    model: SharedModel,
+    /// Re-used buffer for draining transport — avoids re-allocating each frame.
+    msg_buf: Vec<PeerMsg>,
+}
+
+impl MarblesWidget {
+    pub fn new(model: SharedModel) -> Self {
+        Self {
+            bounds: Rect::new(0.0, 0.0, 800.0, 600.0),
+            children: Vec::new(),
+            model,
+            msg_buf: Vec::new(),
+        }
+    }
+
+    fn step_simulation(&mut self) {
+        let mut model = self.model.borrow_mut();
+        let now = Instant::now();
+        let elapsed = match model.last_paint {
+            Some(prev) => (now - prev).as_secs_f32(),
+            None => FIXED_DT,
+        };
+        model.last_paint = Some(now);
+
+        let batch = model.timestep.advance(elapsed);
+        for _ in 0..batch.steps {
+            // Drain WebRTC messages into the tilt state.
+            self.msg_buf.clear();
+            {
+                let transport = model.transport.clone();
+                let mut transport = transport.borrow_mut();
+                transport.drain(&mut self.msg_buf);
+            }
+            for msg in self.msg_buf.drain(..) {
+                if let PeerMsg::Tilt { ax, ay, az, .. } = msg {
+                    model.tilt.ingest(ax, ay, az);
+                }
+            }
+            model.tilt.tick(batch.dt);
+            // Borrow gymnastics — pull pieces out so the physics step can
+            // take &mut self.physics without holding a borrow on tilt.
+            let m = &mut *model;
+            m.physics.tick(batch.dt, &m.tilt);
+            let ball = m.physics.ball_position();
+            m.camera.tick_toward(ball.x, ball.z);
+        }
+    }
+
+    fn paint_scene_2d(&self, ctx: &mut dyn DrawCtx) {
+        let model = self.model.borrow();
+        let w = self.bounds.width;
+        let h = self.bounds.height;
+        let ppm = model.pixels_per_meter as f64;
+
+        // Background — deep blue-grey.
+        ctx.set_fill_color(Color::from_rgb8(18, 22, 32));
+        ctx.begin_path();
+        ctx.rect(0.0, 0.0, w, h);
+        ctx.fill();
+
+        // Playfield grid centered on the camera target. Each grid line is
+        // every 0.5 m.
+        let cam_x = model.camera.target_x as f64;
+        let cam_z = model.camera.target_z as f64;
+        let half_w = w * 0.5;
+        let half_h = h * 0.5;
+        let center_x = half_w - cam_x * ppm;
+        let center_y = half_h - cam_z * ppm;
+
+        let plane_half_x = model.physics.plane_half_x as f64;
+        let plane_half_z = model.physics.plane_half_z as f64;
+        let plane_x0 = center_x - plane_half_x * ppm;
+        let plane_y0 = center_y - plane_half_z * ppm;
+        let plane_w = plane_half_x * ppm * 2.0;
+        let plane_h = plane_half_z * ppm * 2.0;
+
+        ctx.set_fill_color(Color::from_rgb8(60, 80, 110));
+        ctx.begin_path();
+        ctx.rect(plane_x0, plane_y0, plane_w, plane_h);
+        ctx.fill();
+
+        // Grid lines every 0.5 m.
+        ctx.set_stroke_color(Color::from_rgba8(255, 255, 255, 24));
+        ctx.set_line_width(1.0);
+        ctx.begin_path();
+        let step = 0.5 * ppm;
+        let mut gx = plane_x0;
+        while gx <= plane_x0 + plane_w + 0.001 {
+            ctx.move_to(gx, plane_y0);
+            ctx.line_to(gx, plane_y0 + plane_h);
+            gx += step;
+        }
+        let mut gy = plane_y0;
+        while gy <= plane_y0 + plane_h + 0.001 {
+            ctx.move_to(plane_x0, gy);
+            ctx.line_to(plane_x0 + plane_w, gy);
+            gy += step;
+        }
+        ctx.stroke();
+
+        // The marble itself.
+        let ball = model.physics.ball_position();
+        let bx = center_x + ball.x as f64 * ppm;
+        let by = center_y + ball.z as f64 * ppm;
+        let r = (crate::game::physics::BALL_RADIUS as f64) * ppm;
+
+        // Soft drop shadow underneath.
+        ctx.set_fill_color(Color::from_rgba8(0, 0, 0, 90));
+        ctx.begin_path();
+        ctx.circle(bx + 2.0, by - 3.0, r * 1.05);
+        ctx.fill();
+
+        // Marble body.
+        ctx.set_fill_color(Color::from_rgb8(220, 70, 70));
+        ctx.begin_path();
+        ctx.circle(bx, by, r);
+        ctx.fill();
+        // Specular highlight.
+        ctx.set_fill_color(Color::from_rgba8(255, 255, 255, 180));
+        ctx.begin_path();
+        ctx.circle(bx - r * 0.35, by + r * 0.35, r * 0.30);
+        ctx.fill();
+    }
+
+    fn paint_hud(&self, ctx: &mut dyn DrawCtx) {
+        let model = self.model.borrow();
+        let w = self.bounds.width;
+        let h = self.bounds.height;
+
+        // QR badge in upper-right.
+        let badge_size = 180.0_f64.min(w * 0.25).min(h * 0.35);
+        let badge_pad = 16.0;
+        let badge = Rect::new(
+            w - badge_size - badge_pad,
+            h - badge_size - badge_pad,
+            badge_size,
+            badge_size,
+        );
+        // Backing card with rounded corners.
+        ctx.set_fill_color(Color::from_rgba8(255, 255, 255, 240));
+        ctx.begin_path();
+        ctx.rounded_rect(badge.x - 6.0, badge.y - 6.0, badge.width + 12.0, badge.height + 12.0, 8.0);
+        ctx.fill();
+        qr::draw(ctx, badge, &model.phone_url_with_peer());
+
+        // Connection status pill.
+        let connected = model.transport.borrow().is_connected();
+        let (label, fill) = if connected {
+            ("Phone connected", Color::from_rgb8(46, 160, 67))
+        } else {
+            ("Waiting for phone…", Color::from_rgb8(120, 120, 130))
+        };
+        ctx.set_fill_color(fill);
+        ctx.begin_path();
+        ctx.rounded_rect(16.0, h - 36.0, 200.0, 24.0, 12.0);
+        ctx.fill();
+        ctx.set_fill_color(Color::from_rgb8(255, 255, 255));
+        ctx.fill_text_gsv(label, 24.0, h - 30.0, 12.0);
+    }
+}
+
+impl Widget for MarblesWidget {
+    fn type_name(&self) -> &'static str {
+        "MarblesWidget"
+    }
+
+    fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    fn set_bounds(&mut self, bounds: Rect) {
+        self.bounds = bounds;
+        self.model
+            .borrow_mut()
+            .resize_viewport(bounds.width as f32, bounds.height as f32);
+    }
+
+    fn children(&self) -> &[Box<dyn Widget>] {
+        &self.children
+    }
+
+    fn children_mut(&mut self) -> &mut Vec<Box<dyn Widget>> {
+        &mut self.children
+    }
+
+    fn layout(&mut self, available: Size) -> Size {
+        self.set_bounds(Rect::new(0.0, 0.0, available.width, available.height));
+        available
+    }
+
+    fn paint(&mut self, ctx: &mut dyn DrawCtx) {
+        self.step_simulation();
+        self.paint_scene_2d(ctx);
+        self.paint_hud(ctx);
+    }
+
+    fn on_event(&mut self, _event: &Event) -> EventResult {
+        EventResult::Ignored
+    }
+}

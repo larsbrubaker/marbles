@@ -1,0 +1,12 @@
+[alias]
+dev = [
+    "watch",
+    "-i",
+    "target",
+    "-i",
+    "demo",
+    "-i",
+    "marbles-wasm",
+    "-x",
+    "run -p marbles-native",
+]
