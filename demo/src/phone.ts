@@ -52,11 +52,11 @@ startBtn.addEventListener("click", async () => {
   const peer = new Peer({ debug: 1 });
   let conn: DataConnection | undefined;
   peer.on("open", () => {
-    conn = peer.connect(peerId, { reliable: false });
+    conn = peer.connect(peerId, { reliable: false, serialization: "json" });
     conn.on("open", () => {
       setStatus("Connected — tilt the phone.");
       try {
-        conn!.send(JSON.stringify({ type: "hello", phone_id: peer.id }));
+        conn!.send({ type: "hello", phone_id: peer.id });
       } catch (err) {
         console.warn("send hello", err);
       }
@@ -85,15 +85,8 @@ startBtn.addEventListener("click", async () => {
     if (liveEl) {
       liveEl.textContent = `tilt: ${ax.toFixed(2)}, ${ay.toFixed(2)}, ${az.toFixed(2)}`;
     }
-    const payload = JSON.stringify({
-      type: "tilt",
-      ax,
-      ay,
-      az,
-      t_ms: now,
-    });
     if (conn && conn.open) {
-      conn.send(payload);
+      conn.send({ type: "tilt", ax, ay, az, t_ms: now });
     }
   });
 });

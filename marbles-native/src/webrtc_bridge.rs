@@ -368,11 +368,22 @@ async fn build_peer_connection(
                 Box::pin(async move {
                     let text = match std::str::from_utf8(&msg.data) {
                         Ok(t) => t,
-                        Err(_) => return,
+                        Err(_) => {
+                            eprintln!(
+                                "marbles dc: dropped non-utf8 frame ({} bytes)",
+                                msg.data.len()
+                            );
+                            return;
+                        }
                     };
-                    if let Some(parsed) = PeerMsg::from_json(text) {
-                        if let Ok(mut q) = queue.lock() {
-                            q.push(parsed);
+                    match PeerMsg::from_json(text) {
+                        Some(parsed) => {
+                            if let Ok(mut q) = queue.lock() {
+                                q.push(parsed);
+                            }
+                        }
+                        None => {
+                            eprintln!("marbles dc: dropped unparseable frame: {text}");
                         }
                     }
                 })

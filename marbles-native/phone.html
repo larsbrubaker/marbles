@@ -87,10 +87,10 @@
         const peer = new Peer({ debug: 1 });
         let conn;
         peer.on("open", () => {
-          conn = peer.connect(peerId, { reliable: false });
+          conn = peer.connect(peerId, { reliable: false, serialization: "json" });
           conn.on("open", () => {
             setStatus("Connected — tilt the phone.");
-            try { conn.send(JSON.stringify({ type: "hello", phone_id: peer.id })); }
+            try { conn.send({ type: "hello", phone_id: peer.id }); }
             catch (err) { console.warn(err); }
           });
           conn.on("close", () => setStatus("Disconnected"));
@@ -106,8 +106,7 @@
           lastSend = now;
           const ax = accel.x || 0, ay = accel.y || 0, az = accel.z || 0;
           liveEl.textContent = "tilt: " + ax.toFixed(2) + ", " + ay.toFixed(2) + ", " + az.toFixed(2);
-          const payload = JSON.stringify({ type: "tilt", ax, ay, az, t_ms: now });
-          if (conn && conn.open) conn.send(payload);
+          if (conn && conn.open) conn.send({ type: "tilt", ax, ay, az, t_ms: now });
         });
       });
     </script>
