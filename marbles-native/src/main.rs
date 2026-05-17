@@ -234,7 +234,14 @@ fn main() {
                 event: WindowEvent::RedrawRequested,
                 ..
             } => {
-                paint_frame(&gpu, &mut wgpu_ctx, &mut app, win_w, win_h);
+                paint_frame(
+                    &gpu,
+                    &mut wgpu_ctx,
+                    &mut app,
+                    win_w,
+                    win_h,
+                    &handles.frame_history,
+                );
             }
 
             Event::AboutToWait => {
@@ -246,7 +253,14 @@ fn main() {
         .expect("event loop");
 }
 
-fn paint_frame(gpu: &Gpu, ctx: &mut WgpuGfxCtx, app: &mut App, win_w: u32, win_h: u32) {
+fn paint_frame(
+    gpu: &Gpu,
+    ctx: &mut WgpuGfxCtx,
+    app: &mut App,
+    win_w: u32,
+    win_h: u32,
+    frame_history: &agg_gui::SharedFrameHistory,
+) {
     if win_w == 0 || win_h == 0 {
         return;
     }
@@ -257,7 +271,7 @@ fn paint_frame(gpu: &Gpu, ctx: &mut WgpuGfxCtx, app: &mut App, win_w: u32, win_h
     let view = frame
         .texture
         .create_view(&wgpu::TextureViewDescriptor::default());
-    let _t = Instant::now();
+    let render_start = Instant::now();
     ctx.set_surface_texture(frame.texture.clone());
     ctx.reset(win_w as f32, win_h as f32);
     begin_frame(ctx, view);
@@ -265,4 +279,6 @@ fn paint_frame(gpu: &Gpu, ctx: &mut WgpuGfxCtx, app: &mut App, win_w: u32, win_h
     app.paint(ctx);
     ctx.end_frame();
     frame.present();
+    let render_ms = render_start.elapsed().as_secs_f64() * 1000.0;
+    frame_history.borrow_mut().push(render_ms as f32);
 }

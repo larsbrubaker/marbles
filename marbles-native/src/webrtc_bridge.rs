@@ -412,16 +412,9 @@ struct MessageStats {
     bye: std::sync::atomic::AtomicU64,
     unparseable: std::sync::atomic::AtomicU64,
     non_utf8: std::sync::atomic::AtomicU64,
-    last_log_secs: std::sync::atomic::AtomicU64,
-    started_at: std::sync::OnceLock<std::time::Instant>,
 }
 
 impl MessageStats {
-    fn now_secs(&self) -> u64 {
-        let start = self.started_at.get_or_init(std::time::Instant::now);
-        start.elapsed().as_secs()
-    }
-
     fn record_parsed(&self, msg: &PeerMsg, raw_first_line: &str) {
         use std::sync::atomic::Ordering::Relaxed;
         let (counter, kind) = match msg {
@@ -434,40 +427,15 @@ impl MessageStats {
         if prev == 0 {
             eprintln!("marbles dc: first {kind} frame: {raw_first_line}");
         }
-        self.maybe_log_totals();
     }
 
     fn record_unparseable(&self) {
         self.unparseable
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.maybe_log_totals();
     }
 
     fn record_non_utf8(&self) {
         self.non_utf8
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.maybe_log_totals();
-    }
-
-    fn maybe_log_totals(&self) {
-        use std::sync::atomic::Ordering::Relaxed;
-        let secs = self.now_secs();
-        let last = self.last_log_secs.load(Relaxed);
-        if secs == last {
-            return;
-        }
-        // Race-free enough — at worst two threads both log on the same
-        // second the first time around. We're a debug counter, not a
-        // metric system.
-        self.last_log_secs.store(secs, Relaxed);
-        eprintln!(
-            "marbles dc @ {secs}s: tilt={} gyro={} hello={} bye={} unparseable={} non-utf8={}",
-            self.tilt.load(Relaxed),
-            self.gyro.load(Relaxed),
-            self.hello.load(Relaxed),
-            self.bye.load(Relaxed),
-            self.unparseable.load(Relaxed),
-            self.non_utf8.load(Relaxed),
-        );
     }
 }

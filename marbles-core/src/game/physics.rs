@@ -4,8 +4,9 @@
 //! current playfield in world units. The ball is a dynamic rigid body with a
 //! sphere collider sitting on top of the plane.
 //!
-//! Gravity is fixed `(0, -9.8, 0)`. Phone tilt is applied each fixed step as
-//! a horizontal force `(force_x, 0, force_z) * TILT_FORCE_SCALE`.
+//! Gravity, tilt scale, damping, friction, restitution, and max-speed are
+//! held in [`PhysicsTuning`] on the model so the in-app tuning window can
+//! dial them in live.
 
 use nalgebra::{vector, Vector3};
 use rapier3d::prelude::*;
@@ -15,12 +16,43 @@ use crate::game::tilt::TiltState;
 /// Marble radius in meters.
 pub const BALL_RADIUS: f32 = 0.15;
 
-/// How many newtons of horizontal force per m/s² of accelerometer reading.
-/// Tuned so a comfortable handheld tilt rolls the ball at a satisfying pace.
-pub const TILT_FORCE_SCALE: f32 = 0.6;
-
 /// Plane thickness — only used by the static collider, never visible.
 const PLANE_THICKNESS: f32 = 0.10;
+
+/// Live-tunable physics parameters. Stored on `GameModel` and read each
+/// fixed step. Defaults are a first-pass guess to slow the ball down from
+/// the previous "way too fast" feel — the tuning window dials them in.
+#[derive(Debug, Clone, Copy)]
+pub struct PhysicsTuning {
+    /// Newtons of horizontal force per m/s² of accelerometer reading.
+    pub tilt_force_scale: f32,
+    pub linear_damping: f32,
+    pub angular_damping: f32,
+    pub ground_friction: f32,
+    pub ball_friction: f32,
+    pub ground_restitution: f32,
+    pub ball_restitution: f32,
+    /// Hard cap on ball linear speed (m/s). Velocity is clamped after each step.
+    pub max_speed_m_s: f32,
+    /// Magnitude of `-Y` gravity (m/s²). Positive number.
+    pub gravity_m_s2: f32,
+}
+
+impl Default for PhysicsTuning {
+    fn default() -> Self {
+        Self {
+            tilt_force_scale: 0.3,
+            linear_damping: 1.5,
+            angular_damping: 2.0,
+            ground_friction: 0.7,
+            ball_friction: 0.7,
+            ground_restitution: 0.1,
+            ball_restitution: 0.2,
+            max_speed_m_s: 3.0,
+            gravity_m_s2: 9.8,
+        }
+    }
+}
 
 pub struct PhysicsWorld {
     pub gravity: Vector3<f32>,
@@ -36,6 +68,7 @@ pub struct PhysicsWorld {
     pub ccd_solver: CCDSolver,
     pub query_pipeline: QueryPipeline,
     pub ball: RigidBodyHandle,
+    pub ball_collider: ColliderHandle,
     pub ground: ColliderHandle,
     pub plane_half_x: f32,
     pub plane_half_z: f32,
@@ -43,6 +76,7 @@ pub struct PhysicsWorld {
 
 impl PhysicsWorld {
     pub fn new(playfield_w: f32, playfield_h: f32) -> Self {
+        let tuning = PhysicsTuning::default();
         let mut bodies = RigidBodySet::new();
         let mut colliders = ColliderSet::new();
 
@@ -53,28 +87,29 @@ impl PhysicsWorld {
         // ball at y = BALL_RADIUS rests with its bottom flush at y = 0.
         let ground = ColliderBuilder::cuboid(half_x, PLANE_THICKNESS * 0.5, half_z)
             .translation(vector![0.0, -PLANE_THICKNESS * 0.5, 0.0])
-            .friction(0.4)
-            .restitution(0.1)
+            .friction(tuning.ground_friction)
+            .restitution(tuning.ground_restitution)
             .build();
         let ground_handle = colliders.insert(ground);
 
         // Dynamic ball.
         let ball_body = RigidBodyBuilder::dynamic()
             .translation(vector![0.0, BALL_RADIUS + 0.01, 0.0])
-            .linear_damping(0.6)
-            .angular_damping(1.2)
+            .linear_damping(tuning.linear_damping)
+            .angular_damping(tuning.angular_damping)
             .ccd_enabled(true)
             .build();
         let ball_handle = bodies.insert(ball_body);
         let ball_collider = ColliderBuilder::ball(BALL_RADIUS)
             .density(1.0)
-            .friction(0.5)
-            .restitution(0.2)
+            .friction(tuning.ball_friction)
+            .restitution(tuning.ball_restitution)
             .build();
-        colliders.insert_with_parent(ball_collider, ball_handle, &mut bodies);
+        let ball_collider_handle =
+            colliders.insert_with_parent(ball_collider, ball_handle, &mut bodies);
 
         Self {
-            gravity: vector![0.0, -9.8, 0.0],
+            gravity: vector![0.0, -tuning.gravity_m_s2, 0.0],
             integration_parameters: IntegrationParameters::default(),
             physics_pipeline: PhysicsPipeline::new(),
             island_manager: IslandManager::new(),
@@ -87,6 +122,7 @@ impl PhysicsWorld {
             ccd_solver: CCDSolver::new(),
             query_pipeline: QueryPipeline::new(),
             ball: ball_handle,
+            ball_collider: ball_collider_handle,
             ground: ground_handle,
             plane_half_x: half_x,
             plane_half_z: half_z,
@@ -110,16 +146,32 @@ impl PhysicsWorld {
     }
 
     /// Run one fixed-timestep update. `dt` is forwarded to rapier as the
-    /// integration step; the scheduler ensures it stays at `1/60`.
-    pub fn tick(&mut self, dt: f32, tilt: &TiltState) {
+    /// integration step; the scheduler ensures it stays at `1/60`. The
+    /// tuning struct is read fresh each step so live edits from the
+    /// tuning window take effect immediately.
+    pub fn tick(&mut self, dt: f32, tilt: &TiltState, tuning: &PhysicsTuning) {
         self.integration_parameters.dt = dt;
+        self.gravity.y = -tuning.gravity_m_s2;
 
-        // Apply tilt as a horizontal force on the ball before stepping.
+        // Apply live tuning to ground collider (friction/restitution) — cheap.
+        if let Some(g) = self.colliders.get_mut(self.ground) {
+            g.set_friction(tuning.ground_friction);
+            g.set_restitution(tuning.ground_restitution);
+        }
+        if let Some(bc) = self.colliders.get_mut(self.ball_collider) {
+            bc.set_friction(tuning.ball_friction);
+            bc.set_restitution(tuning.ball_restitution);
+        }
+
+        // Apply tilt as a horizontal force on the ball before stepping,
+        // plus live damping.
         if let Some(body) = self.bodies.get_mut(self.ball) {
+            body.set_linear_damping(tuning.linear_damping);
+            body.set_angular_damping(tuning.angular_damping);
             let f = vector![
-                tilt.force_x * TILT_FORCE_SCALE,
+                tilt.force_x * tuning.tilt_force_scale,
                 0.0,
-                tilt.force_z * TILT_FORCE_SCALE,
+                tilt.force_z * tuning.tilt_force_scale,
             ];
             body.reset_forces(true);
             body.add_force(f, true);
@@ -142,6 +194,19 @@ impl PhysicsWorld {
             &physics_hooks,
             &event_handler,
         );
+
+        // Clamp horizontal speed to the tuning cap (Y kept intact so
+        // gravity/jump arcs still resolve naturally). Doing this after
+        // the step prevents runaway acceleration from a sustained tilt.
+        if let Some(body) = self.bodies.get_mut(self.ball) {
+            let v = *body.linvel();
+            let horiz_sq = v.x * v.x + v.z * v.z;
+            let cap = tuning.max_speed_m_s;
+            if horiz_sq > cap * cap && cap > 0.0 {
+                let scale = cap / horiz_sq.sqrt();
+                body.set_linvel(vector![v.x * scale, v.y, v.z * scale], true);
+            }
+        }
 
         // If the ball rolls off the plane (no walls in prototype), respawn
         // it back at center. Cheap belt-and-suspenders until walls/holes

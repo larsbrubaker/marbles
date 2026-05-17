@@ -8,11 +8,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use agg_gui::FixedTimestep;
+use agg_gui::{shared_frame_history, FixedTimestep, SharedFrameHistory};
 use web_time::Instant;
 
 use crate::app_mode::AppMode;
-use crate::game::physics::PhysicsWorld;
+use crate::game::physics::{PhysicsTuning, PhysicsWorld};
+use crate::game::tiles::TileGrid;
 use crate::game::tilt::TiltState;
 use crate::net::peer_id;
 use crate::net::transport::Transport;
@@ -72,6 +73,16 @@ pub struct GameModel {
     pub viewport_w: f32,
     pub viewport_h: f32,
     pub pixels_per_meter: f32,
+    /// Playfield size in meters. Independent of viewport — the playfield
+    /// is fixed at construction so the world doesn't shrink/grow when
+    /// the user resizes the OS window. Camera-follow scrolls.
+    pub playfield_w_m: f32,
+    pub playfield_h_m: f32,
+    /// Visual heightmap tiles. Physics is currently flat; the tile grid
+    /// is rendered orthographically as relief.
+    pub tiles: TileGrid,
+    /// Live-tunable physics parameters — edited by the tuning window.
+    pub tuning: PhysicsTuning,
     /// Most recent accelerationIncludingGravity samples (m/s², device frame).
     pub accel_history: VecDeque<Sample3>,
     /// Most recent rotationRate samples (deg/s, device frame).
@@ -82,6 +93,14 @@ pub struct GameModel {
     /// Shared with the agg-gui `Window`'s `visible_cell` so the menu's
     /// Diagnostics toggle and the window's × button stay in sync.
     pub diagnostics_visible: Rc<Cell<bool>>,
+    /// Same pattern for the Physics tuning window.
+    pub tuning_visible: Rc<Cell<bool>>,
+    /// And the Performance window.
+    pub performance_visible: Rc<Cell<bool>>,
+    /// Rolling frame-time samples — the platform shell pushes each
+    /// completed frame's wall time; the Performance window's
+    /// `PerformanceView` reads from it.
+    pub frame_history: SharedFrameHistory,
     /// What role the local process is playing right now. Defaults to
     /// `Game`; flips to `Controller` once the in-app "connect to game"
     /// flow lands. Lives on the model so every widget can read it via
@@ -94,8 +113,23 @@ impl GameModel {
         let pixels_per_meter = 100.0;
         let viewport_w = 800.0;
         let viewport_h = 600.0;
-        let playfield_w_m = viewport_w / pixels_per_meter;
-        let playfield_h_m = viewport_h / pixels_per_meter;
+        // Playfield is 4×4 of 1024×768 — much larger than viewport, so the
+        // camera scrolls across a real world instead of bouncing the ball
+        // off a tiny box.
+        let playfield_w_m = 4096.0 / pixels_per_meter;
+        let playfield_h_m = 3072.0 / pixels_per_meter;
+        // 0.5 m parent tiles, each 3×3 sub-tiles → ~0.167 m sub-tile spacing.
+        let tile_size_m = 0.5;
+        let tiles = TileGrid::new_random(
+            playfield_w_m,
+            playfield_h_m,
+            tile_size_m,
+            3,
+            1.0,
+            5.0,
+            pixels_per_meter,
+            0xC0FFEE_5EED,
+        );
         Self {
             physics: PhysicsWorld::new(playfield_w_m, playfield_h_m),
             tilt: TiltState::new(),
@@ -108,10 +142,17 @@ impl GameModel {
             viewport_w,
             viewport_h,
             pixels_per_meter,
+            playfield_w_m,
+            playfield_h_m,
+            tiles,
+            tuning: PhysicsTuning::default(),
             accel_history: VecDeque::with_capacity(SAMPLE_HISTORY),
             gyro_history: VecDeque::with_capacity(SAMPLE_HISTORY),
             started_at: Instant::now(),
             diagnostics_visible: Rc::new(Cell::new(false)),
+            tuning_visible: Rc::new(Cell::new(false)),
+            performance_visible: Rc::new(Cell::new(false)),
+            frame_history: shared_frame_history(),
             mode: AppMode::default(),
         }
     }
@@ -122,9 +163,8 @@ impl GameModel {
         }
         self.viewport_w = w;
         self.viewport_h = h;
-        let pw = w / self.pixels_per_meter;
-        let ph = h / self.pixels_per_meter;
-        self.physics.resize_playfield(pw, ph);
+        // Viewport changes do NOT resize the playfield — the world stays
+        // a fixed 4096×3072 px regardless of how big the OS window is.
     }
 
     pub fn phone_url_with_peer(&self) -> String {

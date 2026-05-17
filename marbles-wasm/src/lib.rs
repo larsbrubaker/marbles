@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use agg_gui::{App, Modifiers, MouseButton};
+use agg_gui::{App, Modifiers, MouseButton, SharedFrameHistory};
 use demo_wgpu::{begin_frame, WgpuGfxCtx};
 use marbles_core::build_marbles_app;
 use marbles_core::net::protocol::PeerMsg;
@@ -32,6 +32,7 @@ thread_local! {
     static WGPU_INIT: RefCell<Option<WgpuInit>> = const { RefCell::new(None) };
     static WGPU_CTX: RefCell<Option<WgpuGfxCtx>> = const { RefCell::new(None) };
     static NEEDS_DRAW: Cell<bool> = const { Cell::new(true) };
+    static FRAME_HISTORY: RefCell<Option<SharedFrameHistory>> = const { RefCell::new(None) };
 }
 
 struct WgpuInit {
@@ -76,6 +77,7 @@ fn ensure_app() {
         MSG_QUEUE.with(|m| *m.borrow_mut() = Some(queue));
         CONNECTED.with(|c| *c.borrow_mut() = Some(connected));
 
+        FRAME_HISTORY.with(|h| *h.borrow_mut() = Some(handles.frame_history.clone()));
         *cell.borrow_mut() = Some(app);
         HANDLES.with(|h| *h.borrow_mut() = Some(handles));
     });
@@ -244,6 +246,7 @@ pub fn render(width: u32, height: u32, _frame_ms: f64) {
         .texture
         .create_view(&wgpu::TextureViewDescriptor::default());
 
+    let render_start = web_time::Instant::now();
     WGPU_CTX.with(|ctx_cell| {
         let mut ctx = ctx_cell.borrow_mut();
         let Some(ctx) = ctx.as_mut() else {
@@ -263,6 +266,12 @@ pub fn render(width: u32, height: u32, _frame_ms: f64) {
     });
     frame.present();
     NEEDS_DRAW.with(|cell| cell.set(false));
+    let render_ms = render_start.elapsed().as_secs_f64() * 1000.0;
+    FRAME_HISTORY.with(|cell| {
+        if let Some(h) = cell.borrow().as_ref() {
+            h.borrow_mut().push(render_ms as f32);
+        }
+    });
 }
 
 #[wasm_bindgen]

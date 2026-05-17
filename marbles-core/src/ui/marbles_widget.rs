@@ -25,11 +25,13 @@ use crate::ui::game_model::SharedModel;
 use crate::ui::qr_widget::QrWidget;
 
 /// Indices into `children`. Painted in this order — later children land on
-/// top of earlier ones, and hit tests resolve in reverse.
+/// top of earlier ones, and hit tests resolve in reverse. Windows occupy
+/// the tail of the list (`WINDOWS_FIRST_IDX..children.len()`) so they
+/// paint on top of the playfield + HUD and own pointer priority.
 const QR_CHILD_IDX: usize = 0;
 const STATUS_LABEL_IDX: usize = 1;
 const MENU_CHILD_IDX: usize = 2;
-const WINDOW_CHILD_IDX: usize = 3;
+const WINDOWS_FIRST_IDX: usize = 3;
 
 /// Pixel height of the top menu bar strip.
 const MENU_BAR_HEIGHT: f64 = 28.0;
@@ -49,19 +51,19 @@ impl MarblesWidget {
         model: SharedModel,
         font: Arc<Font>,
         menu_bar: Box<dyn Widget>,
-        diagnostics_window: Box<dyn Widget>,
+        windows: Vec<Box<dyn Widget>>,
     ) -> Self {
         let qr_text = model.borrow().phone_url_with_peer();
         let qr_visible = std::rc::Rc::new(std::cell::Cell::new(true));
         let status_label = Label::new("Waiting for phone…", font)
             .with_font_size(13.0)
             .with_color(Color::from_rgb8(255, 255, 255));
-        let children: Vec<Box<dyn Widget>> = vec![
+        let mut children: Vec<Box<dyn Widget>> = vec![
             Box::new(QrWidget::new(qr_text, qr_visible.clone())),
             Box::new(status_label),
             menu_bar,
-            diagnostics_window,
         ];
+        children.extend(windows);
         Self {
             bounds: Rect::new(0.0, 0.0, 800.0, 600.0),
             children,
@@ -105,11 +107,13 @@ impl MarblesWidget {
             bar.set_bounds(bar_rect);
             let _ = bar.layout(Size::new(bar_rect.width, bar_rect.height));
         }
-        // Window manages its own bounds after `with_bounds`; let it run its
-        // own layout against the full available space so its drag-to-edge
-        // clamps know the canvas size.
-        if let Some(win) = self.children.get_mut(WINDOW_CHILD_IDX) {
-            let _ = win.layout(Size::new(w, h));
+        // Windows manage their own bounds after `with_bounds`; let each
+        // run its own layout against the full available space so its
+        // drag-to-edge clamps know the canvas size.
+        for idx in WINDOWS_FIRST_IDX..self.children.len() {
+            if let Some(win) = self.children.get_mut(idx) {
+                let _ = win.layout(Size::new(w, h));
+            }
         }
     }
 
@@ -147,7 +151,7 @@ impl MarblesWidget {
             // Borrow gymnastics — pull pieces out so the physics step can
             // take &mut self.physics without holding a borrow on tilt.
             let m = &mut *model;
-            m.physics.tick(batch.dt, &m.tilt);
+            m.physics.tick(batch.dt, &m.tilt, &m.tuning);
             let ball = m.physics.ball_position();
             m.camera.tick_toward(ball.x, ball.z);
         }
@@ -186,22 +190,98 @@ impl MarblesWidget {
         ctx.rect(plane_x0, plane_y0, plane_w, plane_h);
         ctx.fill();
 
-        // Grid lines every 0.5 m.
-        ctx.set_stroke_color(Color::from_rgba8(255, 255, 255, 24));
+        // Heightmap tiles — each sub-tile is a quad whose four corners
+        // are lifted by their per-corner height (orthographic Y-offset
+        // in screen-Y, Y-up). Shared corner storage = no seams.
+        //
+        // Performance: quantise the averaged height into `BUCKETS` colour
+        // buckets and accumulate one path per bucket, filling once. A naïve
+        // begin_path / fill per sub-tile cost ~200 ms/frame at the 4096×3072
+        // playfield (≈2k visible quads × 7 ctx calls each). Batched, it's
+        // ~`BUCKETS` fills total — well under 1 ms.
+        let tiles = &model.tiles;
+        let stride = tiles.corner_stride();
+        let sub_step_m = tiles.tile_size_m as f64 / tiles.sub as f64;
+        let sub_step_px = sub_step_m * ppm;
+        // Visible-corner index range derived from the viewport rect, in
+        // grid coordinates. Centered on the camera.
+        let tile_origin_x = center_x - tiles.half_w_m as f64 * ppm;
+        let tile_origin_y = center_y - tiles.half_h_m as f64 * ppm;
+        let ix0 = (((0.0 - tile_origin_x) / sub_step_px).floor() as i64 - 1).max(0) as usize;
+        let iz0 = (((0.0 - tile_origin_y) / sub_step_px).floor() as i64 - 1).max(0) as usize;
+        let ix1 = ((((w - tile_origin_x) / sub_step_px).ceil() as i64 + 1).max(0) as usize)
+            .min(stride - 1);
+        let iz1 = ((((h - tile_origin_y) / sub_step_px).ceil() as i64 + 1).max(0) as usize)
+            .min(tiles.rows * tiles.sub);
+        let max_h_m = 5.0 / ppm;
+        const BUCKETS: usize = 8;
+        let mut bucket_has_path = [false; BUCKETS];
+        // Two passes: first build one path per bucket, then fill each.
+        // We can only have one path open at a time, so collect tile
+        // quads grouped by bucket via a small index array.
+        let mut bucket_quads: [Vec<[(f64, f64); 4]>; BUCKETS] = Default::default();
+        for iz in iz0..iz1 {
+            for ix in ix0..ix1 {
+                let h00 = tiles.corner_height(ix, iz) as f64;
+                let h10 = tiles.corner_height(ix + 1, iz) as f64;
+                let h11 = tiles.corner_height(ix + 1, iz + 1) as f64;
+                let h01 = tiles.corner_height(ix, iz + 1) as f64;
+                let x0 = tile_origin_x + ix as f64 * sub_step_px;
+                let x1 = x0 + sub_step_px;
+                let y0 = tile_origin_y + iz as f64 * sub_step_px;
+                let y1 = y0 + sub_step_px;
+                let p00 = (x0, y0 + h00 * ppm);
+                let p10 = (x1, y0 + h10 * ppm);
+                let p11 = (x1, y1 + h11 * ppm);
+                let p01 = (x0, y1 + h01 * ppm);
+                let avg_h = (h00 + h10 + h11 + h01) * 0.25;
+                let t = (avg_h / max_h_m).clamp(0.0, 1.0);
+                let bucket = ((t * (BUCKETS as f64 - 1.0)).round() as usize).min(BUCKETS - 1);
+                bucket_quads[bucket].push([p00, p10, p11, p01]);
+                bucket_has_path[bucket] = true;
+            }
+        }
+        for bucket in 0..BUCKETS {
+            if !bucket_has_path[bucket] {
+                continue;
+            }
+            let t = bucket as f64 / (BUCKETS - 1) as f64;
+            let r = lerp_u8(60, 110, t);
+            let g = lerp_u8(80, 130, t);
+            let b = lerp_u8(110, 150, t);
+            ctx.set_fill_color(Color::from_rgb8(r, g, b));
+            ctx.begin_path();
+            for quad in &bucket_quads[bucket] {
+                ctx.move_to(quad[0].0, quad[0].1);
+                ctx.line_to(quad[1].0, quad[1].1);
+                ctx.line_to(quad[2].0, quad[2].1);
+                ctx.line_to(quad[3].0, quad[3].1);
+                ctx.line_to(quad[0].0, quad[0].1);
+            }
+            ctx.fill();
+        }
+
+        // Parent-tile boundaries on top for readability — strokes only
+        // every `sub` sub-tiles.
+        ctx.set_stroke_color(Color::from_rgba8(255, 255, 255, 36));
         ctx.set_line_width(1.0);
         ctx.begin_path();
-        let step = 0.5 * ppm;
-        let mut gx = plane_x0;
-        while gx <= plane_x0 + plane_w + 0.001 {
-            ctx.move_to(gx, plane_y0);
-            ctx.line_to(gx, plane_y0 + plane_h);
-            gx += step;
+        let parent_step_px = tiles.tile_size_m as f64 * ppm;
+        let mut gx = tile_origin_x;
+        while gx <= tile_origin_x + tiles.cols as f64 * parent_step_px + 0.001 {
+            if gx >= 0.0 && gx <= w {
+                ctx.move_to(gx, plane_y0.max(0.0));
+                ctx.line_to(gx, (plane_y0 + plane_h).min(h));
+            }
+            gx += parent_step_px;
         }
-        let mut gy = plane_y0;
-        while gy <= plane_y0 + plane_h + 0.001 {
-            ctx.move_to(plane_x0, gy);
-            ctx.line_to(plane_x0 + plane_w, gy);
-            gy += step;
+        let mut gy = tile_origin_y;
+        while gy <= tile_origin_y + tiles.rows as f64 * parent_step_px + 0.001 {
+            if gy >= 0.0 && gy <= h {
+                ctx.move_to(plane_x0.max(0.0), gy);
+                ctx.line_to((plane_x0 + plane_w).min(w), gy);
+            }
+            gy += parent_step_px;
         }
         ctx.stroke();
 
@@ -323,4 +403,10 @@ impl Widget for MarblesWidget {
     fn on_event(&mut self, _event: &Event) -> EventResult {
         EventResult::Ignored
     }
+}
+
+fn lerp_u8(a: u8, b: u8, t: f64) -> u8 {
+    let af = a as f64;
+    let bf = b as f64;
+    (af + (bf - af) * t).round().clamp(0.0, 255.0) as u8
 }
