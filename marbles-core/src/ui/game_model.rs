@@ -13,7 +13,7 @@ use web_time::Instant;
 
 use crate::app_mode::AppMode;
 use crate::game::physics::{PhysicsTuning, PhysicsWorld};
-use crate::game::tiles::TileGrid;
+use crate::game::tiles::{RandomTileGridConfig, TileGrid};
 use crate::game::tilt::TiltState;
 use crate::net::peer_id;
 use crate::net::transport::Transport;
@@ -120,16 +120,16 @@ impl GameModel {
         let playfield_h_m = 3072.0 / pixels_per_meter;
         // 0.5 m parent tiles, each 3×3 sub-tiles → ~0.167 m sub-tile spacing.
         let tile_size_m = 0.5;
-        let tiles = TileGrid::new_random(
+        let tiles = TileGrid::new_random(RandomTileGridConfig {
             playfield_w_m,
             playfield_h_m,
             tile_size_m,
-            3,
-            1.0,
-            5.0,
-            pixels_per_meter,
-            0xC0FFEE_5EED,
-        );
+            sub: 3,
+            min_h_px: 1.0,
+            max_h_px: 5.0,
+            ppm: pixels_per_meter,
+            seed: 0x00C0_FFEE_5EED,
+        });
         Self {
             physics: PhysicsWorld::new(playfield_w_m, playfield_h_m),
             tilt: TiltState::new(),

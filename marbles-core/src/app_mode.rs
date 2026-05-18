@@ -29,21 +29,16 @@
 //! 4. Disconnect handling that flips back to `Game`.
 
 /// The role the local process is currently playing.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum AppMode {
     /// We render the playfield, advertise our peer ID on the cloud, and
     /// receive tilt from whatever connects to us. This is the default.
+    #[default]
     Game,
     /// We connected outbound to another peer's game and are streaming
     /// joystick / tilt frames to it. `remote_peer_id` is the destination
     /// peer's ID as advertised on peerjs cloud.
     Controller { remote_peer_id: String },
-}
-
-impl Default for AppMode {
-    fn default() -> Self {
-        Self::Game
-    }
 }
 
 impl AppMode {

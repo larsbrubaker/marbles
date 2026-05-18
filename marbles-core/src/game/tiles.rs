@@ -32,20 +32,33 @@ pub struct TileGrid {
     pub half_h_m: f32,
 }
 
+pub struct RandomTileGridConfig {
+    pub playfield_w_m: f32,
+    pub playfield_h_m: f32,
+    pub tile_size_m: f32,
+    pub sub: usize,
+    pub min_h_px: f32,
+    pub max_h_px: f32,
+    pub ppm: f32,
+    pub seed: u64,
+}
+
 impl TileGrid {
     /// Build a grid covering the given playfield with random per-corner
     /// heights in `[min_h_px, max_h_px]` (converted to meters via `ppm`).
     /// Corner sharing makes heights continuous across tile boundaries.
-    pub fn new_random(
-        playfield_w_m: f32,
-        playfield_h_m: f32,
-        tile_size_m: f32,
-        sub: usize,
-        min_h_px: f32,
-        max_h_px: f32,
-        ppm: f32,
-        seed: u64,
-    ) -> Self {
+    pub fn new_random(config: RandomTileGridConfig) -> Self {
+        let RandomTileGridConfig {
+            playfield_w_m,
+            playfield_h_m,
+            tile_size_m,
+            sub,
+            min_h_px,
+            max_h_px,
+            ppm,
+            seed,
+        } = config;
+
         let cols = (playfield_w_m / tile_size_m).round().max(1.0) as usize;
         let rows = (playfield_h_m / tile_size_m).round().max(1.0) as usize;
         let stride = cols * sub + 1;
