@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::net::protocol::PeerMsg;
 
+const CONNECTION_STALE_SECS: f32 = 2.5;
+
 /// Pull all queued messages out of the transport. Called once per paint
 /// frame from the game widget. Implementations must be cheap and non-
 /// blocking.
@@ -58,6 +60,7 @@ impl Transport for NullTransport {
 pub struct QueuedTransport {
     queue: Arc<Mutex<Vec<PeerMsg>>>,
     connected: Arc<Mutex<bool>>,
+    last_seen: Arc<Mutex<Option<web_time::Instant>>>,
     peer_id: String,
 }
 
@@ -70,6 +73,7 @@ impl QueuedTransport {
         Self {
             queue,
             connected,
+            last_seen: Arc::new(Mutex::new(None)),
             peer_id,
         }
     }
@@ -78,11 +82,35 @@ impl QueuedTransport {
 impl Transport for QueuedTransport {
     fn drain(&mut self, sink: &mut Vec<PeerMsg>) {
         if let Ok(mut q) = self.queue.lock() {
+            if !q.is_empty() {
+                if let Ok(mut seen) = self.last_seen.lock() {
+                    *seen = Some(web_time::Instant::now());
+                }
+                if let Ok(mut connected) = self.connected.lock() {
+                    *connected = true;
+                }
+            }
             sink.append(&mut q);
         }
     }
     fn is_connected(&self) -> bool {
-        self.connected.lock().map(|g| *g).unwrap_or(false)
+        let Ok(mut connected) = self.connected.lock() else {
+            return false;
+        };
+        if !*connected {
+            return false;
+        }
+        let fresh = self
+            .last_seen
+            .lock()
+            .ok()
+            .and_then(|seen| *seen)
+            .map(|seen| seen.elapsed().as_secs_f32() <= CONNECTION_STALE_SECS)
+            .unwrap_or(false);
+        if !fresh {
+            *connected = false;
+        }
+        fresh
     }
     fn peer_id(&self) -> &str {
         &self.peer_id

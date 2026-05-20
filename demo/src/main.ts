@@ -74,27 +74,42 @@ function startPeer(wasm: WasmModule): void {
   const peer = new Peer(id, {
     debug: 1,
   });
+  let phoneConnected = false;
+  let lastPhoneMessageAt = 0;
   peer.on("open", () => {
     console.log(`marbles: peerjs registered as ${id}`);
   });
   peer.on("connection", (conn: DataConnection) => {
     console.log(`marbles: phone connected from ${conn.peer}`);
+    phoneConnected = true;
+    lastPhoneMessageAt = performance.now();
     wasm.set_phone_connected(true);
     conn.on("data", (raw) => {
+      lastPhoneMessageAt = performance.now();
       const text = typeof raw === "string" ? raw : JSON.stringify(raw);
       wasm.push_peer_msg(text);
     });
     conn.on("close", () => {
       console.log("marbles: phone disconnected");
+      phoneConnected = false;
       wasm.set_phone_connected(false);
     });
     conn.on("error", (err) => {
       console.warn("marbles: data-channel error", err);
+      phoneConnected = false;
+      wasm.set_phone_connected(false);
     });
   });
   peer.on("error", (err) => {
     console.warn("marbles: peerjs error", err);
   });
+  setInterval(() => {
+    if (phoneConnected && performance.now() - lastPhoneMessageAt > 2500) {
+      console.warn("marbles: phone timed out");
+      phoneConnected = false;
+      wasm.set_phone_connected(false);
+    }
+  }, 500);
 }
 
 (async () => {

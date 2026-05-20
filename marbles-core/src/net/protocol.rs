@@ -11,7 +11,15 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PeerMsg {
     /// Initial greeting from the phone once the data channel opens.
-    Hello { phone_id: String },
+    Hello {
+        phone_id: String,
+        #[serde(default)]
+        mobile: Option<bool>,
+        #[serde(default)]
+        dpr: Option<f32>,
+        #[serde(default)]
+        high_dpi: Option<bool>,
+    },
     /// `DeviceMotionEvent.accelerationIncludingGravity` — m/s² in the phone's
     /// device frame. Phone face-up flat reads roughly `(0, 0, 9.81)`; tilt
     /// shifts the projection.

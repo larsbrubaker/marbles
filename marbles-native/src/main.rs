@@ -13,12 +13,14 @@ use std::time::Instant;
 use agg_gui::{winit_adapter, App, Modifiers, Size};
 use demo_wgpu::{begin_frame, WgpuGfxCtx};
 use marbles_core::{build_marbles_app, ui::PhoneUrl};
-use winit::dpi::LogicalSize;
+use state::{NativeSavedState, NativeWindowState};
+use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, Event, MouseScrollDelta, WindowEvent};
-use winit::event_loop::EventLoop;
+use winit::event_loop::{ControlFlow, EventLoop};
 use winit::window::{Window, WindowAttributes};
 
 mod phone_server;
+mod state;
 mod webrtc_bridge;
 
 struct Gpu {
@@ -96,14 +98,28 @@ impl Gpu {
 
 fn main() {
     let event_loop = EventLoop::new().expect("create event loop");
+
+    let saved_text = state::load_state_text();
+    let saved_state = saved_text
+        .as_deref()
+        .and_then(NativeSavedState::deserialize)
+        .unwrap_or_default();
+    let start_w = saved_state.window.inner_width.max(320);
+    let start_h = saved_state.window.inner_height.max(240);
+
     let window_attributes = WindowAttributes::default()
         .with_title("Marbles")
-        .with_inner_size(LogicalSize::new(900, 700));
+        .with_inner_size(LogicalSize::new(start_w, start_h))
+        .with_maximized(saved_state.window.maximized)
+        .with_visible(false);
     let window = Arc::new(
         event_loop
             .create_window(window_attributes)
             .expect("create window"),
     );
+    if let Some(pos) = clamped_saved_position(&window, &saved_state.window) {
+        window.set_outer_position(pos);
+    }
     agg_gui::set_device_scale(window.scale_factor());
 
     let mut gpu = Gpu::new(window.clone());
@@ -121,7 +137,10 @@ fn main() {
         .expect("start phone server");
     eprintln!("Marbles phone URL: {}", phone_server.url);
 
-    let (mut app, handles) = build_marbles_app(PhoneUrl(phone_server.url.clone()));
+    let (mut app, handles) = build_marbles_app(
+        PhoneUrl(phone_server.url.clone()),
+        Some(saved_state.ui.clone()),
+    );
 
     let peer_id = handles.model.borrow().peer_id.clone();
     eprintln!("Marbles peer id: {peer_id}");
@@ -142,13 +161,37 @@ fn main() {
     let mut cursor_x = 0.0_f64;
     let mut cursor_y = 0.0_f64;
     let mut current_mods = Modifiers::default();
+    let mut layout_key: Option<(u32, u32, u64, u64)> = None;
+    let mut last_windowed_w = start_w;
+    let mut last_windowed_h = start_h;
+    let mut last_outer_pos = window
+        .outer_position()
+        .ok()
+        .or_else(|| saved_outer_position(&saved_state.window));
+    let mut window_maximized = window.is_maximized();
+    let mut mouse_buttons_down = 0_u32;
+    let mut auto_save = agg_gui::persistence::AutoSave::new();
+    let mut last_connected = handles.model.borrow().transport.borrow().is_connected();
+    if let Some(text) = saved_text {
+        auto_save.seed(text);
+    }
+    window.set_visible(true);
 
     event_loop
         .run(move |event, elwt| match event {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => elwt.exit(),
+            } => {
+                let state = current_saved_state(
+                    &handles,
+                    (last_windowed_w, last_windowed_h),
+                    last_outer_pos,
+                    window_maximized,
+                );
+                state::save_state_text(&state.serialize());
+                elwt.exit();
+            }
 
             Event::WindowEvent {
                 event: WindowEvent::Resized(size),
@@ -157,7 +200,21 @@ fn main() {
                 win_w = size.width;
                 win_h = size.height;
                 gpu.resize(win_w, win_h);
+                window_maximized = window.is_maximized();
+                if !window_maximized {
+                    last_windowed_w = win_w;
+                    last_windowed_h = win_h;
+                }
                 window.request_redraw();
+            }
+
+            Event::WindowEvent {
+                event: WindowEvent::Moved(pos),
+                ..
+            } => {
+                if !window.is_maximized() {
+                    last_outer_pos = Some(pos);
+                }
             }
 
             Event::WindowEvent {
@@ -191,9 +248,11 @@ fn main() {
                 let btn = winit_adapter::mouse_button(button);
                 match state {
                     ElementState::Pressed => {
+                        mouse_buttons_down = mouse_buttons_down.saturating_add(1);
                         app.on_mouse_down(cursor_x, cursor_y, btn, current_mods);
                     }
                     ElementState::Released => {
+                        mouse_buttons_down = mouse_buttons_down.saturating_sub(1);
                         app.on_mouse_up(cursor_x, cursor_y, btn, current_mods);
                     }
                 }
@@ -241,16 +300,120 @@ fn main() {
                     win_w,
                     win_h,
                     &handles.frame_history,
+                    &mut layout_key,
                 );
             }
 
             Event::AboutToWait => {
-                window.request_redraw();
+                auto_save.tick(
+                    mouse_buttons_down == 0,
+                    || {
+                        current_saved_state(
+                            &handles,
+                            (last_windowed_w, last_windowed_h),
+                            last_outer_pos,
+                            window_maximized,
+                        )
+                        .serialize()
+                    },
+                    state::save_state_text,
+                );
+                let connected = handles.model.borrow().transport.borrow().is_connected();
+                let connection_changed = connected != last_connected;
+                last_connected = connected;
+                if connected || connection_changed || app.wants_draw() {
+                    window.request_redraw();
+                    elwt.set_control_flow(ControlFlow::Poll);
+                } else if let Some(t) = app.next_draw_deadline() {
+                    elwt.set_control_flow(ControlFlow::WaitUntil(t));
+                } else {
+                    elwt.set_control_flow(ControlFlow::Wait);
+                }
             }
 
             _ => {}
         })
         .expect("event loop");
+}
+
+fn saved_outer_position(window: &NativeWindowState) -> Option<PhysicalPosition<i32>> {
+    Some(PhysicalPosition::new(window.outer_x?, window.outer_y?))
+}
+
+fn clamped_saved_position(
+    window: &Window,
+    saved: &NativeWindowState,
+) -> Option<PhysicalPosition<i32>> {
+    let mut pos = saved_outer_position(saved)?;
+    let width = saved.inner_width.max(320) as i32;
+    let height = saved.inner_height.max(240) as i32;
+    let monitors: Vec<_> = window.available_monitors().collect();
+    if monitors.is_empty() {
+        return Some(pos);
+    }
+    let is_visible = monitors.iter().any(|m| {
+        let m_pos = m.position();
+        let m_size = m.size();
+        rects_overlap(
+            pos.x,
+            pos.y,
+            width,
+            height,
+            m_pos.x,
+            m_pos.y,
+            m_size.width as i32,
+            m_size.height as i32,
+        )
+    });
+    if is_visible {
+        return Some(pos);
+    }
+
+    if let Some(m) = monitors.first() {
+        let m_pos = m.position();
+        let m_size = m.size();
+        pos.x = pos
+            .x
+            .clamp(m_pos.x, m_pos.x + (m_size.width as i32 - width).max(0));
+        pos.y = pos
+            .y
+            .clamp(m_pos.y, m_pos.y + (m_size.height as i32 - height).max(0));
+        if !rects_overlap(
+            pos.x,
+            pos.y,
+            width,
+            height,
+            m_pos.x,
+            m_pos.y,
+            m_size.width as i32,
+            m_size.height as i32,
+        ) {
+            pos = m_pos;
+        }
+    }
+    Some(pos)
+}
+
+fn rects_overlap(ax: i32, ay: i32, aw: i32, ah: i32, bx: i32, by: i32, bw: i32, bh: i32) -> bool {
+    ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by
+}
+
+fn current_saved_state(
+    handles: &marbles_core::ui::MarblesAppHandles,
+    last_windowed: (u32, u32),
+    last_outer_pos: Option<PhysicalPosition<i32>>,
+    window_maximized: bool,
+) -> NativeSavedState {
+    NativeSavedState {
+        window: NativeWindowState {
+            inner_width: last_windowed.0,
+            inner_height: last_windowed.1,
+            outer_x: last_outer_pos.map(|p| p.x),
+            outer_y: last_outer_pos.map(|p| p.y),
+            maximized: window_maximized,
+        },
+        ui: handles.window_layout.current_state(),
+    }
 }
 
 fn paint_frame(
@@ -260,6 +423,7 @@ fn paint_frame(
     win_w: u32,
     win_h: u32,
     frame_history: &agg_gui::SharedFrameHistory,
+    layout_key: &mut Option<(u32, u32, u64, u64)>,
 ) {
     if win_w == 0 || win_h == 0 {
         return;
@@ -275,10 +439,19 @@ fn paint_frame(
     ctx.set_surface_texture(frame.texture.clone());
     ctx.reset(win_w as f32, win_h as f32);
     begin_frame(ctx, view);
-    app.layout(Size::new(win_w as f64, win_h as f64));
+    let next_layout_key = (
+        win_w,
+        win_h,
+        agg_gui::device_scale().to_bits(),
+        agg_gui::animation::invalidation_epoch(),
+    );
+    if *layout_key != Some(next_layout_key) {
+        app.layout(Size::new(win_w as f64, win_h as f64));
+        *layout_key = Some(next_layout_key);
+    }
     app.paint(ctx);
     ctx.end_frame();
-    frame.present();
     let render_ms = render_start.elapsed().as_secs_f64() * 1000.0;
+    frame.present();
     frame_history.borrow_mut().push(render_ms as f32);
 }

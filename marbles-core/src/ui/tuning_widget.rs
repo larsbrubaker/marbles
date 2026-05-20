@@ -36,6 +36,16 @@ const ROWS: &[Row] = &[
         set: |m, v| m.borrow_mut().tuning.tilt_force_scale = v as f32,
     },
     Row {
+        label: "control_dead_zone_radius",
+        min: 0.0,
+        max: 2.0,
+        step: 0.01,
+        speed: 0.005,
+        decimals: 3,
+        get: |m| m.borrow().tuning.control_dead_zone_radius as f64,
+        set: |m, v| m.borrow_mut().tuning.control_dead_zone_radius = v as f32,
+    },
+    Row {
         label: "linear_damping",
         min: 0.0,
         max: 10.0,

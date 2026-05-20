@@ -3,11 +3,9 @@
 //! Owns the per-frame loop: advance `FixedTimestep`, drain the WebRTC
 //! transport, step rapier3d, then paint the scene.
 //!
-//! The 3D scene is currently rendered as a top-down 2D projection via
-//! agg-gui's `DrawCtx` so the prototype compiles on day one with no wgpu
-//! viewport plumbing. Replacing this with a wgpu-rendered widget-owned
-//! texture (with SSAA) is the next step — see the plan file. The phone
-//! tilt physics is identical either way; this is purely a rendering swap.
+//! The 3D scene is currently rendered as a top-down 2D projection. The terrain
+//! uses `DrawCtx::draw_triangles_aa` so the wgpu backend can submit triangles
+//! directly instead of re-tessellating large AGG paths every frame.
 
 use std::sync::Arc;
 
@@ -24,6 +22,8 @@ use crate::net::protocol::PeerMsg;
 use crate::ui::game_model::SharedModel;
 use crate::ui::qr_widget::QrWidget;
 
+const HEIGHT_BUCKETS: usize = 8;
+
 /// Indices into `children`. Painted in this order — later children land on
 /// top of earlier ones, and hit tests resolve in reverse. Windows occupy
 /// the tail of the list (`WINDOWS_FIRST_IDX..children.len()`) so they
@@ -36,6 +36,12 @@ const WINDOWS_FIRST_IDX: usize = 3;
 /// Pixel height of the top menu bar strip.
 const MENU_BAR_HEIGHT: f64 = 28.0;
 
+#[derive(Default)]
+struct TileMesh {
+    vertices: Vec<[f32; 3]>,
+    indices: Vec<u32>,
+}
+
 pub struct MarblesWidget {
     bounds: Rect,
     children: Vec<Box<dyn Widget>>,
@@ -44,6 +50,10 @@ pub struct MarblesWidget {
     msg_buf: Vec<PeerMsg>,
     /// Shared with the QR child so we can hide it once the phone connects.
     qr_visible: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Re-used per-height-bucket meshes for the visible terrain. This keeps
+    /// the frame hot path on `DrawCtx::draw_triangles_aa` instead of rebuilding
+    /// and tessellating large AGG paths every paint.
+    tile_meshes: [TileMesh; HEIGHT_BUCKETS],
 }
 
 impl MarblesWidget {
@@ -70,6 +80,7 @@ impl MarblesWidget {
             model,
             msg_buf: Vec::new(),
             qr_visible,
+            tile_meshes: std::array::from_fn(|_| TileMesh::default()),
         }
     }
 
@@ -154,10 +165,17 @@ impl MarblesWidget {
             m.physics.tick(batch.dt, &m.tilt, &m.tuning);
             let ball = m.physics.ball_position();
             m.camera.tick_toward(ball.x, ball.z);
+            m.camera.clamp_to_playfield(
+                m.viewport_w,
+                m.viewport_h,
+                m.pixels_per_meter,
+                m.playfield_w_m,
+                m.playfield_h_m,
+            );
         }
     }
 
-    fn paint_scene_2d(&self, ctx: &mut dyn DrawCtx) {
+    fn paint_scene_2d(&mut self, ctx: &mut dyn DrawCtx) {
         let model = self.model.borrow();
         let w = self.bounds.width;
         let h = self.bounds.height;
@@ -194,11 +212,10 @@ impl MarblesWidget {
         // are lifted by their per-corner height (orthographic Y-offset
         // in screen-Y, Y-up). Shared corner storage = no seams.
         //
-        // Performance: quantise the averaged height into `BUCKETS` colour
-        // buckets and accumulate one path per bucket, filling once. A naïve
-        // begin_path / fill per sub-tile cost ~200 ms/frame at the 4096×3072
-        // playfield (≈2k visible quads × 7 ctx calls each). Batched, it's
-        // ~`BUCKETS` fills total — well under 1 ms.
+        // Performance: quantise the averaged height into colour buckets and
+        // submit pre-tessellated triangles. The previous "one large path per
+        // bucket" version still forced CPU tessellation every frame; this
+        // path goes straight to the wgpu triangle pipeline.
         let tiles = &model.tiles;
         let stride = tiles.corner_stride();
         let sub_step_m = tiles.tile_size_m as f64 / tiles.sub as f64;
@@ -214,12 +231,10 @@ impl MarblesWidget {
         let iz1 = ((((h - tile_origin_y) / sub_step_px).ceil() as i64 + 1).max(0) as usize)
             .min(tiles.rows * tiles.sub);
         let max_h_m = 5.0 / ppm;
-        const BUCKETS: usize = 8;
-        let mut bucket_has_path = [false; BUCKETS];
-        // Two passes: first build one path per bucket, then fill each.
-        // We can only have one path open at a time, so collect tile
-        // quads grouped by bucket via a small index array.
-        let mut bucket_quads: [Vec<[(f64, f64); 4]>; BUCKETS] = Default::default();
+        for mesh in &mut self.tile_meshes {
+            mesh.vertices.clear();
+            mesh.indices.clear();
+        }
         for iz in iz0..iz1 {
             for ix in ix0..ix1 {
                 let h00 = tiles.corner_height(ix, iz) as f64;
@@ -236,29 +251,29 @@ impl MarblesWidget {
                 let p01 = (x0, y1 + h01 * ppm);
                 let avg_h = (h00 + h10 + h11 + h01) * 0.25;
                 let t = (avg_h / max_h_m).clamp(0.0, 1.0);
-                let bucket = ((t * (BUCKETS as f64 - 1.0)).round() as usize).min(BUCKETS - 1);
-                bucket_quads[bucket].push([p00, p10, p11, p01]);
-                bucket_has_path[bucket] = true;
+                let bucket =
+                    ((t * (HEIGHT_BUCKETS as f64 - 1.0)).round() as usize).min(HEIGHT_BUCKETS - 1);
+                let mesh = &mut self.tile_meshes[bucket];
+                let base = mesh.vertices.len() as u32;
+                mesh.vertices.extend([
+                    [p00.0 as f32, p00.1 as f32, 1.0],
+                    [p10.0 as f32, p10.1 as f32, 1.0],
+                    [p11.0 as f32, p11.1 as f32, 1.0],
+                    [p01.0 as f32, p01.1 as f32, 1.0],
+                ]);
+                mesh.indices
+                    .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
             }
         }
-        for bucket in 0..BUCKETS {
-            if !bucket_has_path[bucket] {
+        for (bucket, mesh) in self.tile_meshes.iter().enumerate() {
+            if mesh.indices.is_empty() {
                 continue;
             }
-            let t = bucket as f64 / (BUCKETS - 1) as f64;
+            let t = bucket as f64 / (HEIGHT_BUCKETS - 1) as f64;
             let r = lerp_u8(60, 110, t);
             let g = lerp_u8(80, 130, t);
             let b = lerp_u8(110, 150, t);
-            ctx.set_fill_color(Color::from_rgb8(r, g, b));
-            ctx.begin_path();
-            for quad in &bucket_quads[bucket] {
-                ctx.move_to(quad[0].0, quad[0].1);
-                ctx.line_to(quad[1].0, quad[1].1);
-                ctx.line_to(quad[2].0, quad[2].1);
-                ctx.line_to(quad[3].0, quad[3].1);
-                ctx.line_to(quad[0].0, quad[0].1);
-            }
-            ctx.fill();
+            ctx.draw_triangles_aa(&mesh.vertices, &mesh.indices, Color::from_rgb8(r, g, b));
         }
 
         // Parent-tile boundaries on top for readability — strokes only

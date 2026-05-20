@@ -13,6 +13,7 @@
 //! text/font/size change and blitted thereafter.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use agg_gui::color::Color;
 use agg_gui::draw_ctx::DrawCtx;
@@ -28,6 +29,7 @@ const GREEN: Color = Color::from_rgb8(70, 180, 90);
 const BLUE: Color = Color::from_rgb8(80, 130, 220);
 const FRAME: Color = Color::from_rgb8(40, 44, 56);
 const TEXT_COLOR: Color = Color::from_rgb8(220, 220, 230);
+const DIAGNOSTICS_UPDATE: Duration = Duration::from_millis(100);
 
 /// History window shown on the X axis of the graphs (seconds).
 const GRAPH_WINDOW_SECS: f32 = 5.0;
@@ -49,6 +51,7 @@ pub struct DiagnosticsWidget {
     accel_rect: Rect,
     gyro_rect: Rect,
     arrow_rect: Rect,
+    last_paint: std::cell::Cell<Option<web_time::Instant>>,
 }
 
 impl DiagnosticsWidget {
@@ -83,6 +86,7 @@ impl DiagnosticsWidget {
             accel_rect: Rect::default(),
             gyro_rect: Rect::default(),
             arrow_rect: Rect::default(),
+            last_paint: std::cell::Cell::new(None),
         }
     }
 
@@ -153,9 +157,9 @@ impl DiagnosticsWidget {
         );
     }
 
-    fn update_value_labels(&mut self, model: &GameModel) {
-        let (ax, ay, az) = latest3(&model.accel_history);
-        let (gx, gy, gz) = latest3(&model.gyro_history);
+    fn update_value_labels(&mut self, accel: (f32, f32, f32), gyro: (f32, f32, f32)) {
+        let (ax, ay, az) = accel;
+        let (gx, gy, gz) = gyro;
         self.children[ACCEL_VALUE_IDX]
             .set_label_text(&format!("X: {ax:>8.4}   Y: {ay:>8.4}   Z: {az:>8.4}"));
         self.children[GYRO_VALUE_IDX]
@@ -327,21 +331,30 @@ impl Widget for DiagnosticsWidget {
     }
 
     fn paint(&mut self, ctx: &mut dyn DrawCtx) {
-        let now;
-        {
+        let (accel, gyro) = {
             let model = self.model.borrow();
-            now = model.elapsed_secs();
+            let now = model.elapsed_secs();
             self.paint_graph(ctx, self.accel_rect, &model.accel_history, 12.0, now);
             self.paint_graph(ctx, self.gyro_rect, &model.gyro_history, 360.0, now);
             self.paint_arrow(ctx, self.arrow_rect, &model);
-        }
-        let model_snapshot = self.model.clone();
-        let model = model_snapshot.borrow();
-        self.update_value_labels(&model);
-        let _ = now;
+            (latest3(&model.accel_history), latest3(&model.gyro_history))
+        };
+        self.update_value_labels(accel, gyro);
+        self.last_paint.set(Some(web_time::Instant::now()));
     }
 
     fn on_event(&mut self, _event: &Event) -> EventResult {
         EventResult::Ignored
+    }
+
+    fn needs_draw(&self) -> bool {
+        match self.last_paint.get() {
+            Some(t) => t.elapsed() >= DIAGNOSTICS_UPDATE,
+            None => true,
+        }
+    }
+
+    fn next_draw_deadline(&self) -> Option<web_time::Instant> {
+        self.last_paint.get().map(|t| t + DIAGNOSTICS_UPDATE)
     }
 }

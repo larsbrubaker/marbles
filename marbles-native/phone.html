@@ -34,6 +34,7 @@
         font-size: 13px;
         opacity: 0.8;
         min-height: 1.2em;
+        max-width: 34rem;
       }
       #start {
         font-size: 22px;
@@ -45,6 +46,72 @@
         font-weight: 600;
         box-shadow: 0 4px 24px rgba(210, 70, 70, 0.4);
       }
+      .actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      #scan {
+        font-size: 15px;
+        padding: 14px 18px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(255, 255, 255, 0.08);
+        color: #f5f5f5;
+        font-weight: 650;
+      }
+      body.mobile #start { min-height: 68px; }
+      body.mobile,
+      body.hidpi {
+        gap: 16px;
+        padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+      }
+      body.mobile h1,
+      body.hidpi h1 {
+        font-size: clamp(30px, 8vw, 44px);
+        line-height: 1.05;
+      }
+      body.mobile #status,
+      body.hidpi #status {
+        font-size: clamp(18px, 4.8vw, 24px);
+        line-height: 1.35;
+      }
+      body.mobile .actions,
+      body.hidpi .actions {
+        width: min(100%, 560px);
+      }
+      body.mobile #start,
+      body.mobile #scan,
+      body.hidpi #start,
+      body.hidpi #scan {
+        width: 100%;
+        min-height: 64px;
+        padding: 18px 24px;
+        font-size: clamp(20px, 5.6vw, 28px);
+      }
+      body.mobile .live,
+      body.hidpi .live {
+        font-size: clamp(13px, 3.4vw, 16px);
+        line-height: 1.35;
+      }
+      body.mobile #pad,
+      body.hidpi #pad {
+        width: min(92vw, 58vh);
+      }
+      body.mobile #pad-source,
+      body.hidpi #pad-source {
+        bottom: 12px;
+        font-size: clamp(14px, 3.8vw, 18px);
+        opacity: 0.65;
+      }
+      @media (orientation: portrait) {
+        body.mobile #pad,
+        body.hidpi #pad {
+          width: min(92vw, 48vh);
+        }
+      }
+      body.hidpi #pad-circle { border-width: 1px; }
       .live {
         font-size: 11px;
         opacity: 0.55;
@@ -68,6 +135,19 @@
         border: 2px solid rgba(255, 255, 255, 0.18);
         box-shadow: 0 6px 32px rgba(0, 0, 0, 0.45);
       }
+      #pad-dead-zone {
+        position: absolute;
+        width: calc(var(--dead-zone-radius, 12%) * 2);
+        aspect-ratio: 1;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+        border: 1px dashed rgba(255, 255, 255, 0.38);
+        box-shadow: inset 0 0 16px rgba(255, 255, 255, 0.06);
+        pointer-events: none;
+      }
       #pad-knob {
         position: absolute;
         width: 28%;
@@ -90,33 +170,225 @@
         opacity: 0.45;
         pointer-events: none;
       }
+      #scanner {
+        position: fixed;
+        inset: 0;
+        display: none;
+        place-items: center;
+        padding: 18px;
+        box-sizing: border-box;
+        background: rgba(5, 7, 12, 0.92);
+        z-index: 10;
+      }
+      #scanner.active { display: grid; }
+      .scanner-card {
+        width: min(92vw, 440px);
+        display: grid;
+        gap: 12px;
+      }
+      #scanner-video {
+        width: 100%;
+        aspect-ratio: 1 / 1;
+        object-fit: cover;
+        border-radius: 24px;
+        border: 1px solid rgba(255,255,255,0.2);
+        box-shadow: 0 20px 70px rgba(0,0,0,0.6);
+        background: #05070c;
+      }
+      #scanner-close {
+        padding: 14px 18px;
+        border-radius: 999px;
+        border: 0;
+        background: #d24646;
+        color: white;
+        font-weight: 700;
+      }
+      body.mobile #scanner-close,
+      body.hidpi #scanner-close {
+        min-height: 60px;
+        font-size: clamp(18px, 5vw, 24px);
+      }
+      #scanner-file { display: none; }
     </style>
   </head>
   <body>
     <h1>Marbles controller</h1>
     <p id="status">Tap to start.</p>
-    <button id="start">Tap to start</button>
+    <div class="actions">
+      <button id="start">Tap to start</button>
+      <button id="scan" type="button">Camera scan QR</button>
+    </div>
     <p class="live" id="live"></p>
     <div id="pad" aria-label="virtual joystick">
       <div id="pad-circle"></div>
+      <div id="pad-dead-zone" aria-hidden="true"></div>
       <div id="pad-knob"></div>
       <div id="pad-source">drag to roll</div>
     </div>
+    <div id="scanner" aria-hidden="true">
+      <div class="scanner-card">
+        <video id="scanner-video" playsinline muted></video>
+        <button id="scanner-close" type="button">Close camera</button>
+      </div>
+    </div>
+    <input id="scanner-file" type="file" accept="image/*" capture="environment" />
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
     <script>
       const params = new URLSearchParams(window.location.search);
-      const peerId = params.get("peer");
+      let peerId = params.get("peer");
       const statusEl = document.getElementById("status");
       const startBtn = document.getElementById("start");
+      const scanBtn = document.getElementById("scan");
       const liveEl = document.getElementById("live");
       const padEl = document.getElementById("pad");
       const knobEl = document.getElementById("pad-knob");
       const sourceEl = document.getElementById("pad-source");
+      const scannerEl = document.getElementById("scanner");
+      const scannerVideo = document.getElementById("scanner-video");
+      const scannerClose = document.getElementById("scanner-close");
+      const scannerFile = document.getElementById("scanner-file");
+      const JOYSTICK_DEAD_ZONE_RADIUS = 0.12;
+      const clientInfo = {
+        mobile: matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent),
+        dpr: window.devicePixelRatio || 1,
+        highDpi: (window.devicePixelRatio || 1) >= 1.5,
+      };
+      document.body.classList.toggle("mobile", clientInfo.mobile);
+      document.body.classList.toggle("hidpi", clientInfo.highDpi);
+      padEl.style.setProperty("--dead-zone-radius", (JOYSTICK_DEAD_ZONE_RADIUS * 100) + "%");
+      let stopScanner = null;
       const setStatus = (t) => { statusEl.textContent = t; };
-      if (!peerId) {
-        setStatus("Missing ?peer=<id> in URL — scan the QR from the game.");
-        startBtn.disabled = true;
+      function setDisconnectedUi(text) {
+        setStatus(text);
+        scanBtn.style.display = "";
+        if (startBtn.style.display === "none") {
+          startBtn.style.display = "";
+          startBtn.textContent = "Reconnect";
+        }
+        startBtn.disabled = !peerId;
       }
+      function setConnectedUi() {
+        setStatus("Connected — tilt the phone or drag the pad.");
+        scanBtn.style.display = "none";
+      }
+      function setPeerId(nextPeerId) {
+        peerId = nextPeerId;
+        const url = new URL(window.location.href);
+        url.searchParams.set("peer", nextPeerId);
+        window.history.replaceState(null, "", url);
+        startBtn.disabled = false;
+        scanBtn.style.display = "";
+        setStatus("Desktop QR scanned. Tap to start.");
+      }
+      function peerIdFromQr(raw) {
+        try { return new URL(raw).searchParams.get("peer"); }
+        catch (e) { return new URLSearchParams(raw.startsWith("?") ? raw : "?" + raw).get("peer"); }
+      }
+      function makeQrDecoder() {
+        if ("BarcodeDetector" in window) {
+          const detector = new BarcodeDetector({ formats: ["qr_code"] });
+          return async (source) => {
+            const codes = await detector.detect(source);
+            return codes[0] ? codes[0].rawValue : null;
+          };
+        }
+        if (!window.jsQR) return null;
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return null;
+        return async (source) => {
+          const width = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
+          const height = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
+          if (!width || !height) return null;
+          canvas.width = width;
+          canvas.height = height;
+          ctx.drawImage(source, 0, 0, width, height);
+          const image = ctx.getImageData(0, 0, width, height);
+          const code = window.jsQR(image.data, width, height);
+          return code ? code.data : null;
+        };
+      }
+      if (!peerId) {
+        setDisconnectedUi("Scan the desktop QR, or open this page from the QR code.");
+      } else {
+        scanBtn.style.display = "none";
+      }
+      async function scanDesktopQr() {
+        if (!navigator.mediaDevices || !scannerEl || !scannerVideo) {
+          setStatus("Camera stream unavailable in this browser context.");
+          return;
+        }
+        let stream;
+        let scanning = true;
+        stopScanner = () => {
+          scanning = false;
+          if (stream) stream.getTracks().forEach((track) => track.stop());
+        };
+        try {
+          const decodeQr = makeQrDecoder();
+          if (!decodeQr) {
+            setStatus("QR decoder unavailable, but camera access was requested.");
+            return;
+          }
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" } },
+            audio: false,
+          });
+          scannerVideo.srcObject = stream;
+          scannerEl.classList.add("active");
+          scannerEl.setAttribute("aria-hidden", "false");
+          await scannerVideo.play();
+          setStatus("Point the camera at the desktop QR code.");
+          while (scanning) {
+            const raw = await decodeQr(scannerVideo);
+            const scannedPeer = raw ? peerIdFromQr(raw) : null;
+            if (scannedPeer) {
+              setPeerId(scannedPeer);
+              scanning = false;
+            }
+            if (scanning) await new Promise((resolve) => setTimeout(resolve, 120));
+          }
+        } catch (err) {
+          console.warn("qr scan", err);
+          if (scanning) {
+            setStatus("Could not use the camera. Check browser camera permission.");
+          }
+        } finally {
+          scannerEl.classList.remove("active");
+          scannerEl.setAttribute("aria-hidden", "true");
+          if (stream) stream.getTracks().forEach((track) => track.stop());
+          stopScanner = null;
+        }
+      }
+      scanBtn.addEventListener("click", () => { void scanDesktopQr(); });
+      scannerClose.addEventListener("click", () => {
+        if (stopScanner) stopScanner();
+        scannerEl.classList.remove("active");
+        scannerEl.setAttribute("aria-hidden", "true");
+        scannerVideo.srcObject = null;
+      });
+      scannerFile.addEventListener("change", async () => {
+        const file = scannerFile.files && scannerFile.files[0];
+        scannerFile.value = "";
+        if (!file) return;
+        try {
+          const decodeQr = makeQrDecoder();
+          if (!decodeQr) return;
+          const bitmap = await createImageBitmap(file);
+          const raw = await decodeQr(bitmap);
+          bitmap.close();
+          const scannedPeer = raw ? peerIdFromQr(raw) : null;
+          if (scannedPeer) {
+            setPeerId(scannedPeer);
+          } else {
+            setStatus("No Marbles QR code found in that image.");
+          }
+        } catch (err) {
+          console.warn("qr image scan", err);
+          setStatus("Could not scan that image.");
+        }
+      });
       async function requestMotionPermission() {
         const ctor = window.DeviceMotionEvent;
         if (ctor && typeof ctor.requestPermission === "function") {
@@ -136,17 +408,52 @@
 
         const peer = new Peer({ debug: 1 });
         let conn;
+        let connectionActive = false;
+        let lastSuccessfulSendMs = performance.now();
+        const disconnect = (text) => {
+          if (!connectionActive && (!conn || !conn.open)) {
+            setDisconnectedUi(text);
+            return;
+          }
+          connectionActive = false;
+          try { if (conn) conn.send({ type: "bye" }); } catch (e) { void e; }
+          if (conn) conn.close();
+          peer.destroy();
+          setDisconnectedUi(text);
+        };
         peer.on("open", () => {
           conn = peer.connect(peerId, { reliable: false, serialization: "json" });
           conn.on("open", () => {
-            setStatus("Connected — tilt the phone or drag the pad.");
-            try { conn.send({ type: "hello", phone_id: peer.id }); }
+            connectionActive = true;
+            lastSuccessfulSendMs = performance.now();
+            setConnectedUi();
+            try {
+              conn.send({
+                type: "hello",
+                phone_id: peer.id,
+                mobile: clientInfo.mobile,
+                dpr: clientInfo.dpr,
+                high_dpi: clientInfo.highDpi,
+              });
+            }
             catch (err) { console.warn(err); }
           });
-          conn.on("close", () => setStatus("Disconnected"));
-          conn.on("error", (err) => { console.warn(err); setStatus("Error: " + (err.type || err)); });
+          conn.on("close", () => disconnect("Disconnected — scan the desktop QR again or reconnect."));
+          conn.on("error", (err) => {
+            console.warn(err);
+            disconnect("Error: " + (err.type || err));
+          });
         });
-        peer.on("error", (err) => { console.warn(err); setStatus("peerjs error: " + (err.type || err)); });
+        peer.on("error", (err) => {
+          console.warn(err);
+          disconnect("peerjs error: " + (err.type || err));
+        });
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden && connectionActive) {
+            disconnect("Disconnected while the phone was asleep.");
+          }
+        }, { once: true });
+        window.addEventListener("pagehide", () => disconnect("Disconnected."), { once: true });
 
         // ── Joystick state ──
         let knobNormX = 0, knobNormY = 0;
@@ -162,6 +469,7 @@
           let nx = dx / r, ny = dy / r;
           const mag = Math.hypot(nx, ny);
           if (mag > 1.0) { nx /= mag; ny /= mag; }
+          if (mag < JOYSTICK_DEAD_ZONE_RADIUS) { nx = 0; ny = 0; }
           knobNormX = nx;
           knobNormY = ny;
           knobEl.style.left = (50 + nx * 36) + "%";
@@ -234,6 +542,10 @@
 
         function frame() {
           const now = performance.now();
+          if (connectionActive && now - lastSuccessfulSendMs > 2500) {
+            disconnect("Disconnected after the phone paused.");
+            return;
+          }
           if (conn && conn.open && now - lastSentTiltMs >= 16) {
             const motionFresh = now - lastMotionMs < 500;
             let send;
@@ -262,12 +574,20 @@
             try {
               conn.send({ type: "tilt", ...send });
               tiltsSent += 1;
-            } catch (err) { console.warn(err); }
+              lastSuccessfulSendMs = now;
+            } catch (err) {
+              console.warn(err);
+              disconnect("Disconnected while sending tilt.");
+            }
             if (motionFresh) {
               try {
                 conn.send({ type: "gyro", ...lastGyro, t_ms: now });
                 gyrosSent += 1;
-              } catch (err) { console.warn(err); }
+                lastSuccessfulSendMs = now;
+              } catch (err) {
+                console.warn(err);
+                disconnect("Disconnected while sending gyro.");
+              }
             }
             lastSentTiltMs = now;
           }

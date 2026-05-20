@@ -26,6 +26,8 @@ const PLANE_THICKNESS: f32 = 0.10;
 pub struct PhysicsTuning {
     /// Newtons of horizontal force per m/s² of accelerometer reading.
     pub tilt_force_scale: f32,
+    /// Radius around neutral tilt ignored by controls, in horizontal m/s².
+    pub control_dead_zone_radius: f32,
     pub linear_damping: f32,
     pub angular_damping: f32,
     pub ground_friction: f32,
@@ -42,6 +44,7 @@ impl Default for PhysicsTuning {
     fn default() -> Self {
         Self {
             tilt_force_scale: 0.3,
+            control_dead_zone_radius: 0.25,
             linear_damping: 1.5,
             angular_damping: 2.0,
             ground_friction: 0.7,
@@ -168,10 +171,12 @@ impl PhysicsWorld {
         if let Some(body) = self.bodies.get_mut(self.ball) {
             body.set_linear_damping(tuning.linear_damping);
             body.set_angular_damping(tuning.angular_damping);
+            let (force_x, force_z) =
+                apply_radial_dead_zone(tilt.force_x, tilt.force_z, tuning.control_dead_zone_radius);
             let f = vector![
-                tilt.force_x * tuning.tilt_force_scale,
+                force_x * tuning.tilt_force_scale,
                 0.0,
-                tilt.force_z * tuning.tilt_force_scale,
+                force_z * tuning.tilt_force_scale,
             ];
             body.reset_forces(true);
             body.add_force(f, true);
@@ -208,18 +213,16 @@ impl PhysicsWorld {
             }
         }
 
-        // If the ball rolls off the plane (no walls in prototype), respawn
-        // it back at center. Cheap belt-and-suspenders until walls/holes
-        // arrive.
+        // Keep the ball on the playfield. Until we add visible wall colliders,
+        // clamp the center to the legal range and kill only the velocity
+        // component pushing farther out.
         if let Some(body) = self.bodies.get_mut(self.ball) {
-            let pos = body.translation();
-            if pos.x.abs() > self.plane_half_x + 1.0
-                || pos.z.abs() > self.plane_half_z + 1.0
-                || pos.y < -2.0
-            {
+            if body.translation().y < -2.0 {
                 body.set_translation(vector![0.0, BALL_RADIUS + 0.01, 0.0], true);
                 body.set_linvel(vector![0.0, 0.0, 0.0], true);
                 body.set_angvel(vector![0.0, 0.0, 0.0], true);
+            } else {
+                clamp_ball_to_playfield(body, self.plane_half_x, self.plane_half_z);
             }
         }
     }
@@ -230,5 +233,74 @@ impl PhysicsWorld {
             .get(self.ball)
             .map(|b| *b.translation())
             .unwrap_or_else(|| vector![0.0, BALL_RADIUS, 0.0])
+    }
+}
+
+fn apply_radial_dead_zone(x: f32, z: f32, radius: f32) -> (f32, f32) {
+    let radius = radius.max(0.0);
+    let mag_sq = x * x + z * z;
+    if mag_sq <= radius * radius {
+        return (0.0, 0.0);
+    }
+    let mag = mag_sq.sqrt();
+    let scale = (mag - radius) / mag;
+    (x * scale, z * scale)
+}
+
+fn clamp_ball_to_playfield(body: &mut RigidBody, plane_half_x: f32, plane_half_z: f32) {
+    let max_x = (plane_half_x - BALL_RADIUS).max(0.0);
+    let max_z = (plane_half_z - BALL_RADIUS).max(0.0);
+    let mut pos = *body.translation();
+    let mut vel = *body.linvel();
+    let mut hit_edge = false;
+
+    if pos.x < -max_x {
+        pos.x = -max_x;
+        if vel.x < 0.0 {
+            vel.x = 0.0;
+        }
+        hit_edge = true;
+    } else if pos.x > max_x {
+        pos.x = max_x;
+        if vel.x > 0.0 {
+            vel.x = 0.0;
+        }
+        hit_edge = true;
+    }
+
+    if pos.z < -max_z {
+        pos.z = -max_z;
+        if vel.z < 0.0 {
+            vel.z = 0.0;
+        }
+        hit_edge = true;
+    } else if pos.z > max_z {
+        pos.z = max_z;
+        if vel.z > 0.0 {
+            vel.z = 0.0;
+        }
+        hit_edge = true;
+    }
+
+    if hit_edge {
+        body.set_translation(pos, true);
+        body.set_linvel(vel, true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::apply_radial_dead_zone;
+
+    #[test]
+    fn radial_dead_zone_zeros_inside_radius() {
+        assert_eq!(apply_radial_dead_zone(0.1, 0.1, 0.25), (0.0, 0.0));
+    }
+
+    #[test]
+    fn radial_dead_zone_subtracts_radius_outside() {
+        let (x, z) = apply_radial_dead_zone(3.0, 4.0, 2.0);
+        assert!((x - 1.8).abs() < 0.0001);
+        assert!((z - 2.4).abs() < 0.0001);
     }
 }

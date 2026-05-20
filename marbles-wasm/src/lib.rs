@@ -33,6 +33,7 @@ thread_local! {
     static WGPU_CTX: RefCell<Option<WgpuGfxCtx>> = const { RefCell::new(None) };
     static NEEDS_DRAW: Cell<bool> = const { Cell::new(true) };
     static FRAME_HISTORY: RefCell<Option<SharedFrameHistory>> = const { RefCell::new(None) };
+    static LAYOUT_KEY: Cell<Option<(u32, u32, u64, u64)>> = const { Cell::new(None) };
 }
 
 struct WgpuInit {
@@ -64,7 +65,7 @@ fn ensure_app() {
             return;
         }
         let phone_url = derive_phone_url();
-        let (app, handles) = build_marbles_app(PhoneUrl(phone_url));
+        let (app, handles) = build_marbles_app(PhoneUrl(phone_url), None);
 
         let queue: Arc<Mutex<Vec<PeerMsg>>> = Arc::new(Mutex::new(Vec::new()));
         let connected: Arc<Mutex<bool>> = Arc::new(Mutex::new(false));
@@ -129,7 +130,7 @@ async fn init_wgpu_async() -> Result<WgpuInit, String> {
 
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::default(),
+            power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
         })
@@ -258,15 +259,25 @@ pub fn render(width: u32, height: u32, _frame_ms: f64) {
         APP.with(|app_cell| {
             let mut app = app_cell.borrow_mut();
             if let Some(app) = app.as_mut() {
-                app.layout(agg_gui::Size::new(width as f64, height as f64));
+                let next_layout_key = (
+                    width,
+                    height,
+                    agg_gui::device_scale().to_bits(),
+                    agg_gui::animation::invalidation_epoch(),
+                );
+                let needs_layout = LAYOUT_KEY.with(|last| last.get() != Some(next_layout_key));
+                if needs_layout {
+                    app.layout(agg_gui::Size::new(width as f64, height as f64));
+                    LAYOUT_KEY.with(|last| last.set(Some(next_layout_key)));
+                }
                 app.paint(ctx);
             }
         });
         ctx.end_frame();
     });
-    frame.present();
     NEEDS_DRAW.with(|cell| cell.set(false));
     let render_ms = render_start.elapsed().as_secs_f64() * 1000.0;
+    frame.present();
     FRAME_HISTORY.with(|cell| {
         if let Some(h) = cell.borrow().as_ref() {
             h.borrow_mut().push(render_ms as f32);
@@ -372,11 +383,20 @@ pub fn on_mouse_leave() {
 
 #[wasm_bindgen]
 pub fn needs_draw() -> bool {
-    // Marbles animates continuously while the phone is connected (and
-    // even while waiting — for the "Waiting…" pill blink, future). Cheap
-    // to always redraw.
-    let _ = NEEDS_DRAW.with(|cell| cell.get());
-    true
+    let dirty = NEEDS_DRAW.with(|cell| cell.get());
+    let connected = CONNECTED.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .and_then(|flag| flag.lock().ok().map(|flag| *flag))
+            .unwrap_or(false)
+    });
+    let app_wants_draw = APP.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|app| app.wants_draw())
+            .unwrap_or(false)
+    });
+    dirty || connected || app_wants_draw
 }
 
 fn mouse_button(button: u8) -> MouseButton {

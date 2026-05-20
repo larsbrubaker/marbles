@@ -59,6 +59,22 @@ impl CameraPan {
         self.target_x += (ball_x - self.target_x) * self.follow;
         self.target_z += (ball_z - self.target_z) * self.follow;
     }
+
+    pub fn clamp_to_playfield(
+        &mut self,
+        viewport_w: f32,
+        viewport_h: f32,
+        pixels_per_meter: f32,
+        playfield_w_m: f32,
+        playfield_h_m: f32,
+    ) {
+        let half_view_w_m = viewport_w / pixels_per_meter * 0.5;
+        let half_view_h_m = viewport_h / pixels_per_meter * 0.5;
+        let max_x = (playfield_w_m * 0.5 - half_view_w_m).max(0.0);
+        let max_z = (playfield_h_m * 0.5 - half_view_h_m).max(0.0);
+        self.target_x = self.target_x.clamp(-max_x, max_x);
+        self.target_z = self.target_z.clamp(-max_z, max_z);
+    }
 }
 
 pub struct GameModel {
