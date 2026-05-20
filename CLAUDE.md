@@ -3,17 +3,9 @@
 ## Architecture invariants
 
 - 4-crate workspace: `marbles-core` (logic + widgets + physics + net protocol), `marbles-native` (winit + wgpu + webrtc-rs), `marbles-wasm` (cdylib + web-sys WebRTC), `demo/` (TS shell + phone page). Mirrors agg-gui's demo-* pattern.
+- **Single application, two host adapters.** Marbles is one application: `marbles-core`. Native, WASM, and phone launch paths are thin platform shells around the same core app, mirroring agg-gui's native/wasm demo split. Keep the detailed shell rules in the shell file headers and `marbles-core/tests/platform_shell_policy.rs`.
 - `marbles-core` MUST stay `wasm32`-clean. No `tokio`, no `winit`, no `wgpu`. Both shells inject services through traits in `marbles_core::net::transport`.
-- **Shell-minimum policy (load-bearing).** Platform shells contain **no game or UI content, period.** Everything visible to the user — every screen, widget, label, scene, audio cue, mode-switch, controller pad, QR scanner, settings panel, animation — lives in `marbles-core` and is shared by both shells via `marbles_core::ui::build_marbles_app`. A shell may **only** contain:
-  - OS window / browser canvas creation,
-  - wgpu device / surface init,
-  - input event forwarding into agg-gui's `App`,
-  - the WebRTC transport implementation (because the JS/Rust split is unavoidable),
-  - a local HTTP server *only* on native and *only* for serving the static phone-controller page over the LAN.
-
-  No widget construction, no widget tree composition, no game logic, no mode decisions, no string literals the user will see. If a shell file mentions a `marbles_core::ui::*Widget` type by name, that's a policy violation; rework the API so the shell calls a single core builder. `marbles-core/tests/platform_shell_policy.rs` enforces this; widen its forbidden-snippet list as new widgets land.
-
-  This mirrors agg-gui's own demo-native / demo-wasm pattern and is what lets a single core binary host either the game or the controller depending on connection state (see "Mode switching" below).
+- **Shell-minimum policy (load-bearing).** Platform shells create windows/canvases, initialize rendering, forward input, provide WebRTC/camera/HTTP services, and then get out of the way. No widget construction, no mode decisions, no visible controller/game UI in HTML/CSS/JS, and no user-facing strings in shells unless they are browser/OS plumbing. If a shell needs a new visible behavior, add it to `marbles-core` or `agg-gui`.
 - Platform split:
   - **Game / widget / layout / mode-switching code** → `marbles-core`
   - **GPU 3D scene + WGSL shaders** → `marbles-core::render::scene_3d` (uses wgpu via the shared `demo-wgpu` device/queue)
@@ -21,7 +13,8 @@
 - **3D rendering target**: a widget-owned wgpu texture (color + depth) blitted into the canvas. Supports SSAA via an integer super-sample factor. Lets agg-gui paint 2D HUD/QR on top.
 - **Physics: rapier3d.** Don't hand-roll. Fixed `(0, -9.8, 0)` gravity; phone tilt becomes a horizontal force vector applied each fixed step.
 - **Fixed timestep:** physics runs through `agg_gui::FixedTimestep` at 60 Hz. Never feed wall-clock deltas into rapier. Slow frames may run up to four fixed updates before drawing; beyond that, drop time so collisions stay bounded.
-- **All UI through agg-gui.** No custom widgets local to Marbles — every visible piece is an agg-gui widget. **When functionality is missing, add it to agg-gui itself** (in `../agg-gui/agg-gui/src/…`), don't work around it inside Marbles. Marbles is one of the real-app drivers proving agg-gui out.
+- **All UI through agg-gui.** No custom widgets local to Marbles — every visible piece is an agg-gui widget. **When functionality is missing, add it to agg-gui itself** (in `../agg-gui/agg-gui/src/…`), don't work around it inside Marbles. Marbles is one of the real-app drivers proving agg-gui out. This includes the phone/controller UI: no rendered HTML/CSS/DOM interface for joystick, buttons, status text, camera affordances, or QR scanning prompts. The web shell may create a canvas, request browser capabilities, and forward events/results into Rust; it must not own visible UI.
+- **Typography / icons:** user-visible text must be rendered through agg-gui text widgets so DPI/device-scale policy is centralized. Font Awesome icons should use agg-gui's icon-font path (e.g. `Button::with_icon*` with an app-provided FA font), not browser emoji/HTML glyphs. If mobile/HiDPI text scaling is insufficient, fix it in agg-gui's text/theme/font settings rather than per-page CSS.
 - **No accounts, no persistence, no Supabase, no leaderboard.** WebRTC signaling rides the public peerjs cloud (`0.peerjs.com`). If a feature requires a stateful backend, it's out of scope for the prototype.
 - Phone-flat == zero. There is no gyro-reset UI yet.
 
@@ -48,15 +41,15 @@ A single Marbles build can be either the **game host** (renders the playfield, r
 
 Phones running the WASM build can therefore *play* the game on their own (just sit in `Game` mode and never connect), or *control* another instance (scan that instance's QR with the camera and switch to `Controller` mode). Same binary, no separate "controller app".
 
-The phone-page (`phone.html`) remains useful as the zero-install option for a casual user with a regular phone-camera QR scanner: they scan, the browser opens the phone page, and they're in controller mode without installing anything. Once in-app QR scanning lands, this becomes the fallback rather than the primary path.
+The phone page is only a bootstrap shell: it loads the WASM app, provides the canvas, and performs unavoidable browser API plumbing before handing results to Rust. It must not render the controller UI itself. A phone that opens the app without connecting remains fully playable locally in `Game` mode.
 
-**Camera QR scan in-app is a tracked TODO**, not yet implemented. The native side will use a webcam capture path (deferred — large dep surface); the WASM side will use `getUserMedia` + a JS QR decoder library, plumbed through wasm-bindgen.
+**Camera QR scan in-app is a tracked TODO**, not yet implemented in agg-gui. The WASM shell may use `getUserMedia` + a JS QR decoder library only as a platform service, returning decoded peer IDs to `marbles-core`; all scanner buttons, status text, overlays, and controller affordances are drawn by Rust/agg-gui. The native side will use a webcam capture service later (deferred — large dep surface) with the same core UI.
 
 ## WebRTC stack
 
 Three endpoints, one signaling cloud:
 
-- **Phone** (`demo/phone.html` + `demo/src/phone.ts`): plain `peerjs` JS library.
+- **Phone / WASM app** (`marbles-wasm` + minimal TS shell): same Rust/agg-gui app as desktop. JS is limited to browser service plumbing (PeerJS/WebRTC/camera/QR decoder callbacks) and must not render visible controls.
 - **Game on WASM** (`marbles-wasm` + `demo/src/signaling.ts`): `web-sys` `RTCPeerConnection` plus a small TypeScript shim that speaks peerjs's signaling protocol against `wss://0.peerjs.com/peerjs`.
 - **Game on native** (`marbles-native`): `webrtc-rs` plus a Rust peerjs signaling client (WebSocket JSON over `tokio-tungstenite`).
 

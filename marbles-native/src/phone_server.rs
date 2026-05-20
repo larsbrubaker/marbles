@@ -1,11 +1,13 @@
-//! Tiny HTTP server that serves the embedded phone controller page over
-//! the LAN. The QR encodes this server's URL so a phone on the same Wi-Fi
-//! can scan it, load the page, and start streaming tilt data over WebRTC.
+//! Tiny HTTP server that serves the mobile Marbles bootstrap over the LAN.
+//! The QR encodes this server's URL so a phone on the same Wi-Fi can scan it
+//! and run the same Rust/agg-gui WASM application as desktop.
 //!
-//! Hand-rolled rather than pulling in axum + tower-http — the surface is
-//! one static file at one route, so the dep cost isn't worth it.
+//! Owns: static HTTP delivery for the bootstrap page and wasm-pack artifacts.
+//! It must not render phone UI or implement game behavior; those live in
+//! `marbles-core`.
 
 use std::net::IpAddr;
+use std::path::PathBuf;
 
 use tokio::io::AsyncBufReadExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
@@ -60,8 +62,8 @@ pub async fn start() -> Result<PhoneServer, String> {
 }
 
 async fn handle(mut sock: TcpStream) -> std::io::Result<()> {
-    // Consume just the request line — we serve the same response on any
-    // path except `/favicon.ico` (which we 404 to keep browsers quiet).
+    // Consume just the request line; the server only exposes the bootstrap
+    // page plus generated wasm-pack files under `/pkg/`.
     let (read_half, write_half) = sock.split();
     let mut reader = BufReader::new(read_half);
     let mut request_line = String::new();
@@ -75,19 +77,70 @@ async fn handle(mut sock: TcpStream) -> std::io::Result<()> {
     .await;
 
     let mut writer = write_half;
-    let want_favicon = request_line.split_whitespace().nth(1) == Some("/favicon.ico");
-    if want_favicon {
+    let path = request_line.split_whitespace().nth(1).unwrap_or("/");
+    if path == "/favicon.ico" {
         let response = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         writer.write_all(response.as_bytes()).await?;
+    } else if let Some(pkg_file) = path.strip_prefix("/pkg/") {
+        if let Some((body, content_type)) = read_pkg_asset(pkg_file).await {
+            write_response(&mut writer, &body, content_type).await?;
+        } else {
+            let response =
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            writer.write_all(response.as_bytes()).await?;
+        }
     } else {
-        let body = PHONE_HTML.as_bytes();
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
-            body.len()
-        );
-        writer.write_all(response.as_bytes()).await?;
-        writer.write_all(body).await?;
+        write_response(
+            &mut writer,
+            PHONE_HTML.as_bytes(),
+            "text/html; charset=utf-8",
+        )
+        .await?;
     }
     writer.shutdown().await?;
     Ok(())
+}
+
+async fn read_pkg_asset(pkg_file: &str) -> Option<(Vec<u8>, &'static str)> {
+    if pkg_file.contains('/') || pkg_file.contains('\\') || pkg_file.starts_with('.') {
+        return None;
+    }
+
+    let path = wasm_pkg_dir().join(pkg_file);
+    let body = std::fs::read(path).ok()?;
+    Some((body, content_type_for(pkg_file)))
+}
+
+fn wasm_pkg_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("marbles-native should live under Marbles/")
+        .join("demo")
+        .join("public")
+        .join("pkg")
+}
+
+fn content_type_for(path: &str) -> &'static str {
+    if path.ends_with(".wasm") {
+        "application/wasm"
+    } else if path.ends_with(".js") {
+        "text/javascript; charset=utf-8"
+    } else if path.ends_with(".json") {
+        "application/json; charset=utf-8"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+async fn write_response(
+    writer: &mut tokio::net::tcp::WriteHalf<'_>,
+    body: &[u8],
+    content_type: &str,
+) -> std::io::Result<()> {
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: {content_type}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    writer.write_all(response.as_bytes()).await?;
+    writer.write_all(body).await
 }

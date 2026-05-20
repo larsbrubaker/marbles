@@ -1,5 +1,8 @@
-// Game-side bootstrap. Loads the marbles-wasm module, sets up peerjs as the
-// inbound peer for the phone, and drives the render loop.
+// Browser bootstrap for Marbles' single Rust/agg-gui application.
+//
+// Owns: loading marbles-wasm, canvas input forwarding, PeerJS transport
+// plumbing, and the requestAnimationFrame loop. It must not render visible
+// game/controller UI or decide product modes; that belongs in marbles-core.
 
 import { Peer, type DataConnection } from "peerjs";
 

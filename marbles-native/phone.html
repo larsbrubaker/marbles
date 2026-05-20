@@ -3,613 +3,126 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <title>Marbles controller</title>
+    <title>Marbles</title>
     <style>
       html, body {
         margin: 0;
         padding: 0;
-        background: #101218;
-        color: #e7e7e7;
-        font-family: ui-sans-serif, system-ui, sans-serif;
-        height: 100%;
+        background: #0c0e14;
         overflow: hidden;
+        height: 100%;
         touch-action: none;
         overscroll-behavior: none;
       }
-      body {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 12px;
-        padding: 16px;
-        box-sizing: border-box;
-        text-align: center;
+      #marbles-canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
       }
-      h1 {
-        font-size: 22px;
-        margin: 0;
-        opacity: 0.85;
-      }
-      #status {
-        font-size: 13px;
-        opacity: 0.8;
-        min-height: 1.2em;
-        max-width: 34rem;
-      }
-      #start {
-        font-size: 22px;
-        padding: 24px 36px;
-        border-radius: 999px;
-        border: none;
-        background: #d24646;
-        color: white;
-        font-weight: 600;
-        box-shadow: 0 4px 24px rgba(210, 70, 70, 0.4);
-      }
-      .actions {
-        display: flex;
-        gap: 10px;
-        flex-wrap: wrap;
-        justify-content: center;
-      }
-      #scan {
-        font-size: 15px;
-        padding: 14px 18px;
-        border-radius: 999px;
-        border: 1px solid rgba(255, 255, 255, 0.18);
-        background: rgba(255, 255, 255, 0.08);
-        color: #f5f5f5;
-        font-weight: 650;
-      }
-      body.mobile #start { min-height: 68px; }
-      body.mobile,
-      body.hidpi {
-        gap: 16px;
-        padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
-      }
-      body.mobile h1,
-      body.hidpi h1 {
-        font-size: clamp(30px, 8vw, 44px);
-        line-height: 1.05;
-      }
-      body.mobile #status,
-      body.hidpi #status {
-        font-size: clamp(18px, 4.8vw, 24px);
-        line-height: 1.35;
-      }
-      body.mobile .actions,
-      body.hidpi .actions {
-        width: min(100%, 560px);
-      }
-      body.mobile #start,
-      body.mobile #scan,
-      body.hidpi #start,
-      body.hidpi #scan {
-        width: 100%;
-        min-height: 64px;
-        padding: 18px 24px;
-        font-size: clamp(20px, 5.6vw, 28px);
-      }
-      body.mobile .live,
-      body.hidpi .live {
-        font-size: clamp(13px, 3.4vw, 16px);
-        line-height: 1.35;
-      }
-      body.mobile #pad,
-      body.hidpi #pad {
-        width: min(92vw, 58vh);
-      }
-      body.mobile #pad-source,
-      body.hidpi #pad-source {
-        bottom: 12px;
-        font-size: clamp(14px, 3.8vw, 18px);
-        opacity: 0.65;
-      }
-      @media (orientation: portrait) {
-        body.mobile #pad,
-        body.hidpi #pad {
-          width: min(92vw, 48vh);
-        }
-      }
-      body.hidpi #pad-circle { border-width: 1px; }
-      .live {
-        font-size: 11px;
-        opacity: 0.55;
-        font-family: ui-monospace, monospace;
-      }
-      #pad {
-        position: relative;
-        width: min(86vw, 70vh);
-        aspect-ratio: 1 / 1;
-        align-self: center;
-        margin-top: 4px;
-        touch-action: none;
-        display: none;
-      }
-      #pad.active { display: block; }
-      #pad-circle {
-        position: absolute;
-        inset: 0;
-        border-radius: 50%;
-        background: radial-gradient(circle at 50% 50%, #1c2030 0%, #14171f 70%, #0e1118 100%);
-        border: 2px solid rgba(255, 255, 255, 0.18);
-        box-shadow: 0 6px 32px rgba(0, 0, 0, 0.45);
-      }
-      #pad-dead-zone {
-        position: absolute;
-        width: calc(var(--dead-zone-radius, 12%) * 2);
-        aspect-ratio: 1;
-        left: 50%;
-        top: 50%;
-        transform: translate(-50%, -50%);
-        border-radius: 50%;
-        background: radial-gradient(circle, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
-        border: 1px dashed rgba(255, 255, 255, 0.38);
-        box-shadow: inset 0 0 16px rgba(255, 255, 255, 0.06);
-        pointer-events: none;
-      }
-      #pad-knob {
-        position: absolute;
-        width: 28%;
-        aspect-ratio: 1;
-        left: 50%;
-        top: 50%;
-        transform: translate(-50%, -50%);
-        border-radius: 50%;
-        background: radial-gradient(circle at 35% 35%, #ec6464 0%, #b83434 65%, #831f1f 100%);
-        box-shadow: 0 6px 18px rgba(210, 70, 70, 0.45);
-        pointer-events: none;
-      }
-      #pad-source {
-        position: absolute;
-        bottom: 6px;
-        left: 0;
-        right: 0;
-        font-size: 11px;
-        text-align: center;
-        opacity: 0.45;
-        pointer-events: none;
-      }
-      #scanner {
-        position: fixed;
-        inset: 0;
-        display: none;
-        place-items: center;
-        padding: 18px;
-        box-sizing: border-box;
-        background: rgba(5, 7, 12, 0.92);
-        z-index: 10;
-      }
-      #scanner.active { display: grid; }
-      .scanner-card {
-        width: min(92vw, 440px);
-        display: grid;
-        gap: 12px;
-      }
-      #scanner-video {
-        width: 100%;
-        aspect-ratio: 1 / 1;
-        object-fit: cover;
-        border-radius: 24px;
-        border: 1px solid rgba(255,255,255,0.2);
-        box-shadow: 0 20px 70px rgba(0,0,0,0.6);
-        background: #05070c;
-      }
-      #scanner-close {
-        padding: 14px 18px;
-        border-radius: 999px;
-        border: 0;
-        background: #d24646;
-        color: white;
-        font-weight: 700;
-      }
-      body.mobile #scanner-close,
-      body.hidpi #scanner-close {
-        min-height: 60px;
-        font-size: clamp(18px, 5vw, 24px);
-      }
-      #scanner-file { display: none; }
     </style>
   </head>
   <body>
-    <h1>Marbles controller</h1>
-    <p id="status">Tap to start.</p>
-    <div class="actions">
-      <button id="start">Tap to start</button>
-      <button id="scan" type="button">Camera scan QR</button>
-    </div>
-    <p class="live" id="live"></p>
-    <div id="pad" aria-label="virtual joystick">
-      <div id="pad-circle"></div>
-      <div id="pad-dead-zone" aria-hidden="true"></div>
-      <div id="pad-knob"></div>
-      <div id="pad-source">drag to roll</div>
-    </div>
-    <div id="scanner" aria-hidden="true">
-      <div class="scanner-card">
-        <video id="scanner-video" playsinline muted></video>
-        <button id="scanner-close" type="button">Close camera</button>
-      </div>
-    </div>
-    <input id="scanner-file" type="file" accept="image/*" capture="environment" />
-    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
-    <script>
-      const params = new URLSearchParams(window.location.search);
-      let peerId = params.get("peer");
-      const statusEl = document.getElementById("status");
-      const startBtn = document.getElementById("start");
-      const scanBtn = document.getElementById("scan");
-      const liveEl = document.getElementById("live");
-      const padEl = document.getElementById("pad");
-      const knobEl = document.getElementById("pad-knob");
-      const sourceEl = document.getElementById("pad-source");
-      const scannerEl = document.getElementById("scanner");
-      const scannerVideo = document.getElementById("scanner-video");
-      const scannerClose = document.getElementById("scanner-close");
-      const scannerFile = document.getElementById("scanner-file");
-      const JOYSTICK_DEAD_ZONE_RADIUS = 0.12;
-      const clientInfo = {
-        mobile: matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent),
-        dpr: window.devicePixelRatio || 1,
-        highDpi: (window.devicePixelRatio || 1) >= 1.5,
-      };
-      document.body.classList.toggle("mobile", clientInfo.mobile);
-      document.body.classList.toggle("hidpi", clientInfo.highDpi);
-      padEl.style.setProperty("--dead-zone-radius", (JOYSTICK_DEAD_ZONE_RADIUS * 100) + "%");
-      let stopScanner = null;
-      const setStatus = (t) => { statusEl.textContent = t; };
-      function setDisconnectedUi(text) {
-        setStatus(text);
-        scanBtn.style.display = "";
-        if (startBtn.style.display === "none") {
-          startBtn.style.display = "";
-          startBtn.textContent = "Reconnect";
-        }
-        startBtn.disabled = !peerId;
-      }
-      function setConnectedUi() {
-        setStatus("Connected — tilt the phone or drag the pad.");
-        scanBtn.style.display = "none";
-      }
-      function setPeerId(nextPeerId) {
-        peerId = nextPeerId;
-        const url = new URL(window.location.href);
-        url.searchParams.set("peer", nextPeerId);
-        window.history.replaceState(null, "", url);
-        startBtn.disabled = false;
-        scanBtn.style.display = "";
-        setStatus("Desktop QR scanned. Tap to start.");
-      }
-      function peerIdFromQr(raw) {
-        try { return new URL(raw).searchParams.get("peer"); }
-        catch (e) { return new URLSearchParams(raw.startsWith("?") ? raw : "?" + raw).get("peer"); }
-      }
-      function makeQrDecoder() {
-        if ("BarcodeDetector" in window) {
-          const detector = new BarcodeDetector({ formats: ["qr_code"] });
-          return async (source) => {
-            const codes = await detector.detect(source);
-            return codes[0] ? codes[0].rawValue : null;
-          };
-        }
-        if (!window.jsQR) return null;
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) return null;
-        return async (source) => {
-          const width = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
-          const height = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
-          if (!width || !height) return null;
+    <canvas id="marbles-canvas" width="900" height="700"></canvas>
+    <script type="module">
+      // Native LAN bootstrap for the same Rust/agg-gui Marbles application.
+      // It renders no UI; visible behavior comes from marbles-core.
+      import init, * as wasm from "./pkg/marbles_wasm.js";
+      import { Peer } from "https://esm.sh/peerjs@1.5.5?bundle";
+
+      const canvas = document.getElementById("marbles-canvas");
+
+      function resizeToDPR() {
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+        const height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+        if (canvas.width !== width || canvas.height !== height) {
           canvas.width = width;
           canvas.height = height;
-          ctx.drawImage(source, 0, 0, width, height);
-          const image = ctx.getImageData(0, 0, width, height);
-          const code = window.jsQR(image.data, width, height);
-          return code ? code.data : null;
+        }
+        return { width, height };
+      }
+
+      function local(ev) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: (ev.clientX - rect.left) * dpr,
+          y: (ev.clientY - rect.top) * dpr,
         };
       }
-      if (!peerId) {
-        setDisconnectedUi("Scan the desktop QR, or open this page from the QR code.");
-      } else {
-        scanBtn.style.display = "none";
+
+      function wireInput() {
+        canvas.addEventListener("pointermove", (ev) => {
+          const p = local(ev);
+          wasm.on_mouse_move(p.x, p.y);
+          ev.preventDefault();
+        });
+        canvas.addEventListener("pointerdown", (ev) => {
+          canvas.setPointerCapture(ev.pointerId);
+          const p = local(ev);
+          wasm.on_mouse_down(p.x, p.y, ev.button);
+          ev.preventDefault();
+        });
+        canvas.addEventListener("pointerup", (ev) => {
+          const p = local(ev);
+          wasm.on_mouse_up(p.x, p.y, ev.button);
+          ev.preventDefault();
+        });
+        canvas.addEventListener("pointerleave", () => wasm.on_mouse_leave());
       }
-      async function scanDesktopQr() {
-        if (!navigator.mediaDevices || !scannerEl || !scannerVideo) {
-          setStatus("Camera stream unavailable in this browser context.");
+
+      function startPeer() {
+        const id = wasm.peer_id();
+        if (!id) {
+          console.error("marbles-wasm did not return a peer id");
           return;
         }
-        let stream;
-        let scanning = true;
-        stopScanner = () => {
-          scanning = false;
-          if (stream) stream.getTracks().forEach((track) => track.stop());
-        };
-        try {
-          const decodeQr = makeQrDecoder();
-          if (!decodeQr) {
-            setStatus("QR decoder unavailable, but camera access was requested.");
-            return;
-          }
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: "environment" } },
-            audio: false,
+        const peer = new Peer(id, { debug: 1 });
+        let phoneConnected = false;
+        let lastPhoneMessageAt = 0;
+        peer.on("open", () => console.log(`marbles: peerjs registered as ${id}`));
+        peer.on("connection", (conn) => {
+          phoneConnected = true;
+          lastPhoneMessageAt = performance.now();
+          wasm.set_phone_connected(true);
+          conn.on("data", (raw) => {
+            lastPhoneMessageAt = performance.now();
+            wasm.push_peer_msg(typeof raw === "string" ? raw : JSON.stringify(raw));
           });
-          scannerVideo.srcObject = stream;
-          scannerEl.classList.add("active");
-          scannerEl.setAttribute("aria-hidden", "false");
-          await scannerVideo.play();
-          setStatus("Point the camera at the desktop QR code.");
-          while (scanning) {
-            const raw = await decodeQr(scannerVideo);
-            const scannedPeer = raw ? peerIdFromQr(raw) : null;
-            if (scannedPeer) {
-              setPeerId(scannedPeer);
-              scanning = false;
-            }
-            if (scanning) await new Promise((resolve) => setTimeout(resolve, 120));
+          conn.on("close", () => {
+            phoneConnected = false;
+            wasm.set_phone_connected(false);
+          });
+          conn.on("error", () => {
+            phoneConnected = false;
+            wasm.set_phone_connected(false);
+          });
+        });
+        setInterval(() => {
+          if (phoneConnected && performance.now() - lastPhoneMessageAt > 2500) {
+            phoneConnected = false;
+            wasm.set_phone_connected(false);
           }
-        } catch (err) {
-          console.warn("qr scan", err);
-          if (scanning) {
-            setStatus("Could not use the camera. Check browser camera permission.");
-          }
-        } finally {
-          scannerEl.classList.remove("active");
-          scannerEl.setAttribute("aria-hidden", "true");
-          if (stream) stream.getTracks().forEach((track) => track.stop());
-          stopScanner = null;
-        }
+        }, 500);
       }
-      scanBtn.addEventListener("click", () => { void scanDesktopQr(); });
-      scannerClose.addEventListener("click", () => {
-        if (stopScanner) stopScanner();
-        scannerEl.classList.remove("active");
-        scannerEl.setAttribute("aria-hidden", "true");
-        scannerVideo.srcObject = null;
+
+      await init("./pkg/marbles_wasm_bg.wasm");
+      wireInput();
+      wasm.set_device_pixel_ratio(window.devicePixelRatio || 1);
+      startPeer();
+
+      window.addEventListener("resize", () => {
+        wasm.set_device_pixel_ratio(window.devicePixelRatio || 1);
       });
-      scannerFile.addEventListener("change", async () => {
-        const file = scannerFile.files && scannerFile.files[0];
-        scannerFile.value = "";
-        if (!file) return;
-        try {
-          const decodeQr = makeQrDecoder();
-          if (!decodeQr) return;
-          const bitmap = await createImageBitmap(file);
-          const raw = await decodeQr(bitmap);
-          bitmap.close();
-          const scannedPeer = raw ? peerIdFromQr(raw) : null;
-          if (scannedPeer) {
-            setPeerId(scannedPeer);
-          } else {
-            setStatus("No Marbles QR code found in that image.");
-          }
-        } catch (err) {
-          console.warn("qr image scan", err);
-          setStatus("Could not scan that image.");
-        }
-      });
-      async function requestMotionPermission() {
-        const ctor = window.DeviceMotionEvent;
-        if (ctor && typeof ctor.requestPermission === "function") {
-          try { return (await ctor.requestPermission()) === "granted"; }
-          catch (err) { console.warn(err); return false; }
-        }
-        return true;
-      }
-      startBtn.addEventListener("click", async () => {
-        if (!peerId) return;
-        startBtn.disabled = true;
-        startBtn.style.display = "none";
-        setStatus("Requesting motion permission…");
-        await requestMotionPermission();
-        setStatus("Connecting…");
-        padEl.classList.add("active");
 
-        const peer = new Peer({ debug: 1 });
-        let conn;
-        let connectionActive = false;
-        let lastSuccessfulSendMs = performance.now();
-        const disconnect = (text) => {
-          if (!connectionActive && (!conn || !conn.open)) {
-            setDisconnectedUi(text);
-            return;
-          }
-          connectionActive = false;
-          try { if (conn) conn.send({ type: "bye" }); } catch (e) { void e; }
-          if (conn) conn.close();
-          peer.destroy();
-          setDisconnectedUi(text);
-        };
-        peer.on("open", () => {
-          conn = peer.connect(peerId, { reliable: false, serialization: "json" });
-          conn.on("open", () => {
-            connectionActive = true;
-            lastSuccessfulSendMs = performance.now();
-            setConnectedUi();
-            try {
-              conn.send({
-                type: "hello",
-                phone_id: peer.id,
-                mobile: clientInfo.mobile,
-                dpr: clientInfo.dpr,
-                high_dpi: clientInfo.highDpi,
-              });
-            }
-            catch (err) { console.warn(err); }
-          });
-          conn.on("close", () => disconnect("Disconnected — scan the desktop QR again or reconnect."));
-          conn.on("error", (err) => {
-            console.warn(err);
-            disconnect("Error: " + (err.type || err));
-          });
-        });
-        peer.on("error", (err) => {
-          console.warn(err);
-          disconnect("peerjs error: " + (err.type || err));
-        });
-        document.addEventListener("visibilitychange", () => {
-          if (document.hidden && connectionActive) {
-            disconnect("Disconnected while the phone was asleep.");
-          }
-        }, { once: true });
-        window.addEventListener("pagehide", () => disconnect("Disconnected."), { once: true });
-
-        // ── Joystick state ──
-        let knobNormX = 0, knobNormY = 0;
-        let joystickActive = false;
-        let activePointerId = null;
-        function joystickFromClient(clientX, clientY) {
-          const rect = padEl.getBoundingClientRect();
-          const cx = rect.left + rect.width / 2;
-          const cy = rect.top + rect.height / 2;
-          const dx = clientX - cx;
-          const dy = clientY - cy;
-          const r = Math.min(rect.width, rect.height) / 2;
-          let nx = dx / r, ny = dy / r;
-          const mag = Math.hypot(nx, ny);
-          if (mag > 1.0) { nx /= mag; ny /= mag; }
-          if (mag < JOYSTICK_DEAD_ZONE_RADIUS) { nx = 0; ny = 0; }
-          knobNormX = nx;
-          knobNormY = ny;
-          knobEl.style.left = (50 + nx * 36) + "%";
-          knobEl.style.top  = (50 + ny * 36) + "%";
-        }
-        function joystickRelease() {
-          joystickActive = false;
-          activePointerId = null;
-          knobNormX = 0;
-          knobNormY = 0;
-          knobEl.style.left = "50%";
-          knobEl.style.top = "50%";
-        }
-        padEl.addEventListener("pointerdown", (ev) => {
-          activePointerId = ev.pointerId;
-          padEl.setPointerCapture(ev.pointerId);
-          joystickActive = true;
-          joystickFromClient(ev.clientX, ev.clientY);
-        });
-        padEl.addEventListener("pointermove", (ev) => {
-          if (!joystickActive || ev.pointerId !== activePointerId) return;
-          joystickFromClient(ev.clientX, ev.clientY);
-        });
-        const finishPointer = (ev) => {
-          if (ev.pointerId !== activePointerId) return;
-          try { padEl.releasePointerCapture(ev.pointerId); } catch (e) { void e; }
-          joystickRelease();
-        };
-        padEl.addEventListener("pointerup", finishPointer);
-        padEl.addEventListener("pointercancel", finishPointer);
-        padEl.addEventListener("pointerleave", finishPointer);
-
-        // ── Send loop ──
-        // We arbitrate between DeviceMotion and the on-screen joystick:
-        // any DeviceMotion event in the last 500 ms wins; otherwise the
-        // joystick is the active source. Both feed the same Tilt
-        // message so the physics path doesn't care which one drove it.
-        let motionEvents = 0;
-        let tiltsSent = 0;
-        let gyrosSent = 0;
-        let lastMotionMs = -1e9;
-        let lastSentTiltMs = 0;
-        let firstSampleAt = 0;
-        let lastSentSource = "—";
-        let lastTilt = { ax: 0, ay: 0, az: 0 };
-        let lastGyro = { gx: 0, gy: 0, gz: 0 };
-        const motionWatchdog = setTimeout(() => {
-          if (motionEvents === 0) {
-            const hint = window.location.protocol === "https:"
-              ? "Motion permission may be denied in Settings."
-              : "Page is on plain HTTP; modern Chrome/Safari gate DeviceMotion behind HTTPS. Use the on-screen joystick.";
-            sourceEl.textContent = "no motion — " + hint;
-          }
-        }, 2000);
-        void motionWatchdog;
-
-        window.addEventListener("devicemotion", (ev) => {
-          motionEvents += 1;
-          if (motionEvents === 1) firstSampleAt = performance.now();
-          lastMotionMs = performance.now();
-          if (ev.accelerationIncludingGravity) {
-            const a = ev.accelerationIncludingGravity;
-            lastTilt = { ax: a.x || 0, ay: a.y || 0, az: a.z || 0 };
-          }
-          if (ev.rotationRate) {
-            const r = ev.rotationRate;
-            lastGyro = { gx: r.alpha || 0, gy: r.beta || 0, gz: r.gamma || 0 };
-          }
-        });
-
-        function frame() {
-          const now = performance.now();
-          if (connectionActive && now - lastSuccessfulSendMs > 2500) {
-            disconnect("Disconnected after the phone paused.");
-            return;
-          }
-          if (conn && conn.open && now - lastSentTiltMs >= 16) {
-            const motionFresh = now - lastMotionMs < 500;
-            let send;
-            if (motionFresh) {
-              send = { ...lastTilt, t_ms: now };
-              lastSentSource = "motion";
-            } else if (joystickActive || knobNormX !== 0 || knobNormY !== 0) {
-              // Map joystick displacement to the same gravity-projection
-              // convention the real accelerometer uses: pad-right
-              // (+nx) maps to phone tilted right (= ax negative); pad-
-              // up (-ny on screen Y-down) maps to forward tilt (= ay
-              // negative). 9.81 scales magnitudes so the existing
-              // tilt-as-force code feels identical to the physical
-              // motion path.
-              send = {
-                ax: -knobNormX * 9.81,
-                ay:  knobNormY * 9.81,
-                az: 0,
-                t_ms: now,
-              };
-              lastSentSource = "joystick";
-            } else {
-              send = { ax: 0, ay: 0, az: 0, t_ms: now };
-              lastSentSource = "rest";
-            }
-            try {
-              conn.send({ type: "tilt", ...send });
-              tiltsSent += 1;
-              lastSuccessfulSendMs = now;
-            } catch (err) {
-              console.warn(err);
-              disconnect("Disconnected while sending tilt.");
-            }
-            if (motionFresh) {
-              try {
-                conn.send({ type: "gyro", ...lastGyro, t_ms: now });
-                gyrosSent += 1;
-                lastSuccessfulSendMs = now;
-              } catch (err) {
-                console.warn(err);
-                disconnect("Disconnected while sending gyro.");
-              }
-            }
-            lastSentTiltMs = now;
-          }
-          updateLive(now);
-          requestAnimationFrame(frame);
+      function frame(t) {
+        const { width, height } = resizeToDPR();
+        if (wasm.needs_draw()) {
+          wasm.render(width, height, t);
         }
         requestAnimationFrame(frame);
-
-        function updateLive(now) {
-          const ageSec = firstSampleAt
-            ? ((now - firstSampleAt) / 1000).toFixed(1)
-            : "0.0";
-          const connState = conn && conn.open ? "open" : (conn ? "opening" : "no conn");
-          liveEl.textContent =
-            "src:" + lastSentSource +
-            " motion:" + motionEvents +
-            " tilt:" + tiltsSent +
-            " gyro:" + gyrosSent +
-            " conn:" + connState +
-            " t:" + ageSec + "s";
-        }
-      });
+      }
+      requestAnimationFrame(frame);
     </script>
   </body>
 </html>

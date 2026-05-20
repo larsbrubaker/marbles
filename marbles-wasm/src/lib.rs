@@ -1,10 +1,12 @@
 #![cfg(target_arch = "wasm32")]
-//! WASM shell for Marbles — browser canvas + wgpu/WebGL + WebRTC bridge.
+//! WASM shell for Marbles: browser canvas + wgpu/WebGL + WebRTC bridge.
 //!
 //! Owns: canvas, browser input forwarding, the wasm-bindgen surface that
 //! the TypeScript shell uses to plumb peerjs messages into the game.
 //!
-//! Game/widget/3D scene content lives in `marbles-core`.
+//! Marbles is one Rust/agg-gui application in `marbles-core`; this shell must
+//! stay replaceable glue and must not render separate mobile/desktop UI or
+//! decide gameplay/controller modes.
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;

@@ -3,7 +3,9 @@
 //! Owns: winit window, wgpu surface init, input forwarding, the tokio
 //! runtime that hosts the WebRTC stack + peerjs signaling client.
 //!
-//! Game/widget/3D-scene content lives in `marbles-core`.
+//! Marbles is one Rust/agg-gui application in `marbles-core`; this shell must
+//! stay replaceable glue and must not render separate native/mobile UI or
+//! decide gameplay/controller modes.
 
 #![allow(deprecated)] // winit 0.30 EventLoop::run idiom
 
