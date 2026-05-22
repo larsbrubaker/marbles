@@ -65,7 +65,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 
 # WASM
-wasm-pack build marbles-wasm --target web --out-dir ../demo/public/pkg --no-typescript
+wasm-pack build marbles-wasm --target web --out-dir ../demo/public/pkg --no-typescript --no-opt
 ```
 
 `default-members` excludes `marbles-wasm` so plain `cargo build` doesn't drag wasm-only deps into a native build.

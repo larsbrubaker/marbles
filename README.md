@@ -13,7 +13,7 @@ Built with [agg-gui](https://github.com/larsbrubaker/agg-gui) for everything UI,
 cargo run -p marbles-native
 
 # WebAssembly
-wasm-pack build marbles-wasm --target web --out-dir ../demo/public/pkg --no-typescript
+wasm-pack build marbles-wasm --target web --out-dir ../demo/public/pkg --no-typescript --no-opt
 cd demo && bun install && bun run dev
 ```
 

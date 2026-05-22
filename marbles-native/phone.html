@@ -26,10 +26,25 @@
     <script type="module">
       // Native LAN bootstrap for the same Rust/agg-gui Marbles application.
       // It renders no UI; visible behavior comes from marbles-core.
-      import init, * as wasm from "./pkg/marbles_wasm.js";
-      import { Peer } from "https://esm.sh/peerjs@1.5.5?bundle";
-
       const canvas = document.getElementById("marbles-canvas");
+      let wasm;
+
+      function showBootError(err) {
+        console.error("marbles: failed to boot wasm app", err);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          return;
+        }
+        canvas.width = Math.max(1, canvas.clientWidth || window.innerWidth);
+        canvas.height = Math.max(1, canvas.clientHeight || window.innerHeight);
+        ctx.fillStyle = "#0c0e14";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f2f2f2";
+        ctx.font = "20px sans-serif";
+        ctx.fillText("Marbles failed to load.", 24, 48);
+        ctx.font = "14px sans-serif";
+        ctx.fillText("Run wasm-pack so demo/public/pkg is available.", 24, 78);
+      }
 
       function resizeToDPR() {
         const dpr = window.devicePixelRatio || 1;
@@ -71,7 +86,7 @@
         canvas.addEventListener("pointerleave", () => wasm.on_mouse_leave());
       }
 
-      function startPeer() {
+      function startPeer(Peer) {
         const id = wasm.peer_id();
         if (!id) {
           console.error("marbles-wasm did not return a peer id");
@@ -106,23 +121,28 @@
         }, 500);
       }
 
-      await init("./pkg/marbles_wasm_bg.wasm");
-      wireInput();
-      wasm.set_device_pixel_ratio(window.devicePixelRatio || 1);
-      startPeer();
-
-      window.addEventListener("resize", () => {
+      async function boot() {
+        wasm = await import("./pkg/marbles_wasm.js");
+        const peerjs = await import("https://esm.sh/peerjs@1.5.5?bundle");
+        await wasm.default("./pkg/marbles_wasm_bg.wasm");
+        wireInput();
         wasm.set_device_pixel_ratio(window.devicePixelRatio || 1);
-      });
+        startPeer(peerjs.Peer);
 
-      function frame(t) {
-        const { width, height } = resizeToDPR();
-        if (wasm.needs_draw()) {
-          wasm.render(width, height, t);
+        window.addEventListener("resize", () => {
+          wasm.set_device_pixel_ratio(window.devicePixelRatio || 1);
+        });
+
+        function frame(t) {
+          const { width, height } = resizeToDPR();
+          if (wasm.needs_draw()) {
+            wasm.render(width, height, t);
+          }
+          requestAnimationFrame(frame);
         }
         requestAnimationFrame(frame);
       }
-      requestAnimationFrame(frame);
+      boot().catch(showBootError);
     </script>
   </body>
 </html>

@@ -24,10 +24,29 @@ type WasmModule = {
 
 const canvas = document.getElementById("marbles-canvas") as HTMLCanvasElement;
 
+function showBootError(err: unknown): void {
+  console.error("marbles: failed to boot wasm app", err);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return;
+  }
+  canvas.width = Math.max(1, canvas.clientWidth || window.innerWidth);
+  canvas.height = Math.max(1, canvas.clientHeight || window.innerHeight);
+  ctx.fillStyle = "#0c0e14";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#f2f2f2";
+  ctx.font = "20px sans-serif";
+  ctx.fillText("Marbles failed to load.", 24, 48);
+  ctx.font = "14px sans-serif";
+  ctx.fillText("Check that wasm-pack output exists in demo/public/pkg.", 24, 78);
+}
+
 async function loadWasm(): Promise<WasmModule> {
-  const url = new URL("../public/pkg/marbles_wasm.js", import.meta.url).toString();
+  const meta = import.meta as ImportMeta & { env?: { BASE_URL?: string } };
+  const base = meta.env?.BASE_URL ?? "/";
+  const url = `${base}pkg/marbles_wasm.js`;
   const mod = (await import(/* @vite-ignore */ url)) as WasmModule;
-  const wasmUrl = new URL("../public/pkg/marbles_wasm_bg.wasm", import.meta.url).toString();
+  const wasmUrl = `${base}pkg/marbles_wasm_bg.wasm`;
   await mod.default(wasmUrl);
   return mod;
 }
@@ -129,4 +148,4 @@ function startPeer(wasm: WasmModule): void {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-})();
+})().catch(showBootError);
