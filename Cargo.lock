@@ -61,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui"
-version = "0.2.0"
+version = "0.5.0"
 dependencies = [
  "agg-rust",
  "arboard",
@@ -72,6 +72,7 @@ dependencies = [
  "image 0.24.9",
  "png 0.17.16",
  "pulldown-cmark",
+ "qrcodegen",
  "rustybuzz",
  "tess2-rust",
  "ttf-parser",
@@ -83,10 +84,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "agg-gui-shell"
+version = "0.5.0"
+dependencies = [
+ "agg-gui",
+ "agg-gui-wgpu",
+ "log",
+ "wgpu",
+ "windows-sys 0.52.0",
+ "winit",
+]
+
+[[package]]
+name = "agg-gui-wgpu"
+version = "0.5.1"
+dependencies = [
+ "agg-gui",
+ "agg-rust",
+ "bytemuck",
+ "pollster",
+ "web-time",
+ "wgpu",
+]
+
+[[package]]
 name = "agg-rust"
-version = "1.0.2"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc3d9844c645308d7ce04db178d1b83bb2728ff26e4fc1d214010dbcf54a5a72"
+checksum = "a048e396a0713452db5b3053b541c957748133bd9bdd16360b727a06e9dea3ee"
 
 [[package]]
 name = "ahash"
@@ -668,9 +693,9 @@ dependencies = [
 
 [[package]]
 name = "clipper2-rust"
-version = "1.0.3"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "119b9306cc17492f50224736a2b2595543665c3095ba40c04c5c5181d53678bc"
+checksum = "0fd663fe209e7030c956e3be4c051dcc20cdb73da794f31466762cff12ca11bf"
 dependencies = [
  "num-traits",
 ]
@@ -987,17 +1012,6 @@ name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
-
-[[package]]
-name = "demo-wgpu"
-version = "0.1.0"
-dependencies = [
- "agg-gui",
- "agg-rust",
- "bytemuck",
- "web-time",
- "wgpu",
-]
 
 [[package]]
 name = "der"
@@ -2277,11 +2291,10 @@ name = "marbles-native"
 version = "0.1.0"
 dependencies = [
  "agg-gui",
- "demo-wgpu",
+ "agg-gui-shell",
  "futures-util",
  "local-ip-address",
  "marbles-core",
- "pollster",
  "rand",
  "serde",
  "serde_json",
@@ -2289,8 +2302,6 @@ dependencies = [
  "tokio-tungstenite",
  "url",
  "webrtc",
- "wgpu",
- "winit",
 ]
 
 [[package]]
@@ -2298,8 +2309,8 @@ name = "marbles-wasm"
 version = "0.1.0"
 dependencies = [
  "agg-gui",
+ "agg-gui-wgpu",
  "console_error_panic_hook",
- "demo-wgpu",
  "js-sys",
  "marbles-core",
  "serde",
@@ -3175,9 +3186,9 @@ dependencies = [
 
 [[package]]
 name = "pollster"
-version = "0.4.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
+checksum = "22686f4785f02a4fcc856d3b3bb19bf6c8160d103f7a99cc258bddd0251dc7f2"
 
 [[package]]
 name = "polyval"
@@ -4202,9 +4213,9 @@ dependencies = [
 
 [[package]]
 name = "tess2-rust"
-version = "1.1.4"
+version = "1.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0aa03ebd8fe862ffb2452cbb0e7f2a51042be95cb3de59a8828ddc0a003544c"
+checksum = "73d6ded462ba7a8af54161a28dbe102acbc99e07cb56f23199580ddf85e97238"
 
 [[package]]
 name = "thiserror"

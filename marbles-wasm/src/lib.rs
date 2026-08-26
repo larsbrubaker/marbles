@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use agg_gui::{App, Modifiers, MouseButton, SharedFrameHistory};
-use demo_wgpu::{begin_frame, WgpuGfxCtx};
+use agg_gui_wgpu::WgpuGfxCtx;
 use marbles_core::build_marbles_app;
 use marbles_core::net::protocol::PeerMsg;
 use marbles_core::net::transport::QueuedTransport;
@@ -257,7 +257,7 @@ pub fn render(width: u32, height: u32, _frame_ms: f64) {
         };
         ctx.set_surface_texture(frame.texture.clone());
         ctx.reset(width as f32, height as f32);
-        begin_frame(ctx, view);
+        ctx.begin_frame(view);
         APP.with(|app_cell| {
             let mut app = app_cell.borrow_mut();
             if let Some(app) = app.as_mut() {
