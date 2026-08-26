@@ -23,19 +23,10 @@ impl Default for NativeWindowState {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct NativeSavedState {
     pub window: NativeWindowState,
     pub ui: MarblesUiState,
-}
-
-impl Default for NativeSavedState {
-    fn default() -> Self {
-        Self {
-            window: NativeWindowState::default(),
-            ui: MarblesUiState::default(),
-        }
-    }
 }
 
 impl NativeSavedState {
