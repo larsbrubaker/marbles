@@ -189,7 +189,13 @@ impl ShellHost for MarblesHost {
         // While a phone is connected, incoming tilt frames arrive on tokio
         // threads and must drive repaints: run continuously. A connection
         // *change* forces one redraw so the status UI updates immediately.
-        let connected = self.handles.model.borrow().transport.borrow().is_connected();
+        let connected = self
+            .handles
+            .model
+            .borrow()
+            .transport
+            .borrow()
+            .is_connected();
         if connected != self.last_connected {
             self.last_connected = connected;
             agg_gui::animation::request_draw();
