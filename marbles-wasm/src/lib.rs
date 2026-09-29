@@ -279,7 +279,14 @@ pub fn render(width: u32, height: u32, _frame_ms: f64) {
     });
     NEEDS_DRAW.with(|cell| cell.set(false));
     let render_ms = render_start.elapsed().as_secs_f64() * 1000.0;
-    frame.present();
+    // Present through the ctx so the stashed surface texture (and any
+    // un-consumed frame view) is released first — a back-buffer handle
+    // outliving present() breaks DX12 swap-chain resizes. See
+    // `WgpuGfxCtx::present`.
+    WGPU_CTX.with(|ctx_cell| match ctx_cell.borrow_mut().as_mut() {
+        Some(ctx) => ctx.present(frame),
+        None => frame.present(),
+    });
     FRAME_HISTORY.with(|cell| {
         if let Some(h) = cell.borrow().as_ref() {
             h.borrow_mut().push(render_ms as f32);

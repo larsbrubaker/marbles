@@ -61,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "agg-rust",
  "arboard",
@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui-shell"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "agg-gui",
  "agg-gui-wgpu",
@@ -97,11 +97,12 @@ dependencies = [
 
 [[package]]
 name = "agg-gui-wgpu"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "agg-gui",
  "agg-rust",
  "bytemuck",
+ "log",
  "pollster",
  "web-time",
  "wgpu",
