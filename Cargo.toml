@@ -6,15 +6,15 @@ default-members = ["marbles-core", "marbles-native"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.78"
+rust-version = "1.88"
 authors = ["Lars Brubaker <larsbrubaker@matterhackers.com>"]
 license = "MIT"
 repository = "https://github.com/larsbrubaker/marbles"
 
 [workspace.dependencies]
-agg-gui = "0.6.0"
-agg-gui-wgpu = "0.8.0"
-agg-gui-shell = "0.8.0"
+agg-gui = "0.8.2"
+agg-gui-wgpu = "0.10.1"
+agg-gui-shell = "0.10.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 web-time = "1"
