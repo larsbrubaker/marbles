@@ -61,8 +61,9 @@ dependencies = [
 
 [[package]]
 name = "agg-gui"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
+ "agg-path-edit",
  "agg-rust",
  "arboard",
  "base64 0.22.1",
@@ -80,6 +81,7 @@ dependencies = [
  "qrcodegen",
  "rustls-rustcrypto",
  "rustybuzz",
+ "svgtypes",
  "tess2-rust",
  "ttf-parser",
  "ureq 3.6.0",
@@ -93,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui-shell"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "agg-gui",
  "agg-gui-wgpu",
@@ -108,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui-wgpu"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "agg-gui",
  "agg-rust",
@@ -128,6 +130,10 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "windows-sys 0.52.0",
 ]
+
+[[package]]
+name = "agg-path-edit"
+version = "0.1.0"
 
 [[package]]
 name = "agg-rust"
@@ -6697,7 +6703,7 @@ version = "0.19.8"
 
 [[patch.unused]]
 name = "ni-installer"
-version = "0.1.0"
+version = "0.2.0"
 
 [[patch.unused]]
 name = "ni-payload"
