@@ -18,6 +18,9 @@ use crate::wire::{Face, ToGame, ToPad};
 
 /// Seconds between hands when nothing moves; the game counts one silent for five of these as open.
 const STILL: f64 = 0.2;
+/// The least between two hands, so a phone that draws 120 times a second says 60: the relay drops
+/// what comes faster than 90. A little under a frame at 60, whose frames are never quite even.
+const SOONEST: f64 = 1.0 / 75.0;
 /// How fast a full push spins the marble in the dish when it is swiped, radians a second.
 const SPIN: f32 = 14.0;
 
@@ -121,7 +124,9 @@ impl Controller {
             (Quat::from_scaled_axis(Vec3::new(-push.y, push.x, 0.0)) * self.spin).normalize();
 
         let hand = ToGame::Hand(self.hand.0, self.hand.1).bytes();
-        if (hand != self.sent || now - self.sent_at > STILL) && self.pad.say(&hand) {
+        let since = now - self.sent_at;
+        let due = since > STILL || (hand != self.sent && since > SOONEST);
+        if due && self.pad.say(&hand) {
             self.sent = hand;
             self.sent_at = now;
         }
