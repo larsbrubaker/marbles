@@ -17,3 +17,17 @@ try {
 } catch (error) {
   status.textContent = 'Marbles could not start: ' + error;
 }
+
+// Leaning a phone, or watching a race the phones steer, touches nothing for minutes: keep the
+// screen from going dark. Browsers allow it after a tap, and drop it whenever the page is hidden.
+let lock = null;
+async function stayAwake() {
+  if (!navigator.wakeLock || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
+  try {
+    lock = await navigator.wakeLock.request('screen');
+  } catch {
+    // Low on battery, or not allowed: the phone sleeps when it likes.
+  }
+}
+addEventListener('pointerup', stayAwake);
+document.addEventListener('visibilitychange', stayAwake);

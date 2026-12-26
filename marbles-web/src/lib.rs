@@ -1,7 +1,8 @@
-//! Marbles in a browser. The canvas, the frame loop, touches, keys and the tilt sensor are
+//! Marbles in a browser: the game, or with `?pad=<room>` on its address a phone as the controller
+//! for one on a big screen. The canvas, the frame loop, touches, keys and the tilt sensor are
 //! agg-gui-web-shell's; the game is `roll`'s. Here are the sound (`sound`) and the one thing a
 //! phone's browser wants done inside a tap: starting sound, and asking iOS for the motion
-//! sensor. `web/build.sh` builds this into `web/pkg`, which `web/index.html` loads.
+//! sensor. `web/build.sh` builds this into `web/public/pkg`, which `web/src/main.js` loads.
 
 #[cfg(target_arch = "wasm32")]
 mod sound;
@@ -15,7 +16,9 @@ mod browser {
     use agg_gui_web_shell::{
         start, Frame, RedrawPolicy, WebShellConfig, WebShellError, WebShellHost,
     };
-    use marbles::view::{RollView, Shared, State};
+    use marbles::controller::Controller;
+    use marbles::run::Hit;
+    use marbles::view::{RollView, Shared, Site, State};
     use wasm_bindgen::prelude::*;
     use web_time::Instant;
 
@@ -37,11 +40,49 @@ mod browser {
                 .last
                 .map_or(0.0, |l| now.duration_since(l).as_secs_f32());
             self.last = Some(now);
-            let heard = self.state.borrow_mut().advance(dt);
+            let mut heard = self.state.borrow_mut().advance(dt);
+            if self.state.borrow().controller.is_some() {
+                buzz(&heard.hits);
+                // Every knock from the big screen and eight phones would be a racket.
+                heard.hits.retain(|h| !matches!(h, Hit::Knock(_)));
+            }
             if let Some(speaker) = self.speaker.borrow().as_ref() {
                 speaker.play(&heard);
             }
         }
+    }
+
+    /// Shakes the phone for the hardest of `hits`. iPhones have no way to; it does nothing there.
+    fn buzz(hits: &[Hit]) {
+        let long = |h: &Hit| match *h {
+            Hit::Knock(hard) => 8.0 + 40.0 * hard,
+            Hit::Burst(share) => 15.0 + 25.0 * share,
+            Hit::Fell => 180.0,
+            Hit::Checkpoint => 40.0,
+            Hit::Finish => 300.0,
+        };
+        let longest = hits.iter().map(long).fold(0.0, f32::max);
+        if longest > 0.0 {
+            if let Some(window) = web_sys::window() {
+                window.navigator().vibrate_with_duration(longest as u32);
+            }
+        }
+    }
+
+    /// The phone's end of a game if the address asks for one, or else where this page is, for
+    /// phones to find it. The site this page came from has the relay.
+    fn settle(state: &Shared, window: &web_sys::Window) -> Result<(), JsValue> {
+        let at = window.location();
+        let origin = at.origin()?;
+        let mut state = state.borrow_mut();
+        match gfg_pad::invited(&at.search()?) {
+            Some(room) => state.controller = Controller::join(&origin, &room),
+            None => {
+                let path = at.pathname()?.trim_end_matches("index.html").to_string();
+                state.site = Some(Site { origin, path });
+            }
+        }
+        Ok(())
     }
 
     /// iOS gives the motion sensor only to a page that asks for it inside a finished tap. The
@@ -79,7 +120,9 @@ mod browser {
 
     #[wasm_bindgen(start)]
     pub fn main() -> Result<(), JsValue> {
+        let window = web_sys::window().ok_or("no window")?;
         let state = State::share();
+        settle(&state, &window)?;
         let speaker = Rc::new(RefCell::new(None));
 
         let (in_tap, wanted) = (Rc::clone(&speaker), Rc::clone(&state));
@@ -92,11 +135,10 @@ mod browser {
                 s.wake();
             }
             // Only for someone who chose tilt, or it asks everyone for a sensor they won't use.
-            if wanted.borrow().session.hands.tilt_silent() {
+            if wanted.borrow().wants_tilt() {
                 ask_for_tilt();
             }
         });
-        let window = web_sys::window().ok_or("no window")?;
         for event in ["touchend", "click", "keydown"] {
             window.add_event_listener_with_callback(event, tapped.as_ref().unchecked_ref())?;
         }

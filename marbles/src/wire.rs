@@ -1,0 +1,222 @@
+//! What the big screen and a phone tell each other, in a few bytes each: the hands one way, how
+//! that player's marble is doing the other. gfg-pad carries them. A desktop game and the site's
+//! page can be of different days, so the game says which `VERSION` of this it speaks.
+
+use glam::Vec2;
+
+use crate::run::{Hit, Stage};
+
+/// Goes up whenever a message changes its meaning.
+pub const VERSION: u8 = 1;
+
+/// The words that come up over a player's course, by their number on the wire.
+const WORDS: [&str; 7] = ["3", "2", "1", "GO!", "OFF!", "CHECKPOINT", "FINISH!"];
+
+/// A phone to the game.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ToGame {
+    /// The push as a screen shows it (x right, y up, no longer than 1), and the button.
+    Hand(Vec2, bool),
+    /// Start the race, or the next one.
+    Go,
+}
+
+/// The game to one phone.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToPad {
+    Face(Face),
+    Word(&'static str),
+    Hit(Hit),
+}
+
+/// How a phone's player is doing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Face {
+    pub stage: Stage,
+    /// Whether they have a marble in this race; one who came late waits for the next.
+    pub playing: bool,
+    /// Which came in it finished, from 0.
+    pub place: Option<usize>,
+    /// How far a burst is wound up, 0 to 1, in twelfths: a lamp each.
+    pub wound: f32,
+    pub falling: bool,
+    /// Whether the clock is running.
+    pub running: bool,
+    /// Ticks.
+    pub clock: u32,
+}
+
+impl Default for Face {
+    fn default() -> Face {
+        Face {
+            stage: Stage::Lobby,
+            playing: false,
+            place: None,
+            wound: 0.0,
+            falling: false,
+            running: false,
+            clock: 0,
+        }
+    }
+}
+
+pub fn word(text: &str) -> Option<&'static str> {
+    WORDS.into_iter().find(|w| *w == text)
+}
+
+impl ToGame {
+    pub fn bytes(self) -> Vec<u8> {
+        match self {
+            ToGame::Hand(push, button) => {
+                let axis = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8 as u8;
+                vec![0, axis(push.x), axis(push.y), u8::from(button)]
+            }
+            ToGame::Go => vec![1],
+        }
+    }
+
+    pub fn read(bytes: &[u8]) -> Option<ToGame> {
+        match *bytes {
+            [0, x, y, button @ (0 | 1)] => {
+                let axis = |v: u8| f32::from(v as i8) / 127.0;
+                let push = Vec2::new(axis(x), axis(y)).clamp_length_max(1.0);
+                Some(ToGame::Hand(push, button == 1))
+            }
+            [1] => Some(ToGame::Go),
+            _ => None,
+        }
+    }
+}
+
+impl ToPad {
+    pub fn bytes(&self) -> Vec<u8> {
+        match self {
+            ToPad::Face(f) => {
+                let mut out = vec![
+                    0,
+                    VERSION,
+                    match f.stage {
+                        Stage::Choose | Stage::Lobby => 0,
+                        Stage::Play => 1,
+                        Stage::Done => 2,
+                    },
+                    u8::from(f.playing) | u8::from(f.falling) << 1 | u8::from(f.running) << 2,
+                    f.place.map_or(255, |p| p.min(254) as u8),
+                    (f.wound * 12.0) as u8,
+                ];
+                out.extend(f.clock.to_le_bytes());
+                out
+            }
+            ToPad::Word(w) => {
+                let n = WORDS.iter().position(|x| x == w).unwrap_or_default();
+                vec![1, n as u8]
+            }
+            ToPad::Hit(hit) => {
+                let (kind, how) = match *hit {
+                    Hit::Knock(hard) => (0, hard),
+                    Hit::Burst(share) => (1, share),
+                    Hit::Fell => (2, 1.0),
+                    Hit::Checkpoint => (3, 1.0),
+                    Hit::Finish => (4, 1.0),
+                };
+                vec![2, kind, (how.clamp(0.0, 1.0) * 255.0) as u8]
+            }
+        }
+    }
+
+    /// None for what this build does not know: another version's.
+    pub fn read(bytes: &[u8]) -> Option<ToPad> {
+        match *bytes {
+            [0, VERSION, stage, flags, place, wound, a, b, c, d] => Some(ToPad::Face(Face {
+                stage: match stage {
+                    0 => Stage::Lobby,
+                    1 => Stage::Play,
+                    2 => Stage::Done,
+                    _ => return None,
+                },
+                playing: flags & 1 != 0,
+                falling: flags & 2 != 0,
+                running: flags & 4 != 0,
+                place: (place != 255).then_some(usize::from(place)),
+                wound: f32::from(wound.min(12)) / 12.0,
+                clock: u32::from_le_bytes([a, b, c, d]),
+            })),
+            [1, n] => WORDS.get(usize::from(n)).map(|w| ToPad::Word(w)),
+            [2, kind, how] => {
+                let how = f32::from(how) / 255.0;
+                Some(ToPad::Hit(match kind {
+                    0 => Hit::Knock(how),
+                    1 => Hit::Burst(how),
+                    2 => Hit::Fell,
+                    3 => Hit::Checkpoint,
+                    4 => Hit::Finish,
+                    _ => return None,
+                }))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether this is a game of another version: its phones must load another page.
+    pub fn is_foreign(bytes: &[u8]) -> bool {
+        matches!(*bytes, [0, v, ..] if v != VERSION)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hands_arrive_as_they_were() {
+        for push in [
+            Vec2::ZERO,
+            Vec2::X,
+            -Vec2::Y,
+            Vec2::new(0.6, -0.8),
+            Vec2::new(-0.1, 0.02),
+        ] {
+            let Some(ToGame::Hand(got, true)) = ToGame::read(&ToGame::Hand(push, true).bytes())
+            else {
+                panic!("not a hand")
+            };
+            assert!(got.distance(push) < 0.006, "{got} for {push}");
+        }
+        assert_eq!(ToGame::read(&ToGame::Go.bytes()), Some(ToGame::Go));
+        // A phone cannot push harder than anyone else.
+        let Some(ToGame::Hand(got, _)) = ToGame::read(&[0, 127, 127, 0]) else {
+            panic!("not a hand")
+        };
+        assert!(got.length() <= 1.0001);
+        for bad in [&[][..], &[0], &[0, 1, 2, 9], &[7], &[1, 1]] {
+            assert_eq!(ToGame::read(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_face_arrives_as_it_was_and_another_versions_does_not() {
+        let face = Face {
+            stage: Stage::Play,
+            playing: true,
+            place: Some(2),
+            wound: 0.5,
+            falling: true,
+            running: false,
+            clock: 123_456,
+        };
+        let mut bytes = ToPad::Face(face).bytes();
+        assert_eq!(ToPad::read(&bytes), Some(ToPad::Face(face)));
+        assert!(!ToPad::is_foreign(&bytes));
+        bytes[1] = VERSION + 1;
+        assert_eq!(ToPad::read(&bytes), None);
+        assert!(ToPad::is_foreign(&bytes));
+        for w in WORDS {
+            assert_eq!(ToPad::read(&ToPad::Word(w).bytes()), Some(ToPad::Word(w)));
+        }
+        assert_eq!(
+            ToPad::read(&ToPad::Hit(Hit::Knock(1.0)).bytes()),
+            Some(ToPad::Hit(Hit::Knock(1.0)))
+        );
+        assert!(bytes.len() <= gfg_pad::frame::MOST_TO_PAD);
+    }
+}

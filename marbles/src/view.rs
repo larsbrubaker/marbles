@@ -1,6 +1,7 @@
 //! The one widget: the course filling the window, the overlay on it, and every finger, mouse
-//! button and key handed to the session. The window or browser around it calls
-//! `State::advance` once a frame and plays the `Sound` it answers with.
+//! button and key handed to the session; or, on a phone that joined someone's game, the
+//! controller. The window or browser around it calls `State::advance` once a frame and plays the
+//! `Sound` it answers with.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -15,10 +16,13 @@ use agg_gui::{Color, Size};
 use gfg_toy::{paint_toys, ToyRenderer, View};
 use glam::Vec2;
 
+use web_time::Instant;
+
+use crate::controller::Controller;
 use crate::hands::{Finger, Steer};
-use crate::hud;
-use crate::look;
+use crate::party::Party;
 use crate::run::{Action, Session, Sound, Stage};
+use crate::{hud, lobby, look, pad};
 
 /// The mouse's button, among the fingers.
 const MOUSE: u64 = u64::MAX;
@@ -36,17 +40,24 @@ pub enum Screen {
 }
 
 impl Screen {
+    /// The last place of a split that no player takes, if there is one.
+    pub fn spare(self, players: usize) -> Option<[f32; 4]> {
+        let places = self.places(players);
+        let [x, y, w, h] = places.last()?.1;
+        (x + w < 0.99).then_some([x + w, y, w, h])
+    }
+
     /// Each seat shown and its place, as shares of the screen from the top left. Two are side by
     /// side, three or four take quarters, more take three or four to a row.
     pub fn places(self, players: usize) -> Vec<(usize, [f32; 4])> {
         let players = match self {
             Screen::Of(who) | Screen::Pad(who) => {
-                return vec![(who.min(players - 1), [0.0, 0.0, 1.0, 1.0])]
+                return vec![(who.min(players.max(1) - 1), [0.0, 0.0, 1.0, 1.0])]
             }
             Screen::Split => players,
         };
         let across = match players {
-            1 => 1,
+            0 | 1 => 1,
             2..=4 => 2,
             5 | 6 => 3,
             _ => 4,
@@ -59,8 +70,23 @@ impl Screen {
     }
 }
 
+/// Where phones find this game: a site with the relay on it, and the game's page there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Site {
+    /// `https://greatfriendsgames.com`.
+    pub origin: String,
+    /// `/play/marbles/`.
+    pub path: String,
+}
+
 pub struct State {
     pub session: Session,
+    /// Where a party's phones go; the shell knows.
+    pub site: Option<Site>,
+    party: Option<Party>,
+    /// This is a phone that joined someone else's game, and only a controller for it.
+    pub controller: Option<Controller>,
+    started: Instant,
     size: Vec2,
     /// Whose eyes this screen is.
     pub screen: Screen,
@@ -79,6 +105,10 @@ impl State {
     pub fn share() -> Shared {
         Rc::new(RefCell::new(State {
             session: Session::new(),
+            site: None,
+            party: None,
+            controller: None,
+            started: Instant::now(),
             size: Vec2::new(1280.0, 720.0),
             screen: Screen::default(),
             mouse: None,
@@ -110,13 +140,90 @@ impl State {
         self.seen = fingers.iter().map(|f| f.id).collect();
         self.spent.retain(|id| fingers.iter().any(|f| f.id == *id));
         fingers.retain(|f| !self.spent.contains(&f.id));
-        self.session
-            .advance(dt, &fingers, agg_gui::tilt::reading(), self.size)
+        let (tilt, now) = (agg_gui::tilt::reading(), self.now());
+        if let Some(c) = &mut self.controller {
+            return c.advance(dt, now, &fingers, tilt, self.size);
+        }
+        if let Some(party) = &mut self.party {
+            party.listen(&mut self.session, now);
+        }
+        let sound = self.session.advance(dt, &fingers, tilt, self.size);
+        if let Some(party) = &mut self.party {
+            party.tell(&self.session, now);
+        }
+        sound
     }
 
-    /// Runs exactly one tick, with every hand as the session holds it.
+    fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    /// The party's room, while there is one.
+    pub fn room(&self) -> Option<&str> {
+        self.party.as_ref().map(Party::room)
+    }
+
+    /// What a button does, whoever pressed it.
+    pub fn act(&mut self, action: Action) {
+        if let Some(c) = &mut self.controller {
+            return c.act(action);
+        }
+        match (action, &mut self.party) {
+            (Action::Together, _) => {
+                let site = self.site.as_ref();
+                self.party = site.and_then(|s| Party::open(&s.origin, &s.path));
+                if self.party.is_none() {
+                    return;
+                }
+            }
+            // The phones here now race, whoever they were last time.
+            (Action::Go | Action::Restart, Some(party)) => return party.go(&mut self.session),
+            (Action::Menu, _) => self.party = None,
+            _ => {}
+        }
+        self.session.act(action);
+    }
+
+    fn buttons(&self) -> Vec<hud::Button> {
+        match &self.controller {
+            Some(c) => c.buttons(self.size),
+            // Whoever sits at the big screen has the keys: R, Enter and Escape.
+            None if self.party.is_some() && self.session.stage != Stage::Lobby => Vec::new(),
+            None => {
+                let mut all = hud::buttons(&self.session, self.size);
+                all.retain(|b| b.action != Action::Together || self.site.is_some());
+                all
+            }
+        }
+    }
+
+    /// Runs exactly one tick, with every hand as the session holds it, or as a party's phones do.
     pub fn step(&mut self) -> Sound {
-        self.session.step()
+        let now = self.now();
+        if let Some(party) = &mut self.party {
+            party.listen(&mut self.session, now);
+        }
+        let sound = self.session.step();
+        if let Some(party) = &mut self.party {
+            party.tell(&self.session, now);
+        }
+        sound
+    }
+
+    /// Whether the player here steers by tilt and the sensor has not spoken yet.
+    pub fn wants_tilt(&self) -> bool {
+        match &self.controller {
+            Some(c) => c.picked && c.hands.tilt_silent(),
+            None => self.session.hands.tilt_silent(),
+        }
+    }
+
+    /// This device's hands, whichever game they play.
+    pub fn hands(&mut self) -> &mut crate::hands::Hands {
+        match &mut self.controller {
+            Some(c) => &mut c.hands,
+            None => &mut self.session.hands,
+        }
     }
 
     /// A left press at `at`: the mouse's, or a touch agg-gui passes on as one. A click or a tap
@@ -131,29 +238,47 @@ impl State {
     }
 
     fn came_down(&mut self, f: Finger) {
-        let hit = hud::buttons(&self.session, self.size)
+        let hit = self
+            .buttons()
             .iter()
             .find(|b| b.holds(f.at))
             .map(|b| b.action);
-        if hit.is_some() || self.session.stage != Stage::Play {
+        let steers = match &self.controller {
+            Some(c) => c.picked,
+            None => self.session.stage == Stage::Play,
+        };
+        if hit.is_some() || !steers {
             self.spent.push(f.id);
         }
         if let Some(action) = hit {
-            self.session.act(action);
+            self.act(action);
         }
     }
 
     fn key(&mut self, key: &Key) {
-        let pick = |s: &mut State, i: usize| s.session.act(Action::Pick(Steer::ALL[i]));
+        if self.party.is_some() {
+            match (key, self.session.stage) {
+                (Key::Char('r' | 'R'), _) | (Key::Enter, Stage::Lobby | Stage::Done) => {
+                    self.act(Action::Go)
+                }
+                (Key::Escape, _) => self.act(Action::Menu),
+                _ => {}
+            }
+            return;
+        }
+        let pick = |s: &mut State, i: usize| s.act(Action::Pick(Steer::ALL[i]));
         match key {
             Key::Char('1') => pick(self, 0),
             Key::Char('2') => pick(self, 1),
             Key::Char('3') => pick(self, 2),
             Key::Char('r' | 'R') if self.session.stage != Stage::Choose => {
-                self.session.act(Action::Restart)
+                self.act(Action::Restart)
             }
-            Key::Enter if self.session.stage == Stage::Done => self.session.act(Action::Restart),
-            Key::Escape => self.session.act(Action::Menu),
+            Key::Char('t' | 'T') if self.session.stage == Stage::Choose => {
+                self.act(Action::Together)
+            }
+            Key::Enter if self.session.stage == Stage::Done => self.act(Action::Restart),
+            Key::Escape => self.act(Action::Menu),
             _ => {}
         }
     }
@@ -221,23 +346,45 @@ impl Widget for RollView {
         let mut state = self.state.borrow_mut();
         state.size = Vec2::new(w as f32, h as f32);
         let session = &state.session;
-        let alone = state.screen.places(session.seats.len()).len() == 1;
-        let views = state
-            .screen
-            .places(session.seats.len())
-            .into_iter()
-            .map(|(who, place)| {
+        let places = state.screen.places(session.seats.len());
+        let alone = places.len() == 1 && !session.party;
+        let whole = |toy| {
+            vec![View {
+                toy,
+                place: [0.0, 0.0, 1.0, 1.0],
+            }]
+        };
+        let views = if let Some(c) = &state.controller {
+            let aspect = state.size.x / state.size.y.max(1.0);
+            let signs = &self.set.signs;
+            let mut toy = self.set.pad.toy(&c.shown(), signs, aspect);
+            toy.overlay = Some(c.over(signs, state.size));
+            whole(toy)
+        } else if session.stage == Stage::Lobby {
+            whole(lobby::toy(session, &self.set, state.size))
+        } else {
+            let spare = state.screen.spare(session.seats.len()).map(|place| {
                 let size = state.size * Vec2::new(place[2], place[3]);
-                let toy = match state.screen {
-                    Screen::Pad(_) => {
-                        let aspect = size.x / size.y.max(1.0);
-                        self.set.pad.toy(session, &self.set.signs, who, aspect)
-                    }
-                    _ => look::toy(session, &self.set, who, size, alone),
-                };
+                let toy = look::overview(session, &self.set, size);
                 View { toy, place }
-            })
-            .collect();
+            });
+            places
+                .into_iter()
+                .map(|(who, place)| {
+                    let size = state.size * Vec2::new(place[2], place[3]);
+                    let toy = match state.screen {
+                        Screen::Pad(_) => {
+                            let aspect = size.x / size.y.max(1.0);
+                            let shown = pad::of(session, who);
+                            self.set.pad.toy(&shown, &self.set.signs, aspect)
+                        }
+                        _ => look::toy(session, &self.set, who, size, alone),
+                    };
+                    View { toy, place }
+                })
+                .chain(spare)
+                .collect()
+        };
         self.renderer.borrow_mut().set_views(views);
         if !paint_toys(ctx, &self.renderer, w, h) {
             ctx.set_fill_color(Color::rgba(0.61, 0.77, 0.84, 1.0));
@@ -246,8 +393,12 @@ impl Widget for RollView {
             ctx.fill();
         }
         ctx.set_font(Arc::clone(&self.font));
-        if alone && !matches!(state.screen, Screen::Pad(_)) && state.session.eye.is_none() {
-            hud::draw(ctx, &state.session, state.size);
+        if let Some(c) = &state.controller {
+            c.print(ctx, state.size);
+        } else if let (Some(p), Stage::Lobby) = (&state.party, state.session.stage) {
+            lobby::print(ctx, &state.session, p, state.size);
+        } else if alone && !matches!(state.screen, Screen::Pad(_)) && state.session.eye.is_none() {
+            hud::draw(ctx, &state.session, state.size, state.site.is_some());
         }
     }
 
@@ -270,11 +421,11 @@ impl Widget for RollView {
             } => s.mouse = None,
             Event::KeyDown { key, .. } => {
                 s.key(key);
-                s.session.hands.key(key, true);
+                s.hands().key(key, true);
             }
-            Event::KeyUp { key, .. } => s.session.hands.key(key, false),
+            Event::KeyUp { key, .. } => s.hands().key(key, false),
             Event::FocusLost => {
-                s.session.hands.drop_keys();
+                s.hands().drop_keys();
                 return EventResult::Ignored;
             }
             _ => return EventResult::Ignored,

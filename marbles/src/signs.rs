@@ -16,7 +16,7 @@ use gfg_toy::mesh::At;
 use gfg_toy::{letters, upright, Material, Mesh, MeshId, Overlay, Part, ToyRenderer};
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
-use crate::hands::Hands;
+use crate::hands::{Hands, Steer};
 use crate::hud;
 use crate::look::color;
 use crate::run::{time, Action, Seat, Session, Stage, Word};
@@ -35,6 +35,7 @@ pub const PLUM: u32 = 0x3A1030;
 const CARD: Vec2 = Vec2::new(5.0, 2.48);
 const BAR: Vec2 = Vec2::new(7.6, 1.86);
 const SMALL: Vec2 = Vec2::new(2.4, 1.05);
+const SQUARE: Vec2 = Vec2::new(6.0, 6.0);
 
 struct Glyph {
     face: MeshId,
@@ -44,11 +45,17 @@ struct Glyph {
     middle: f32,
 }
 
+/// A button's painted frame and the maple set in it, cut `own` big.
+struct Tile {
+    own: Vec2,
+    frame: MeshId,
+    maple: MeshId,
+}
+
 pub struct Signs {
     glyphs: HashMap<char, Glyph>,
     star: MeshId,
-    /// Frame and maple of `CARD`, `BAR` and `SMALL`.
-    tiles: [(MeshId, MeshId); 3],
+    tiles: [Tile; 4],
     pub ring: MeshId,
     pub cap: MeshId,
     pub knob: MeshId,
@@ -175,8 +182,11 @@ impl Signs {
         Signs {
             glyphs,
             star: renderer.add(cut),
-            tiles: [CARD, BAR, SMALL]
-                .map(|t| (renderer.add(frame(t.x, t.y)), renderer.add(inset(t.x, t.y)))),
+            tiles: [CARD, BAR, SMALL, SQUARE].map(|own| Tile {
+                own,
+                frame: renderer.add(frame(own.x, own.y)),
+                maple: renderer.add(inset(own.x, own.y)),
+            }),
             ring: renderer.add(turned(&collar, brass)),
             cap: renderer.add(turned(&dome, (Material::Lacquer, Vec3::ONE))),
             knob: renderer.add(turned(&knob, (Material::Lacquer, Vec3::ONE))),
@@ -291,7 +301,7 @@ impl Frame {
 
     /// The point `near` units nearer the eye than `p` that is still seen at `p`: the overlay is
     /// drawn in perspective, so what stands out would otherwise slide toward the screen's edge.
-    fn toward(&self, p: Vec3, near: f32) -> Vec3 {
+    pub fn toward(&self, p: Vec3, near: f32) -> Vec3 {
         let camera = Overlay::facing(self.wide(), self.size.x / self.size.y.max(1.0), 0.0);
         let far = (camera.eye - camera.target).length();
         let k = (far - near) / far;
@@ -385,26 +395,46 @@ fn words(signs: &Signs, parts: &mut Vec<Part>, word: &Word, f: &Frame, who: usiz
     });
 }
 
-/// A tile where a button is, tipped by `turn`, at `size` of its full size.
-#[allow(clippy::too_many_arguments)]
-fn tile(
-    parts: &mut Vec<Part>,
-    (frame, maple): (MeshId, MeshId),
-    own: Vec2,
-    b: &hud::Button,
-    f: &Frame,
-    tint: u32,
-    turn: Quat,
-    size: f32,
-) {
-    let at = f.toward(f.at(b.at + b.size / 2.0), -0.35);
-    let s = b.size * f.unit() / own * size;
-    let depth = s.min_element();
-    let place =
-        Mat4::from_scale_rotation_translation(Vec3::new(s.x, s.y, depth), upright() * turn, at);
-    let mut p = Part::new(frame, place);
-    p.tint = srgb(tint);
-    parts.extend([p, Part::new(maple, place)]);
+/// The colour each way of steering goes by.
+pub fn steer_tint(steer: Steer) -> u32 {
+    match steer {
+        Steer::Tilt => RED,
+        Steer::Stick => TEAL,
+        Steer::Swipe => 0x8B45E0,
+    }
+}
+
+impl Signs {
+    /// A tile where a button is, tipped by `turn`, at `size` of its full size: whichever is cut
+    /// nearest its shape, so its frame is stretched least.
+    pub fn tile(
+        &self,
+        parts: &mut Vec<Part>,
+        b: &hud::Button,
+        f: &Frame,
+        tint: u32,
+        turn: Quat,
+        size: f32,
+    ) {
+        let shape = |s: Vec2| (s.x / s.y).ln();
+        let near = |t: &Tile| (shape(t.own) - shape(b.size)).abs();
+        let mut tile = &self.tiles[0];
+        for t in &self.tiles[1..] {
+            if near(t) < near(tile) {
+                tile = t;
+            }
+        }
+        let at = f.toward(f.at(b.at + b.size / 2.0), -0.35);
+        let s = b.size * f.unit() / tile.own * size;
+        let place = Mat4::from_scale_rotation_translation(
+            Vec3::new(s.x, s.y, s.min_element()),
+            upright() * turn,
+            at,
+        );
+        let mut p = Part::new(tile.frame, place);
+        p.tint = srgb(tint);
+        parts.extend([p, Part::new(tile.maple, place)]);
+    }
 }
 
 /// Everything solid that floats over `seat`'s picture. `alone`: this screen is one player's own,
@@ -438,8 +468,8 @@ pub fn over(session: &Session, signs: &Signs, who: usize, size: Vec2, alone: boo
         let at = Vec3::new(0.0, 0.0, top - big * 1.12);
         signs.write(&mut parts, &clock, &line(at, big, CREAM), still);
         if let Some(word) = &seat.word {
-            words(signs, &mut parts, word, &f, who);
-        } else if let (Some(place), true) = (seat.place, session.seats.len() > 1) {
+            words(signs, &mut parts, word, &f, seat.color);
+        } else if let (Some(place), true) = (seat.place, session.party || session.seats.len() > 1) {
             let text = ["1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH"][place.min(7)];
             let gold = [GOLD, CREAM, 0xE8925A, CREAM][place.min(3)];
             signs.write(
@@ -494,17 +524,8 @@ fn buttons(
                     0.10 * sway,
                     (1.0 - ease::spring(t)) * 0.5,
                 );
-                let tint = if again {
-                    GOLD
-                } else {
-                    [RED, TEAL, 0x8B45E0][i % 3]
-                };
-                let (mesh, own) = if size.x > size.y {
-                    (signs.tiles[0], CARD)
-                } else {
-                    (signs.tiles[1], BAR)
-                };
-                tile(parts, mesh, own, b, f, tint, turn, grow);
+                let tint = if again { GOLD } else { steer_tint(steer) };
+                signs.tile(parts, b, f, tint, turn, grow);
                 let word = if size.x > size.y { 33.0 } else { 25.0 } * u;
                 let at = middle + Vec3::new(0.0, -0.05, 6.0 * u);
                 signs.write(
@@ -516,16 +537,7 @@ fn buttons(
             }
             Action::Menu | Action::Restart => {
                 let tint = if b.action == Action::Menu { TEAL } else { RED };
-                tile(
-                    parts,
-                    signs.tiles[2],
-                    SMALL,
-                    b,
-                    f,
-                    tint,
-                    Quat::IDENTITY,
-                    1.0,
-                );
+                signs.tile(parts, b, f, tint, Quat::IDENTITY, 1.0);
                 let text = if b.action == Action::Menu {
                     "MENU"
                 } else {
@@ -536,7 +548,18 @@ fn buttons(
                     Stand::STILL
                 });
             }
-            Action::Measure => {}
+            Action::Together => {
+                let grow = ease::pop((age - 0.7) / 0.5);
+                if grow < 0.01 {
+                    continue;
+                }
+                signs.tile(parts, b, f, GOLD, Quat::IDENTITY, grow);
+                let text = "PLAY TOGETHER";
+                let big = (b.size.x * f.unit() * 0.82 / signs.wide(text)) * grow;
+                let at = f.toward(middle - Vec3::Z * big * 0.36, 0.1);
+                signs.write(parts, text, &line(at, big, GOLD, PLUM), still);
+            }
+            Action::Measure | Action::Go => {}
         }
     }
     if session.stage == Stage::Choose {
@@ -638,7 +661,7 @@ fn buttons(
             point(s.knob) - Vec3::Y * wide * 0.3,
         );
         let mut knob = Part::new(signs.knob, knob);
-        knob.tint = color(who);
+        knob.tint = color(session.seats[who].color);
         parts.push(knob);
     }
 }

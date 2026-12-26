@@ -11,7 +11,7 @@ moves the camera to look at the art. `keep` and `back` wind the game back exactl
 pub fn all() -> Vec<ToolDescriptor> {
     let screens = json!({
         "type": "array",
-        "description": "Which screens to picture: a player's number from 0 (that phone's own view), \"pad0\" (that player's phone as the controller), or \"tv\" (everyone, split). Default [\"tv\"].",
+        "description": "Which screens to picture: a player's number from 0 (that phone's own view), \"pad0\" (that player's phone as the controller), or \"tv\" (the big screen: everyone, split), or in a party \"phone0\" (what that phone itself shows). Default [\"tv\"].",
         "items": {}
     });
     let size = json!({
@@ -45,6 +45,11 @@ pub fn all() -> Vec<ToolDescriptor> {
             "players": {"type": "integer", "minimum": 1, "maximum": 8},
             "menu": {"type": "boolean", "description": "Stay on the opening screen instead of starting."}
         })),
+        tool("party", "Opens a room on a site with the relay and brings phones into it: each is a real controller, joined over the network, so ticks then take their real time. The big screen is in the lobby; press Enter to start the race. `hands` then move the phones.", json!({
+            "site": {"type": "string", "description": "Like http://localhost:8787 (a local wrangler dev)."},
+            "phones": {"type": "integer", "minimum": 1, "maximum": 8},
+            "pick": {"type": "boolean", "description": "False leaves every phone asking how to steer."}
+        })),
         tool("play", "Runs the game this many ticks and says where everyone is. With `every`, pictures the screens each time that many ticks pass (1 for frame by frame), and always at the end if `screens` is given.", json!({
             "ticks": {"type": "integer", "minimum": 1, "maximum": 7200},
             "hands": hands,
@@ -69,8 +74,9 @@ pub fn all() -> Vec<ToolDescriptor> {
         })),
         tool("keep", "Remembers this tick under a name.", json!({"name": {"type": "string"}})),
         tool("back", "Goes back to a remembered tick, exactly.", json!({"name": {"type": "string"}})),
-        tool("press", "Clicks a point on the first player's screen (pixels from the top left of `size`), or presses a key.", json!({
+        tool("press", "Clicks a point on the game's screen (pixels from the top left of `size`), or presses a key.", json!({
             "at": {"type": "array", "items": {"type": "number"}}, "size": size,
+            "phone": {"type": "integer", "description": "Press this phone of a party instead of the big screen."},
             "key": {"type": "string", "description": "One character, or Enter or Escape."}
         })),
     ]

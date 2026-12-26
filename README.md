@@ -4,7 +4,9 @@
 
 Glass marbles raced over toy-box courses, after Marble Madness. One course so far, Timber Run: a
 safe road and a plank, a swinging hammer, a rope bridge and a finish arch. One player on a phone or
-a desktop today; the plan for playing together is `Docs/marbles` in the GreatFriendsGames repo.
+a desktop, or up to eight racing on one big screen with their phones as the controllers. Play it at
+[gf.games](https://gf.games/play/marbles/); the plan for more is `Docs/marbles` in the
+GreatFriendsGames repo.
 
 ## Play it
 
@@ -15,6 +17,12 @@ cargo run
 opens the desktop game. Pick **Stick** or **Swipe** and drag with the mouse, or steer with the
 arrow keys or a gamepad. Hold the red button to brake; let go once it is hot to burst away.
 Sound and tilt are only in the browser version.
+
+**Play together** on the menu (or T) opens a room and shows a code. Each player points their phone's
+camera at it, picks tilt, swipe or stick, and rolls about until someone presses START. On the big
+screen Enter starts too, R starts the race over and Escape leaves. The phones join through the
+relay on greatfriendsgames.com; `MARBLES_SITE=http://localhost:8787` names another, such as the
+site's own `wrangler dev`. `web/serve.py` has no relay, so there it stays at "Opening a room".
 
 In a browser, or on a phone on the same Wi-Fi (needs `wasm-pack` and `bun`):
 
@@ -37,18 +45,19 @@ cargo run -p marbles-mcp
 serves the game over the Model Context Protocol at `http://127.0.0.1:47810/mcp` (`.mcp.json`
 names it). Time stands still between calls: a client steers up to eight marbles, runs any number
 of ticks, and gets back any player's screen, the split screen, or a player's phone controller
-(`pad0`...) as pictures.
+(`pad0`...) as pictures. `party` does the same with real phones: it opens a room through a site's
+relay, brings controllers into it, and shows what each one shows (`phone0`...).
 
 ## What is where
 
 | Crate | What it is |
 | --- | --- |
-| `marbles` | The game: course, simulation, steering, camera, lettering, controller. No window, no browser. |
+| `marbles` | The game: course, simulation, steering, camera, lettering, and both ends of a party: the big screen (`party`, `lobby`) and the phone (`controller`). No window, no browser. |
 | `marbles-native` | A desktop window round it. |
 | `marbles-web`, `web/` | A browser round it, with sound; the page, its build and its server. |
 | `marbles-mcp` | The game with no window, for AI clients. |
 
-It is drawn by `gfg-toy` ([GFG-Engine](https://github.com/larsbrubaker/GFG-Engine)) and simulated
+It is drawn by `gfg-toy`, and its phones joined by `gfg-pad` ([GFG-Engine](https://github.com/larsbrubaker/GFG-Engine)), and simulated
 by [box3d-rust](https://github.com/larsbrubaker/box3d-rust). Clone these beside this repository,
 all in one folder:
 

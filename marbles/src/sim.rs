@@ -394,6 +394,13 @@ impl Sim {
         }
     }
 
+    /// Starts every clock now: a race's GO. Alone, a clock waits for the first push.
+    pub fn go(&mut self) {
+        for m in &mut self.marbles {
+            m.state.started.get_or_insert(m.state.tick);
+        }
+    }
+
     pub fn velocity(&self, who: usize) -> Vec3 {
         gv(body_get_linear_velocity(
             &self.world,

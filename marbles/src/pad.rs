@@ -14,7 +14,7 @@ use gfg_toy::{Ball, Material, Mesh, MeshId, Part, Toy, ToyRenderer};
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
 use crate::look::{color, COLORS};
-use crate::run::{time, Session};
+use crate::run::{time, Session, Word};
 use crate::signs::{self, Line, Signs, Stand, CREAM, GOLD, PLUM, RED};
 
 const LAMPS: usize = 12;
@@ -22,6 +22,82 @@ const LAMPS: usize = 12;
 const DISH: f32 = 3.05;
 const MARBLE: f32 = 1.42;
 const TRAVEL: f32 = 1.30;
+
+/// What a controller shows: from a run on this device (`of`), or from what the game says.
+pub struct Shown<'a> {
+    /// The player's colour's number, and so their own.
+    pub color: usize,
+    pub hand: (Vec2, bool),
+    pub word: Option<&'a Word>,
+    pub place: Option<usize>,
+    /// Ticks, once there is a race.
+    pub clock: Option<u32>,
+    pub wound: f32,
+    pub falling: bool,
+    pub fall_age: f32,
+    pub seconds: f32,
+    /// How the marble has been spun, when that is how it is steered.
+    pub spin: Option<Quat>,
+    /// The player is picking how to steer: only their marble shows.
+    pub asking: bool,
+}
+
+/// What `who`'s phone would show in this run.
+pub fn of(session: &Session, who: usize) -> Shown<'_> {
+    let (seat, state) = (&session.seats[who], session.sim.state(who));
+    Shown {
+        color: seat.color,
+        hand: seat.hand,
+        word: seat.word.as_ref(),
+        place: seat.place,
+        clock: state.started.map(|_| state.clock()),
+        wound: session.wound(who),
+        falling: state.falling(),
+        fall_age: seat.fall_age,
+        seconds: session.seconds,
+        spin: None,
+        asking: false,
+    }
+}
+
+/// Where things are on the tray of a phone `aspect` wide per unit high. Held upright the dish and
+/// the dome sit one above the other; sideways, one under each thumb.
+struct Places {
+    wide: f32,
+    high: f32,
+    dish: Vec2,
+    button: Vec2,
+    sign: Vec2,
+}
+
+fn places(aspect: f32) -> Places {
+    if aspect < 1.0 {
+        Places {
+            wide: 10.0 * aspect * 1.75,
+            high: 17.5,
+            dish: Vec2::new(0.0, -4.7),
+            button: Vec2::new(0.0, 1.9),
+            sign: Vec2::new(0.0, 6.0),
+        }
+    } else {
+        let wide = 10.0 * aspect;
+        let out = wide / 2.0 - 4.35;
+        Places {
+            wide,
+            high: 10.0,
+            dish: Vec2::new(-out, -0.75),
+            button: Vec2::new(out, -0.75),
+            sign: Vec2::new(0.0, 3.2),
+        }
+    }
+}
+
+/// The dome's middle and radius on a screen of `size`, y up.
+pub fn dome(size: Vec2) -> (Vec2, f32) {
+    let p = places(size.x / size.y.max(1.0));
+    let one = size.y / p.high;
+    (size / 2.0 + p.button * one, 2.75 * one)
+}
 
 pub struct Pad {
     tray: MeshId,
@@ -114,33 +190,17 @@ impl Pad {
         }
     }
 
-    /// `who`'s controller on a phone `aspect` wide per unit high.
-    pub fn toy(&self, session: &Session, signs: &Signs, who: usize, aspect: f32) -> Toy {
-        let seat = &session.seats[who];
-        let state = session.sim.state(who);
-        let now = session.seconds;
-        let upright = aspect < 1.0;
-        // Held upright the two sit one above the other; sideways, one under each thumb.
-        let (wide, high) = if upright {
-            (10.0 * aspect * 1.75, 17.5)
-        } else {
-            (10.0 * aspect, 10.0)
-        };
-        let (dish, button, sign) = if upright {
-            (
-                Vec2::new(0.0, -4.4),
-                Vec2::new(0.0, 3.0),
-                Vec2::new(0.0, 7.2),
-            )
-        } else {
-            let out = wide / 2.0 - 4.35;
-            (
-                Vec2::new(-out, -0.55),
-                Vec2::new(out, -0.55),
-                Vec2::new(0.0, 3.35),
-            )
-        };
-        let own = color(who);
+    /// The controller on a phone `aspect` wide per unit high.
+    pub fn toy(&self, shown: &Shown, signs: &Signs, aspect: f32) -> Toy {
+        let now = shown.seconds;
+        let Places {
+            wide,
+            high,
+            mut dish,
+            button,
+            sign,
+        } = places(aspect);
+        let own = color(shown.color);
         let mut parts = Vec::new();
         let part = |mesh, at: Vec3, size: f32| {
             Part::new(
@@ -158,30 +218,86 @@ impl Pad {
                 1.0,
             ));
         }
-        parts.push(part(self.dish, dish.extend(0.0), 1.0));
-        parts.push(part(self.well, button.extend(0.0), 1.0));
+        if shown.asking {
+            dish = Vec2::new(0.0, high * 0.27);
+        } else {
+            parts.push(part(self.dish, dish.extend(0.0), 1.0));
+            parts.push(part(self.well, button.extend(0.0), 1.0));
+        }
 
         // The marble rolls as far as the push says, and really rolls.
-        let push = seat.hand.0;
-        let off = push * TRAVEL;
+        // Swiped, it spins almost where it is.
+        let share = if shown.spin.is_some() { 0.3 } else { 1.0 };
+        let off = shown.hand.0 * TRAVEL * share;
         let axis = Vec3::new(-off.y, off.x, 0.0);
-        let roll = Quat::from_scaled_axis(axis / MARBLE)
-            * Quat::from_euler(EulerRot::XYZ, 0.9, 0.5 + 0.10 * (now * 0.7).sin(), 0.35);
+        let idle = Quat::from_euler(EulerRot::XYZ, 0.9, 0.5 + 0.10 * (now * 0.7).sin(), 0.35);
+        let roll = match shown.spin {
+            _ if shown.asking => Quat::from_rotation_y(now * 0.8) * idle,
+            Some(spin) => spin * idle,
+            None => Quat::from_scaled_axis(axis / MARBLE) * idle,
+        };
         let lift = off.length() / DISH;
         let mut at = (dish + off).extend(0.08 + MARBLE + 0.30 * lift * lift);
         let mut size = MARBLE;
-        if state.falling() {
+        if shown.falling {
             // It drops away with the one on the course, and pops back with it.
-            let gone = ease::smooth(seat.fall_age / 0.3);
+            let gone = ease::smooth(shown.fall_age / 0.3);
             size *= 1.0 - gone * 0.96;
             at.z -= gone * MARBLE;
-        } else if seat.fall_age < 1.6 {
-            size *= ease::pop((seat.fall_age - 0.7) / 0.4).max(0.04);
+        } else if shown.fall_age < 1.6 {
+            size *= ease::pop((shown.fall_age - 0.7) / 0.4).max(0.04);
         }
 
+        if !shown.asking {
+            self.works(&mut parts, shown, signs, button, sign);
+        }
+
+        // Nearly straight down, a little from the near edge, so everything has a side to it.
+        let fov_y = 0.42f32;
+        let away = Vec3::new(0.0, -0.17, 1.0).normalize();
+        let far = high / 2.0 / (fov_y / 2.0).tan();
+        Toy {
+            camera: Camera {
+                eye: away * far,
+                target: Vec3::ZERO,
+                fov_y,
+                near: far * 0.3,
+                far: far * 2.0,
+            },
+            sun_direction: Vec3::new(-0.62, 0.62, 1.0),
+            sun: Vec3::new(1.04, 0.95, 0.82),
+            sky: Vec3::new(0.46, 0.46, 0.49),
+            background: own * 0.75,
+            floor: -1.0,
+            fade: (-5.0, -6.0),
+            focus: Vec3::ZERO,
+            reach: wide.max(high) * 0.62,
+            parts,
+            balls: vec![Ball {
+                at,
+                turn: roll,
+                r: size,
+                color: own,
+                glow: shown.wound * 0.35,
+                pattern: (shown.color % 4) as f32,
+                ground: (Vec3::Z * 0.1, Vec3::Z),
+            }],
+            overlay: None,
+        }
+    }
+
+    /// The dome with its lamps, and the plaque.
+    fn works(&self, parts: &mut Vec<Part>, shown: &Shown, signs: &Signs, button: Vec2, sign: Vec2) {
+        let now = shown.seconds;
+        let part = |mesh, at: Vec3, size: f32| {
+            Part::new(
+                mesh,
+                Mat4::from_scale_rotation_translation(Vec3::splat(size), Quat::IDENTITY, at),
+            )
+        };
         // The dome, its lamps counting the wind-up round it.
-        let wound = session.wound(who);
-        let down = f32::from(seat.hand.1);
+        let wound = shown.wound;
+        let down = f32::from(shown.hand.1);
         let shake = if wound >= 1.0 {
             (now * 75.0).sin() * 0.035
         } else {
@@ -214,7 +330,7 @@ impl Pad {
         let big = size_of(label, 1.0, 2.7);
         let top = on.z + 1.92 * 0.40 + 0.10 - 0.34 * down;
         signs.write(
-            &mut parts,
+            parts,
             label,
             &flat(
                 on.with_z(top + 0.10) - Vec3::Y * big * 0.36,
@@ -226,16 +342,21 @@ impl Pad {
         );
 
         // The plaque: who you are, or how it is going; it flips over when that changes.
-        let (text, face) = match (&seat.word, seat.place) {
+        let (text, face) = match (shown.word, shown.place) {
             (Some(w), _) => (w.text.clone(), if w.text == "OFF!" { RED } else { GOLD }),
             (None, Some(place)) => (
                 ["1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH"][place.min(7)].to_string(),
                 GOLD,
             ),
-            _ if state.started.is_some() => (time(state.clock()), CREAM),
-            _ => (format!("PLAYER {}", who + 1), COLORS[who % 8]),
+            (None, None) => match shown.clock {
+                Some(clock) => (time(clock), CREAM),
+                None => (
+                    format!("PLAYER {}", shown.color + 1),
+                    COLORS[shown.color % 8],
+                ),
+            },
         };
-        let flip = match &seat.word {
+        let flip = match shown.word {
             Some(w) => (1.0 - ease::spring(w.age / 0.7)) * std::f32::consts::PI,
             None => 0.0,
         };
@@ -253,8 +374,8 @@ impl Pad {
             PLUM,
         );
         line.turn = turn;
-        signs.write(&mut parts, &text, &line, |i| {
-            let hop = seat.word.as_ref().map_or(1.0, |w| {
+        signs.write(parts, &text, &line, |i| {
+            let hop = shown.word.map_or(1.0, |w| {
                 ease::spring((w.age - 0.15 - i as f32 * 0.03) / 0.5)
             });
             Stand {
@@ -262,54 +383,17 @@ impl Pad {
                 ..Stand::STILL
             }
         });
-        if let Some(w) = seat
-            .word
-            .as_ref()
-            .filter(|w| w.text != "OFF!" && w.text.len() > 1)
-        {
-            let tints = [GOLD, RED, CREAM, COLORS[who % 8]];
+        if let Some(w) = shown.word.filter(|w| w.text != "OFF!" && w.text.len() > 1) {
+            let tints = [GOLD, RED, CREAM, COLORS[shown.color % 8]];
             signs::stars(
                 signs,
-                &mut parts,
+                parts,
                 hub + Vec3::Z * 0.8,
                 3.0,
                 w.age - 0.2,
                 Quat::IDENTITY,
                 &tints,
             );
-        }
-
-        // Nearly straight down, a little from the near edge, so everything has a side to it.
-        let fov_y = 0.42f32;
-        let away = Vec3::new(0.0, -0.17, 1.0).normalize();
-        let far = high / 2.0 / (fov_y / 2.0).tan();
-        Toy {
-            camera: Camera {
-                eye: away * far,
-                target: Vec3::ZERO,
-                fov_y,
-                near: far * 0.3,
-                far: far * 2.0,
-            },
-            sun_direction: Vec3::new(-0.62, 0.62, 1.0),
-            sun: Vec3::new(1.04, 0.95, 0.82),
-            sky: Vec3::new(0.46, 0.46, 0.49),
-            background: own * 0.75,
-            floor: -1.0,
-            fade: (-5.0, -6.0),
-            focus: Vec3::ZERO,
-            reach: wide.max(high) * 0.62,
-            parts,
-            balls: vec![Ball {
-                at,
-                turn: roll,
-                r: size,
-                color: own,
-                glow: wound * 0.35,
-                pattern: (who % 4) as f32,
-                ground: (Vec3::Z * 0.1, Vec3::Z),
-            }],
-            overlay: None,
         }
     }
 }

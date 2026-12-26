@@ -8,11 +8,11 @@ use glam::Vec2;
 use crate::hands::Steer;
 use crate::run::{time, Action, Session, Stage};
 
-const INK: Color = Color::rgba(0.07, 0.09, 0.15, 1.0);
-const PAPER: Color = Color::rgba(0.97, 0.98, 1.0, 1.0);
+pub(crate) const INK: Color = Color::rgba(0.07, 0.09, 0.15, 1.0);
+pub(crate) const PAPER: Color = Color::rgba(0.97, 0.98, 1.0, 1.0);
 /// Ink on maple.
-const BARK: Color = Color::rgba(0.28, 0.13, 0.08, 1.0);
-const GOLD: Color = Color::rgba(1.0, 0.79, 0.24, 1.0);
+pub(crate) const BARK: Color = Color::rgba(0.28, 0.13, 0.08, 1.0);
+pub(crate) const GOLD: Color = Color::rgba(1.0, 0.79, 0.24, 1.0);
 
 fn faded(c: Color, alpha: f32) -> Color {
     Color::rgba(c.r, c.g, c.b, alpha)
@@ -73,8 +73,8 @@ pub(crate) fn cards_top(size: Vec2, stage: Stage) -> f32 {
         * match (stage, wide) {
             (Stage::Done, true) => 0.42,
             (Stage::Done, false) => 0.50,
-            (_, true) => 0.58,
-            (_, false) => 0.72,
+            (_, true) => 0.62,
+            (_, false) => 0.76,
         }
 }
 
@@ -83,14 +83,22 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
     match session.stage {
         Stage::Choose => {
             let mut out = cards(size, cards_top(size, Stage::Choose)).to_vec();
-            let wide = Vec2::new(210.0 * u, 34.0 * u);
+            let low = out[2].at.y;
+            let together = Vec2::new(330.0 * u, 58.0 * u);
             out.push(Button {
-                at: Vec2::new((size.x - wide.x) / 2.0, 20.0 * u),
+                at: Vec2::new((size.x - together.x) / 2.0, low - together.y - 30.0 * u),
+                size: together,
+                action: Action::Together,
+            });
+            let wide = Vec2::new(210.0 * u, 30.0 * u);
+            out.push(Button {
+                at: Vec2::new((size.x - wide.x) / 2.0, 6.0 * u),
                 size: wide,
                 action: Action::Measure,
             });
             out
         }
+        Stage::Lobby => crate::lobby::buttons(session, size),
         Stage::Play => {
             let small = Vec2::new(78.0 * u, 34.0 * u);
             let y = size.y - small.y - 10.0 * u;
@@ -108,7 +116,7 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
     }
 }
 
-fn text(ctx: &mut dyn DrawCtx, s: &str, cx: f32, y: f32, size: f32, color: Color) {
+pub(crate) fn text(ctx: &mut dyn DrawCtx, s: &str, cx: f32, y: f32, size: f32, color: Color) {
     ctx.set_font_size(f64::from(size));
     let w = ctx.measure_text(s).map_or(0.0, |m| m.width);
     ctx.set_fill_color(color);
@@ -116,7 +124,7 @@ fn text(ctx: &mut dyn DrawCtx, s: &str, cx: f32, y: f32, size: f32, color: Color
 }
 
 /// Text that reads over anything.
-fn banner(ctx: &mut dyn DrawCtx, s: &str, cx: f32, y: f32, size: f32, color: Color) {
+pub(crate) fn banner(ctx: &mut dyn DrawCtx, s: &str, cx: f32, y: f32, size: f32, color: Color) {
     let off = (size / 15.0).max(1.5);
     text(ctx, s, cx + off * 0.6, y - off, size, faded(INK, color.a));
     text(ctx, s, cx, y, size, color);
@@ -158,7 +166,8 @@ fn card_print(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
 }
 
 /// The small print over a player's own screen. The solid things, words and buttons, are `signs`'.
-pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
+/// `together`: phones have somewhere to join from, so the menu offers it.
+pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2, together: bool) {
     let u = unit(size);
     let cx = size.x / 2.0;
     match session.stage {
@@ -175,6 +184,11 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
                 faded(PAPER, alpha),
             );
             for b in buttons(session, size) {
+                if b.action == Action::Together && together {
+                    let y = b.at.y - 15.0 * u;
+                    let how = "Everyone's phone is a controller for this screen";
+                    banner(ctx, how, cx, y, 12.0 * u, faded(PAPER, alpha));
+                }
                 if b.action == Action::Measure {
                     let y = b.at.y + 11.0 * u;
                     text(ctx, "Time this device", cx, y, 12.0 * u, faded(PAPER, 0.85));
@@ -194,6 +208,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
                 banner(ctx, &line, cx, 56.0 * u, fit, GOLD);
             }
         }
+        Stage::Lobby => {}
         Stage::Play => play(ctx, session, size),
         Stage::Done => {
             card_print(ctx, session, size);
@@ -220,7 +235,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
 /// brightest thing there.
 pub fn dim(session: &Session) -> f32 {
     match session.stage {
-        Stage::Play => 0.0,
+        Stage::Play | Stage::Lobby => 0.0,
         _ => 0.35 * shown(session.stage_age, 0.0),
     }
 }

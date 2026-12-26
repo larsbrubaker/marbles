@@ -39,6 +39,9 @@ pub fn to_world(push: Vec2) -> Vec2 {
     Vec2::new(up.y, -up.x) * push.x + up * push.y
 }
 
+/// How much further off the whole course is seen from.
+const OVERVIEW: f32 = 1.9;
+
 fn camera(focus: Vec3, aspect: f32) -> Camera {
     let fov_y = FOV.to_radians();
     let distance = DISTANCE.max(HALF_WIDTH / ((fov_y / 2.0).tan() * aspect.max(0.1)));
@@ -498,8 +501,35 @@ fn arch(m: &mut Mesh) {
 /// A frame of `session` as player `who` sees it on `size` pixels; `alone` when the whole screen
 /// is theirs.
 pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) -> Toy {
-    let aspect = size.x / size.y.max(1.0);
     let dim = 1.0 - hud::dim(session) * f32::from(alone);
+    let mut toy = scene(session, set, session.seats[who].focus, size, dim);
+    toy.overlay =
+        (session.eye.is_none()).then(|| signs::over(session, &set.signs, who, size, alone));
+    toy
+}
+
+/// The whole course at once, and everyone on it: for a part of a split screen nobody plays in.
+pub fn overview(session: &Session, set: &Set, size: Vec2) -> Toy {
+    let ends = course::checkpoints();
+    let (low, high) = ends
+        .iter()
+        .map(|c| c.at)
+        .chain([course::RING])
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), at| {
+            (low.min(at), high.max(at))
+        });
+    let middle = (low + high) / 2.0;
+    let mut toy = scene(session, set, middle, size, 1.0);
+    let c = &mut toy.camera;
+    c.eye = middle + (c.eye - middle) * OVERVIEW;
+    c.far *= OVERVIEW;
+    toy.reach = 26.0;
+    toy
+}
+
+/// The course and everyone on it, looking at `focus`, lit to `dim` of full.
+pub fn scene(session: &Session, set: &Set, focus: Vec3, size: Vec2, dim: f32) -> Toy {
+    let aspect = size.x / size.y.max(1.0);
     let hammer = session.hammer();
     let time = session.sim.state(0).tick as f32 / 60.0;
     let parts = vec![
@@ -523,16 +553,14 @@ pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) ->
                 at: pose.at,
                 turn: pose.turn,
                 r: MARBLE_R,
-                color: color(i),
+                color: color(session.seats[i].color),
                 glow: wound * wound * 0.8,
-                pattern: (i % 4) as f32,
+                pattern: (session.seats[i].color % 4) as f32,
                 ground: ground.unwrap_or((pose.at.with_z(FLOOR), Vec3::Z)),
             }
         })
         .collect();
-    let camera = session
-        .eye
-        .unwrap_or_else(|| camera(session.seats[who].focus, aspect));
+    let camera = session.eye.unwrap_or_else(|| camera(focus, aspect));
     let wide =
         (camera.eye.distance(camera.target) * (camera.fov_y / 2.0).tan() * aspect.max(1.0) * 1.9)
             .clamp(11.0, 26.0);
@@ -548,10 +576,7 @@ pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) ->
         reach: wide,
         parts,
         balls,
-        overlay: session
-            .eye
-            .is_none()
-            .then(|| signs::over(session, &set.signs, who, size, alone)),
+        overlay: None,
     }
 }
 

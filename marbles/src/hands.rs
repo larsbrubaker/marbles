@@ -67,6 +67,9 @@ const SWIPE_FREE: f32 = 0.35;
 
 pub struct Hands {
     pub steer: Steer,
+    /// Where the button is and how big, when this phone is only a controller: `pad` draws it, and
+    /// the rest of the screen steers.
+    pub dome: Option<(Vec2, f32)>,
     keys: Vec<Key>,
     /// Fingers seen last time, and those of them holding the button.
     seen: Vec<u64>,
@@ -86,6 +89,7 @@ impl Hands {
     pub fn new(steer: Steer) -> Hands {
         Hands {
             steer,
+            dome: None,
             keys: Vec::new(),
             seen: Vec::new(),
             pressing: Vec::new(),
@@ -105,6 +109,23 @@ impl Hands {
             lean: None,
             flipped: 0,
         }
+    }
+
+    /// The hands of a phone that is only a controller, whose whole screen but the button steers.
+    pub fn for_pad() -> Hands {
+        let all = Zone {
+            left: 0.0,
+            bottom: 0.0,
+            right: 1.0,
+            top: 1.0,
+        };
+        let mut hands = Hands::new(Steer::Tilt);
+        let settings = *hands.stick.settings();
+        hands.stick = FloatingStick::new(StickSettings {
+            zone: all,
+            ..settings
+        });
+        hands
     }
 
     pub fn use_steer(&mut self, steer: Steer) {
@@ -160,10 +181,11 @@ impl Hands {
         size: Vec2,
         dt: f32,
     ) -> (Vec2, bool) {
-        let (centre, r) = Hands::button(size);
+        let (centre, r) = self.dome.unwrap_or_else(|| Hands::button(size));
         for f in fingers.iter().filter(|f| !self.seen.contains(&f.id)) {
             let presses = match self.steer {
                 Steer::Tilt => true,
+                Steer::Stick if self.dome.is_some() => f.at.distance(centre) < r * 1.5,
                 Steer::Stick => f.at.x > size.x * 0.6,
                 Steer::Swipe => f.at.distance(centre) < r * 1.3,
             };

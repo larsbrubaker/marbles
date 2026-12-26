@@ -27,6 +27,7 @@ gfg-scene = { path = "../GFG-Engine/crates/gfg-scene" }
 gfg-toy = { path = "../GFG-Engine/crates/gfg-toy" }
 gfg-mcp = { path = "../GFG-Engine/crates/gfg-mcp" }
 gfg-drive = { path = "../GFG-Engine/crates/gfg-drive" }
+gfg-pad = { path = "../GFG-Engine/crates/gfg-pad" }
 agg-gui = { version = "0.9.0", default-features = false }
 agg-gui-wgpu = { version = "0.11.0", default-features = false }
 agg-gui-shell = { version = "0.11.0" }

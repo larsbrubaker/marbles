@@ -1,6 +1,7 @@
-//! The session around the simulation: a `Seat` for each player, of whom the first plays with this
-//! device's own hands and the rest are told what to do (`Seat::hand`: a phone's messages later, a
-//! test's or the MCP server's now). It is pick a way to steer, play, finish, go again. It keeps what
+//! The session around the simulation: a `Seat` for each player. Alone, the first plays with this
+//! device's own hands; in a party every seat is a phone's (`party` fills in `Seat::hand`), and a
+//! test or the MCP server can hold any of them. It is pick a way to steer, play, finish, go again,
+//! or gather in the lobby, where everyone can already roll about, and race. It keeps what
 //! tells the ways of steering apart (`Tally`: how often each was picked, finished, and its
 //! best time) for as long as the page is open.
 
@@ -10,11 +11,14 @@ use glam::{Vec2, Vec3};
 use crate::bench::{self, Cost};
 use crate::hands::{Finger, Hands, Steer};
 use crate::look;
-use crate::sim::{Command, Event, Pose, Saved, Sim, HZ, WIND_UP};
+pub use crate::sim::HZ;
+use crate::sim::{Command, Event, Pose, Saved, Sim, WIND_UP};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Choose,
+    /// A party gathering: phones join, and their marbles roll about at the start.
+    Lobby,
     Play,
     Done,
 }
@@ -27,6 +31,10 @@ pub enum Action {
     Restart,
     Menu,
     Measure,
+    /// Open the lobby for phones.
+    Together,
+    /// Start the party's race.
+    Go,
 }
 
 /// How one way of steering has done.
@@ -60,6 +68,8 @@ pub enum Hit {
 /// How long a word stays, seconds, and one number of the count before a race.
 const WORD: f32 = 1.4;
 const COUNT: f32 = 0.75;
+/// The lamps round a controller's dome.
+pub const WIND_LAMPS: f32 = 12.0;
 
 /// A word over the course.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,7 +81,7 @@ pub struct Word {
 }
 
 impl Word {
-    fn new(text: &str, life: f32) -> Option<Word> {
+    pub(crate) fn new(text: &str, life: f32) -> Option<Word> {
         Some(Word {
             text: text.to_string(),
             age: 0.0,
@@ -90,7 +100,10 @@ pub struct Session {
     pub frame: f32,
     /// Whether the run just finished is this way's best yet.
     pub best_yet: bool,
+    /// The players; in a party's lobby there may be none.
     pub seats: Vec<Seat>,
+    /// Whether phones play, rather than this device's own hands.
+    pub party: bool,
     /// A camera to use in place of every seat's own, for looking at the art.
     pub eye: Option<gfg_scene::Camera>,
     /// Seconds this session has run, and this stage: what everything that sways goes by.
@@ -104,6 +117,8 @@ pub struct Session {
 
 /// One player.
 pub struct Seat {
+    /// Their colour's number: a phone's seat, so it never changes under them.
+    pub color: usize,
     /// The push as the screen shows it, and the button: read for every seat but the first.
     pub hand: (Vec2, bool),
     /// The marble one tick ago and now: the picture is drawn between them.
@@ -115,17 +130,24 @@ pub struct Seat {
     pub place: Option<usize>,
     /// Seconds since it last fell off.
     pub fall_age: f32,
+    /// Their phone is gone: the race does not wait for them.
+    pub away: bool,
+    /// What happened to them this frame, for their phone.
+    pub hits: Vec<Hit>,
 }
 
 impl Seat {
-    fn new(at: Pose) -> Seat {
+    fn new(color: usize, at: Pose) -> Seat {
         Seat {
+            color,
             hand: (Vec2::ZERO, false),
             marble: [at; 2],
             focus: at.at,
             word: None,
             place: None,
             fall_age: 1e6,
+            away: false,
+            hits: Vec::new(),
         }
     }
 }
@@ -151,7 +173,10 @@ impl Session {
             cost: None,
             frame: 1.0 / 60.0,
             best_yet: false,
-            seats: seats(&sim),
+            seats: (0..sim.players())
+                .map(|i| Seat::new(i, sim.marble(i)))
+                .collect(),
+            party: false,
             eye: None,
             seconds: 0.0,
             stage_age: 0.0,
@@ -169,7 +194,18 @@ impl Session {
                 self.begin(Stage::Play);
             }
             Action::Restart => self.begin(Stage::Play),
-            Action::Menu => self.begin(Stage::Choose),
+            Action::Menu => {
+                self.party = false;
+                self.seat(&[0]);
+                self.begin(Stage::Choose);
+            }
+            Action::Together => {
+                self.party = true;
+                self.seat(&[]);
+                self.begin(Stage::Lobby);
+            }
+            Action::Go if self.party && !self.seats.is_empty() => self.begin(Stage::Play),
+            Action::Go => {}
             Action::Measure => self.cost = Some(bench::measure()),
         }
     }
@@ -179,18 +215,46 @@ impl Session {
         self.stage_age = 0.0;
         self.count = 0.0;
         self.hands.let_go();
-        self.sim = Sim::with(self.seats.len());
-        self.seats = seats(&self.sim);
+        let colors: Vec<usize> = self.seats.iter().map(|s| s.color).collect();
+        self.seat(&colors);
         self.hammer = [self.sim.hammer(); 2];
-        if stage == Stage::Play && self.seats.len() > 1 {
+        if stage == Stage::Play && (self.party || self.seats.len() > 1) {
             self.count = 3.0 * COUNT;
             self.say_count();
+        }
+    }
+
+    /// Puts new marbles at the start, one of each of these colours.
+    pub(crate) fn seat(&mut self, colors: &[usize]) {
+        self.sim = Sim::with(colors.len());
+        self.seats = (colors.iter().enumerate())
+            .map(|(i, c)| Seat::new(*c, self.sim.marble(i)))
+            .collect();
+    }
+
+    /// Who is in the lobby now, by colour. Those who were there roll on where they are.
+    pub fn gather(&mut self, colors: &[usize]) {
+        if self.stage != Stage::Lobby || self.seats.iter().map(|s| &s.color).eq(colors) {
+            return;
+        }
+        let was: Vec<(usize, Vec3, Vec3)> = (self.seats.iter().enumerate())
+            .filter(|(i, _)| !self.sim.state(*i).falling())
+            .map(|(i, s)| (s.color, self.sim.marble(i).at, self.sim.velocity(i)))
+            .collect();
+        self.seat(colors);
+        for (color, at, velocity) in was {
+            if let Some(who) = colors.iter().position(|c| *c == color) {
+                self.place(who, at, velocity);
+            }
         }
     }
 
     /// Puts up the number the count has reached.
     fn say_count(&mut self) {
         let n = (self.count / COUNT).ceil() as u32;
+        if n == 0 {
+            self.sim.go();
+        }
         for seat in &mut self.seats {
             seat.word = match n {
                 0 => Word::new("GO!", 0.9),
@@ -229,8 +293,13 @@ impl Session {
         // A tab back from the background does not play the time it missed.
         self.frame += (dt.min(1.0) - self.frame) * 0.05;
         let dt = dt.clamp(0.0, 0.1);
-        self.seats[0].hand = self.hands.read(fingers, tilt, size, dt);
+        if !self.party {
+            self.seats[0].hand = self.hands.read(fingers, tilt, size, dt);
+        }
         let mut sound = Sound::default();
+        for seat in &mut self.seats {
+            seat.hits.clear();
+        }
         for _ in 0..self.ticks.advance(f64::from(dt)) {
             self.tick(&mut sound);
         }
@@ -242,6 +311,9 @@ impl Session {
     /// test or a tool plays, a frame at a time.
     pub fn step(&mut self) -> Sound {
         let mut sound = Sound::default();
+        for seat in &mut self.seats {
+            seat.hits.clear();
+        }
         self.tick(&mut sound);
         // The picture is this tick's own, not one between two.
         for seat in &mut self.seats {
@@ -265,6 +337,16 @@ impl Session {
         }
         self.hammer = [self.sim.hammer(); 2];
         true
+    }
+
+    /// Ends a race once everyone still here has finished.
+    pub fn end_if_all_in(&mut self) {
+        let waiting = |s: &Seat| s.place.is_none() && !s.away;
+        let any = self.seats.iter().any(|s| s.place.is_some());
+        if self.stage == Stage::Play && any && !self.seats.iter().any(waiting) {
+            self.stage = Stage::Done;
+            self.stage_age = 0.0;
+        }
     }
 
     /// Puts a marble somewhere, rolling at `velocity`: for looking at one spot.
@@ -294,7 +376,7 @@ impl Session {
                 false => Command::default(),
             })
             .collect();
-        let waiting = self.sim.state(0).started.is_none();
+        let waiting = !self.party && self.sim.state(0).started.is_none();
         self.sim.step(&commands);
         if waiting && self.sim.state(0).started.is_some() {
             self.tally[self.hands.steer as usize].runs += 1;
@@ -312,11 +394,12 @@ impl Session {
     fn look_on(&mut self, dt: f32, sound: &mut Sound) {
         self.seconds += dt;
         self.stage_age += dt;
-        let state = self.sim.state(0);
-        if state.grounded && !state.falling() {
-            sound.roll = (self.sim.velocity(0).length() / 9.0).min(1.0);
-        }
         for i in 0..self.seats.len() {
+            // Only the fastest is heard: the rest would be a drone.
+            let state = self.sim.state(i);
+            if state.grounded && !state.falling() {
+                sound.roll = sound.roll.max(self.sim.velocity(i).length() / 9.0).min(1.0);
+            }
             // Off the edge, the camera watches the marble go rather than going with it.
             if !self.sim.state(i).falling() {
                 let ahead = self.sim.velocity(i).truncate().extend(0.0) * 0.22;
@@ -336,6 +419,18 @@ impl Session {
     }
 
     fn on_event(&mut self, who: usize, event: Event, sound: &mut Sound) {
+        // An empty lobby still has a marble in its world, that nobody sees. And a lobby is not a
+        // race: rolling through a checkpoint there means nothing.
+        let race = matches!(event, Event::Checkpoint(_) | Event::Finish);
+        if who >= self.seats.len() || (race && self.stage == Stage::Lobby) {
+            return;
+        }
+        let before = sound.hits.len();
+        self.happened(who, event, sound);
+        self.seats[who].hits.extend(&sound.hits[before..]);
+    }
+
+    fn happened(&mut self, who: usize, event: Event, sound: &mut Sound) {
         match event {
             Event::Knock(speed) => {
                 // The road itself knocks a little at every landing; below this it is not heard.
@@ -363,12 +458,9 @@ impl Session {
                 sound.hits.push(Hit::Finish);
                 let place = self.seats.iter().filter(|s| s.place.is_some()).count();
                 self.seats[who].place = Some(place);
-                if self.seats.len() > 1 {
+                if self.party || self.seats.len() > 1 {
                     self.seats[who].word = Word::new("FINISH!", 1.6);
-                    if place + 1 == self.seats.len() {
-                        self.stage = Stage::Done;
-                        self.stage_age = 0.0;
-                    }
+                    self.end_if_all_in();
                     return;
                 }
                 let time = self.sim.state(0).clock();
@@ -384,12 +476,6 @@ impl Session {
             }
         }
     }
-}
-
-fn seats(sim: &Sim) -> Vec<Seat> {
-    (0..sim.players())
-        .map(|i| Seat::new(sim.marble(i)))
-        .collect()
 }
 
 /// Ticks as a time: `12.34` or `1:02.34`.

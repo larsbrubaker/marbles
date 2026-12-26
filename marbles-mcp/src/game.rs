@@ -1,7 +1,10 @@
 //! The game the tools play: the real widget tree with no window, and what each player's hands were
-//! last told to do. A tool's failure is a sentence the client can act on.
+//! last told to do. In a party every player is a phone: the same widget tree again, joined
+//! through a real relay, so time runs at its own pace there. A tool's failure is a sentence the
+//! client can act on.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use agg_gui::event::{Key, Modifiers, MouseButton};
 use agg_gui::{App, Color, Size};
@@ -9,10 +12,11 @@ use agg_gui_wgpu::headless::{HeadlessFrame, HeadlessGpu};
 use gfg_mcp::ToolResult;
 use gfg_scene::Camera;
 use glam::{Vec2, Vec3};
+use marbles::controller::Controller;
 use marbles::hands::Steer;
 use marbles::run::{Action, Session, Stage};
 use marbles::sim::{Saved, HZ};
-use marbles::view::{RollView, Screen, Shared, State};
+use marbles::view::{RollView, Screen, Shared, Site, State};
 use serde_json::{json, Value};
 
 type Said<T> = Result<T, String>;
@@ -25,7 +29,34 @@ pub struct Game {
     app: App,
     frame: Option<HeadlessFrame>,
     aims: Vec<Aim>,
+    /// What each hand is held to.
+    held: Vec<(Vec2, bool)>,
+    /// The phones of a party, by player.
+    phones: Vec<End>,
     kept: HashMap<String, Saved>,
+}
+
+/// A widget tree and what it shows.
+struct End {
+    state: Shared,
+    app: App,
+}
+
+impl End {
+    fn new() -> End {
+        let state = State::share();
+        let mut app = App::new(Box::new(RollView::new(state.clone())));
+        app.layout(Size::new(1280.0, 720.0));
+        app.focus_first();
+        End { state, app }
+    }
+}
+
+/// A screen to picture or press: the game's own, or a party's phone.
+#[derive(Clone, Copy)]
+enum Seen {
+    Game(Screen),
+    Phone(usize),
 }
 
 struct Picture {
@@ -55,19 +86,25 @@ fn size_of(v: &Value) -> Said<[u32; 2]> {
     Ok([w, h].map(|n| (n as u32).clamp(64, 4096)))
 }
 
-fn screens_of(v: &Value, players: usize) -> Said<Vec<Screen>> {
+fn screens_of(v: &Value, players: usize, phones: usize) -> Said<Vec<Seen>> {
     let Some(list) = v.get("screens").and_then(Value::as_array) else {
-        return Ok(vec![Screen::Split]);
+        return Ok(vec![Seen::Game(Screen::Split)]);
     };
     list.iter()
         .map(|s| match (s.as_u64(), s.as_str()) {
-            (Some(n), _) if (n as usize) < players => Ok(Screen::Of(n as usize)),
-            (_, Some("tv")) => Ok(Screen::Split),
+            (Some(n), _) if (n as usize) < players => Ok(Seen::Game(Screen::Of(n as usize))),
+            (_, Some("tv")) => Ok(Seen::Game(Screen::Split)),
+            (_, Some(name)) if name.starts_with("phone") => name[5..]
+                .parse()
+                .ok()
+                .filter(|n| *n < phones)
+                .map(Seen::Phone)
+                .ok_or(format!("no phone {name:?}: `party` brings them")),
             (_, Some(name)) if name.starts_with("pad") => name[3..]
                 .parse()
                 .ok()
                 .filter(|n| *n < players)
-                .map(Screen::Pad)
+                .map(|n| Seen::Game(Screen::Pad(n)))
                 .ok_or(format!("no controller {name:?}")),
             _ => Err(format!(
                 "no screen {s}: players are 0 to {}, or \"tv\"",
@@ -79,15 +116,14 @@ fn screens_of(v: &Value, players: usize) -> Said<Vec<Screen>> {
 
 impl Game {
     pub fn new() -> Game {
-        let state = State::share();
-        let mut app = App::new(Box::new(RollView::new(state.clone())));
-        app.layout(Size::new(1280.0, 720.0));
-        app.focus_first();
+        let End { state, app } = End::new();
         Game {
             state,
             app,
             frame: None,
             aims: vec![None],
+            held: vec![Default::default()],
+            phones: Vec::new(),
             kept: HashMap::new(),
         }
     }
@@ -100,11 +136,17 @@ impl Game {
                 if v.get("menu").and_then(Value::as_bool) != Some(true) {
                     session.act(Action::Pick(Steer::Stick));
                 }
-                self.state.borrow_mut().session = session;
+                let mut state = self.state.borrow_mut();
+                state.act(Action::Menu);
+                state.session = session;
+                drop(state);
+                self.phones.clear();
                 self.aims = vec![None; players];
+                self.held = vec![Default::default(); players];
                 self.kept.clear();
                 Ok(ToolResult::json(self.report()))
             }
+            "party" => self.party(v),
             "play" => self.play(v),
             "screens" => {
                 let shots = self.shoot(v)?;
@@ -176,8 +218,7 @@ impl Game {
             .flatten()
         {
             let who = self.player(h)?;
-            let mut state = self.state.borrow_mut();
-            let hand = &mut state.session.seats[who].hand;
+            let hand = &mut self.held[who];
             if let Some(push) = numbers::<2>(h, "push")? {
                 hand.0 = Vec2::from(push).clamp_length_max(1.0);
                 self.aims[who] = None;
@@ -213,11 +254,54 @@ impl Game {
         self.answer(shots, whole(v, "sheet"))
     }
 
+    /// Opens a room on a site and brings phones into it.
+    fn party(&mut self, v: &Value) -> Said<ToolResult> {
+        let count = whole(v, "phones").unwrap_or(2).clamp(1, 8);
+        let origin = text(v, "site");
+        if !origin.starts_with("http") {
+            return Err("`site` is needed: where the relay is, like http://localhost:8787".into());
+        }
+        self.phones.clear();
+        let mut state = self.state.borrow_mut();
+        state.act(Action::Menu);
+        state.site = Some(Site {
+            origin: origin.clone(),
+            path: "/play/marbles/".into(),
+        });
+        state.act(Action::Together);
+        let room = state.room().ok_or("no room could be opened")?.to_string();
+        drop(state);
+        self.aims = vec![None; count];
+        self.held = vec![Default::default(); count];
+        for i in 0..count {
+            let phone = End::new();
+            let mut c = Controller::join(&origin, &room).ok_or("that room cannot be joined")?;
+            c.held = Some(Default::default());
+            if v.get("pick").and_then(Value::as_bool) != Some(false) {
+                c.act(Action::Pick(
+                    [Steer::Tilt, Steer::Swipe, Steer::Stick][i % 3],
+                ));
+            }
+            phone.state.borrow_mut().controller = Some(c);
+            self.phones.push(phone);
+            // One at a time, so player and seat are the same number.
+            let start = Instant::now();
+            while self.state.borrow().session.seats.len() <= i {
+                if start.elapsed() > Duration::from_secs(10) {
+                    return Err(format!("phone {i} did not get through to {origin}"));
+                }
+                self.tick();
+            }
+        }
+        Ok(ToolResult::json(self.report()))
+    }
+
     fn tick(&mut self) {
         let mut state = self.state.borrow_mut();
         let session = &mut state.session;
-        for (who, aim) in self.aims.iter().enumerate() {
-            if let Some((to, speed)) = aim {
+        for (player, aim) in self.aims.iter().enumerate() {
+            let who = session.seats.iter().position(|s| s.color == player);
+            if let (Some((to, speed)), Some(who)) = (aim, who) {
                 let at = session.sim.marble(who).at.truncate();
                 let v = session.sim.velocity(who).truncate();
                 let left = *to - at;
@@ -228,11 +312,26 @@ impl Game {
                     marbles::look::to_world(Vec2::X),
                     marbles::look::to_world(Vec2::Y),
                 );
-                session.seats[who].hand.0 =
+                self.held[player].0 =
                     Vec2::new(push.dot(right), push.dot(up)).clamp_length_max(1.0);
             }
         }
+        if self.phones.is_empty() {
+            for (seat, held) in session.seats.iter_mut().zip(&self.held) {
+                seat.hand = *held;
+            }
+        }
         state.step();
+        for (phone, held) in self.phones.iter().zip(&self.held) {
+            let mut phone = phone.state.borrow_mut();
+            if let Some(c) = &mut phone.controller {
+                c.held = Some(*held);
+            }
+            phone.advance(1.0 / HZ as f32);
+        }
+        if !self.phones.is_empty() {
+            std::thread::sleep(Duration::from_secs(1) / HZ);
+        }
     }
 
     fn report(&self) -> Value {
@@ -243,7 +342,8 @@ impl Game {
             .map(|i| {
                 let st = s.sim.state(i);
                 json!({
-                    "player": i,
+                    "player": s.seats[i].color,
+                    "away": s.seats[i].away,
                     "at": round(s.sim.marble(i).at),
                     "velocity": round(s.sim.velocity(i)),
                     "grounded": st.grounded,
@@ -257,8 +357,9 @@ impl Game {
             })
             .collect();
         json!({
+            "room": state.room(),
             "tick": s.sim.state(0).tick,
-            "stage": match s.stage { Stage::Choose => "menu", Stage::Play => "play", Stage::Done => "done" },
+            "stage": match s.stage { Stage::Choose => "menu", Stage::Lobby => "lobby", Stage::Play => "play", Stage::Done => "done" },
             "hash": format!("{:016x}", s.sim.hash()),
             "players": players,
         })
@@ -266,16 +367,22 @@ impl Game {
 
     fn press(&mut self, v: &Value) -> Said<ToolResult> {
         let [w, h] = size_of(v)?;
-        self.app.layout(Size::new(f64::from(w), f64::from(h)));
+        let phone = whole(v, "phone");
+        if phone.is_some_and(|p| p >= self.phones.len()) {
+            return Err("no such phone: `party` brings them".into());
+        }
         // The view learns its size as it paints.
-        self.paint(Screen::Of(0), [w, h])?;
+        let seen = phone.map_or(Seen::Game(Screen::Split), Seen::Phone);
+        self.paint(seen, [w, h])?;
+        let app = match phone {
+            Some(p) => &mut self.phones[p].app,
+            None => &mut self.app,
+        };
         if let Some([x, y]) = numbers::<2>(v, "at")? {
             let (x, y) = (f64::from(x), f64::from(y));
-            self.app.on_mouse_move(x, y);
-            self.app
-                .on_mouse_down(x, y, MouseButton::Left, Modifiers::default());
-            self.app
-                .on_mouse_up(x, y, MouseButton::Left, Modifiers::default());
+            app.on_mouse_move(x, y);
+            app.on_mouse_down(x, y, MouseButton::Left, Modifiers::default());
+            app.on_mouse_up(x, y, MouseButton::Left, Modifiers::default());
         }
         let name = text(v, "key");
         let key = match name.as_str() {
@@ -285,24 +392,29 @@ impl Game {
             one => one.chars().next().map(Key::Char),
         };
         if let Some(key) = key {
-            self.app.on_key_down(key.clone(), Modifiers::default());
-            self.app.on_key_up(key, Modifiers::default());
+            app.on_key_down(key.clone(), Modifiers::default());
+            app.on_key_up(key, Modifiers::default());
         }
         Ok(ToolResult::json(self.report()))
     }
 
     fn shoot(&mut self, v: &Value) -> Said<Vec<Picture>> {
         let size = size_of(v)?;
-        screens_of(v, self.aims.len())?
+        screens_of(v, self.aims.len(), self.phones.len())?
             .into_iter()
             .map(|screen| self.paint(screen, size))
             .collect()
     }
 
-    fn paint(&mut self, screen: Screen, size: [u32; 2]) -> Said<Picture> {
-        self.state.borrow_mut().screen = screen;
-        self.app
-            .layout(Size::new(f64::from(size[0]), f64::from(size[1])));
+    fn paint(&mut self, seen: Seen, size: [u32; 2]) -> Said<Picture> {
+        let app = match seen {
+            Seen::Game(screen) => {
+                self.state.borrow_mut().screen = screen;
+                &mut self.app
+            }
+            Seen::Phone(i) => &mut self.phones[i].app,
+        };
+        app.layout(Size::new(f64::from(size[0]), f64::from(size[1])));
         if self
             .frame
             .as_ref()
@@ -316,7 +428,7 @@ impl Game {
         }
         let frame = self.frame.as_mut().ok_or("no frame")?;
         frame
-            .try_render_app(Color::rgb(0.0, 0.0, 0.0), &mut self.app)
+            .try_render_app(Color::rgb(0.0, 0.0, 0.0), app)
             .map_err(|e| format!("the GPU did not paint: {e}"))?;
         let rgba = frame
             .target()

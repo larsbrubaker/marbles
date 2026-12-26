@@ -17,6 +17,7 @@ crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 marbles = { workspace = true }
+gfg-pad = { workspace = true }
 agg-gui = { workspace = true }
 agg-gui-web-shell = { workspace = true, features = ["webgpu", "webgl"] }
 agg-gui-wgpu = { workspace = true, features = ["webgl"] }
@@ -37,6 +38,8 @@ web-sys = { version = "0.3", features = [
     "Document",
     "EventTarget",
     "GainNode",
+    "Location",
+    "Navigator",
     "OscillatorNode",
     "OscillatorType",
     "Window",
