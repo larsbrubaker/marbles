@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- The Marbles: one canvas filling the screen, drawn by marbles-web (built into ./pkg by
+     build.sh). The page only loads it and keeps the browser's own gestures off the canvas. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#a6372c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Marbles</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #a6372c; overflow: hidden; overscroll-behavior: none; }
+  #game {
+    display: block; width: 100vw; height: 100vh; height: 100dvh; outline: none;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  #status {
+    position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none;
+    padding: 24px; text-align: center; color: #fff4dc; font: 600 16px system-ui, sans-serif;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0"></canvas>
+<div id="status">Loading…</div>
+<script type="module">
+  const status = document.getElementById('status');
+  // `?webgl` hides WebGPU, to see the page as a phone without it does.
+  if (new URLSearchParams(location.search).has('webgl')) {
+    Object.defineProperty(navigator, 'gpu', { value: undefined });
+  }
+  try {
+    const { default: init } = await import('./pkg/marbles_web.js');
+    await init();
+    status.remove();
+    document.getElementById('game').focus();
+  } catch (error) {
+    status.textContent = 'Marbles could not start: ' + error;
+  }
+</script>
+</body>
+</html>

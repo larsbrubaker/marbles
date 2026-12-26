@@ -1,0 +1,19 @@
+# Marbles itself: course, simulation, hands, picture. Knows no window and no browser.
+[package]
+name = "marbles"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+box3d-rust = { workspace = true }
+gfg-scene = { workspace = true }
+gfg-toy = { workspace = true }
+gfg-drive = { workspace = true }
+agg-gui = { workspace = true }
+glam = { workspace = true }
+web-time = { workspace = true }
+
+[lints]
+workspace = true

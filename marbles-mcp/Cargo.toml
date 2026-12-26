@@ -1,0 +1,21 @@
+# Marbles with no window, played through the Model Context Protocol: an AI client steers any
+# number of marbles, runs the game a tick at a time and gets every screen as a picture.
+[package]
+name = "marbles-mcp"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+marbles = { workspace = true }
+gfg-mcp = { workspace = true }
+gfg-scene = { workspace = true }
+agg-gui = { workspace = true }
+agg-gui-wgpu = { workspace = true }
+glam = { workspace = true }
+serde_json = { workspace = true }
+png = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,22 +1,15 @@
 /target
 **/*.rs.bk
-Cargo.lock.bak
 
-node_modules/
-demo/dist
-demo/public/pkg
+# The browser build, and the certificate its server makes for itself
+/web/pkg
+/web/.cert
 
-# OS
 .DS_Store
 Thumbs.db
-
-# IDE
 .idea/
 .vscode/
 *.iml
-
-# WASM
-/pkg
 
 # Claude Code state
 .claude/

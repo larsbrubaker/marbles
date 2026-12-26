@@ -1,0 +1,246 @@
+//! Where the buttons are (`buttons`: the view asks it what a tap means, `signs` where to build
+//! them), and the small print. y is up.
+
+use agg_gui::draw_ctx::DrawCtx;
+use agg_gui::Color;
+use glam::Vec2;
+
+use crate::hands::Steer;
+use crate::run::{time, Action, Session, Stage};
+
+const INK: Color = Color::rgba(0.07, 0.09, 0.15, 1.0);
+const PAPER: Color = Color::rgba(0.97, 0.98, 1.0, 1.0);
+/// Ink on maple.
+const BARK: Color = Color::rgba(0.28, 0.13, 0.08, 1.0);
+const GOLD: Color = Color::rgba(1.0, 0.79, 0.24, 1.0);
+
+fn faded(c: Color, alpha: f32) -> Color {
+    Color::rgba(c.r, c.g, c.b, alpha)
+}
+
+/// A button: its lower left corner, its size, and what it does.
+#[derive(Clone, Copy, Debug)]
+pub struct Button {
+    pub at: Vec2,
+    pub size: Vec2,
+    pub action: Action,
+}
+
+impl Button {
+    pub fn holds(&self, p: Vec2) -> bool {
+        let d = p - self.at;
+        d.x >= 0.0 && d.y >= 0.0 && d.x <= self.size.x && d.y <= self.size.y
+    }
+}
+
+/// The size everything here scales with: 1 on a phone, more on a big window.
+pub(crate) fn unit(size: Vec2) -> f32 {
+    (size.min_element() / 390.0).clamp(0.8, 1.6)
+}
+
+/// The three ways to steer: side by side on a wide screen, stacked on a tall one. `top` is the
+/// height they start from.
+fn cards(size: Vec2, top: f32) -> [Button; 3] {
+    let u = unit(size);
+    let gap = 12.0 * u;
+    let wide = size.x > size.y;
+    let card = if wide {
+        Vec2::new(((size.x - 5.0 * gap) / 3.0).min(210.0 * u), 104.0 * u)
+    } else {
+        Vec2::new((size.x - 4.0 * gap).min(320.0 * u), 78.0 * u)
+    };
+    std::array::from_fn(|i| {
+        let n = i as f32;
+        let at = if wide {
+            let left = (size.x - 3.0 * card.x - 2.0 * gap) / 2.0;
+            Vec2::new(left + n * (card.x + gap), top - card.y)
+        } else {
+            let left = (size.x - card.x) / 2.0;
+            Vec2::new(left, top - card.y - n * (card.y + gap))
+        };
+        Button {
+            at,
+            size: card,
+            action: Action::Pick(Steer::ALL[i]),
+        }
+    })
+}
+
+/// Where the cards start on each screen, as a share of the height.
+pub(crate) fn cards_top(size: Vec2, stage: Stage) -> f32 {
+    let wide = size.x > size.y;
+    size.y
+        * match (stage, wide) {
+            (Stage::Done, true) => 0.42,
+            (Stage::Done, false) => 0.50,
+            (_, true) => 0.58,
+            (_, false) => 0.72,
+        }
+}
+
+pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
+    let u = unit(size);
+    match session.stage {
+        Stage::Choose => {
+            let mut out = cards(size, cards_top(size, Stage::Choose)).to_vec();
+            let wide = Vec2::new(210.0 * u, 34.0 * u);
+            out.push(Button {
+                at: Vec2::new((size.x - wide.x) / 2.0, 20.0 * u),
+                size: wide,
+                action: Action::Measure,
+            });
+            out
+        }
+        Stage::Play => {
+            let small = Vec2::new(78.0 * u, 34.0 * u);
+            let y = size.y - small.y - 10.0 * u;
+            let button = |x: f32, action| Button {
+                at: Vec2::new(x, y),
+                size: small,
+                action,
+            };
+            vec![
+                button(10.0 * u, Action::Menu),
+                button(size.x - small.x - 10.0 * u, Action::Restart),
+            ]
+        }
+        Stage::Done => cards(size, cards_top(size, Stage::Done)).to_vec(),
+    }
+}
+
+fn text(ctx: &mut dyn DrawCtx, s: &str, cx: f32, y: f32, size: f32, color: Color) {
+    ctx.set_font_size(f64::from(size));
+    let w = ctx.measure_text(s).map_or(0.0, |m| m.width);
+    ctx.set_fill_color(color);
+    ctx.fill_text(s, f64::from(cx) - w / 2.0, f64::from(y));
+}
+
+/// Text that reads over anything.
+fn banner(ctx: &mut dyn DrawCtx, s: &str, cx: f32, y: f32, size: f32, color: Color) {
+    let off = (size / 15.0).max(1.5);
+    text(ctx, s, cx + off * 0.6, y - off, size, faded(INK, color.a));
+    text(ctx, s, cx, y, size, color);
+}
+
+/// How shown something is that waits `from` seconds and then fades in.
+fn shown(age: f32, from: f32) -> f32 {
+    ((age - from) / 0.25).clamp(0.0, 1.0)
+}
+
+/// What goes on the cards under their names.
+fn card_print(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
+    let u = unit(size);
+    for (i, b) in buttons(session, size).iter().enumerate() {
+        let Action::Pick(steer) = b.action else {
+            continue;
+        };
+        let alpha = shown(session.stage_age, 0.7 + i as f32 * 0.09);
+        let (cx, middle) = (b.at.x + b.size.x / 2.0, b.at.y + b.size.y / 2.0);
+        let t = session.tally(steer);
+        let line = match (t.runs, t.best) {
+            (0, _) => steer.how().to_string(),
+            (n, None) => format!("{n} run{}, no finish yet", if n == 1 { "" } else { "s" }),
+            (n, Some(best)) => format!(
+                "{n} run{}, best {}",
+                if n == 1 { "" } else { "s" },
+                time(best)
+            ),
+        };
+        text(
+            ctx,
+            &line,
+            cx,
+            middle - 17.0 * u,
+            12.5 * u,
+            faded(BARK, alpha),
+        );
+    }
+}
+
+/// The small print over a player's own screen. The solid things, words and buttons, are `signs`'.
+pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
+    let u = unit(size);
+    let cx = size.x / 2.0;
+    match session.stage {
+        Stage::Choose => {
+            card_print(ctx, session, size);
+            let top = cards_top(size, Stage::Choose);
+            let alpha = shown(session.stage_age, 0.9);
+            banner(
+                ctx,
+                "Pick how you steer",
+                cx,
+                top + 16.0 * u,
+                16.0 * u,
+                faded(PAPER, alpha),
+            );
+            for b in buttons(session, size) {
+                if b.action == Action::Measure {
+                    let y = b.at.y + 11.0 * u;
+                    text(ctx, "Time this device", cx, y, 12.0 * u, faded(PAPER, 0.85));
+                }
+            }
+            if let Some(c) = &session.cost {
+                let line = format!(
+                    "{:.0} frames a second; step {:.2} ms, save {:.2}, restore {:.2}, {}-tick rewind {:.1} ms",
+                    1.0 / session.frame.max(0.001),
+                    c.step,
+                    c.save,
+                    c.restore,
+                    crate::bench::REWIND,
+                    c.rewind
+                );
+                let fit = (size.x / 40.0).min(13.0 * u);
+                banner(ctx, &line, cx, 56.0 * u, fit, GOLD);
+            }
+        }
+        Stage::Play => play(ctx, session, size),
+        Stage::Done => {
+            card_print(ctx, session, size);
+            let top = cards_top(size, Stage::Done);
+            let falls = match session.sim.state(0).falls {
+                0 => "no falls".to_string(),
+                1 => "1 fall".to_string(),
+                n => format!("{n} falls"),
+            };
+            let alpha = shown(session.stage_age, 1.0);
+            banner(
+                ctx,
+                &falls,
+                cx,
+                top + 12.0 * u,
+                15.0 * u,
+                faded(PAPER, alpha),
+            );
+        }
+    }
+}
+
+/// Dims the course behind the menus. Drawn under the solid things' own shine, it keeps them the
+/// brightest thing there.
+pub fn dim(session: &Session) -> f32 {
+    match session.stage {
+        Stage::Play => 0.0,
+        _ => 0.35 * shown(session.stage_age, 0.0),
+    }
+}
+
+fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
+    let u = unit(size);
+    let cx = size.x / 2.0;
+    if session.hands.tilt_silent() {
+        let y = size.y * 0.30;
+        banner(ctx, "Tap once to turn tilt on", cx, y, 17.0 * u, GOLD);
+        let why = "Allow motion if the phone asks. Needs a phone and an https page.";
+        let fit = (size.x / 32.0).min(12.0 * u);
+        banner(ctx, why, cx, y - 20.0 * u, fit, PAPER);
+    } else if session.sim.state(0).started.is_none() && session.seats[0].word.is_none() {
+        let y = size.y * 0.27;
+        banner(ctx, session.hands.steer.how(), cx, y, 19.0 * u, PAPER);
+        let button = match session.hands.steer {
+            Steer::Tilt => "Hold anywhere to brake, let go to burst",
+            _ => "Hold the button to brake, let go to burst",
+        };
+        banner(ctx, button, cx, y - 22.0 * u, 13.0 * u, PAPER);
+    }
+}

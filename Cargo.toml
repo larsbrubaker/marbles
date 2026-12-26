@@ -1,49 +1,69 @@
+# Marbles: glass marbles raced over toy-box courses, on Box3D (box3d-rust), drawn with gfg-toy.
+# README.md says how to play it and what each crate is; CLAUDE.md the rules.
+#
+# The engine and our libraries come from the checkouts beside this one:
+#   rust-apps/{Marbles, agg-gui, box3d-rust}   and   GreatFriendsGames/GFG-Engine
+# `cargo run` opens the native game.
 [workspace]
 resolver = "2"
-members = ["marbles-core", "marbles-native", "marbles-wasm"]
-default-members = ["marbles-core", "marbles-native"]
+members = ["marbles", "marbles-web", "marbles-native", "marbles-mcp"]
+default-members = ["marbles-native"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.88"
-authors = ["Lars Brubaker <larsbrubaker@matterhackers.com>"]
-license = "MIT"
-repository = "https://github.com/larsbrubaker/marbles"
+authors = ["Lars Brubaker"]
+publish = false
+
+[workspace.lints.clippy]
+todo = "deny"
+unimplemented = "deny"
+undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
-agg-gui = "0.9.0"
-agg-gui-wgpu = "0.11.0"
-agg-gui-shell = "0.11.0"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+marbles = { path = "marbles" }
+box3d-rust = { path = "../box3d-rust", version = "0.5.0" }
+gfg-scene = { path = "../../GreatFriendsGames/GFG-Engine/crates/gfg-scene" }
+gfg-toy = { path = "../../GreatFriendsGames/GFG-Engine/crates/gfg-toy" }
+gfg-mcp = { path = "../../GreatFriendsGames/GFG-Engine/crates/gfg-mcp" }
+gfg-drive = { path = "../../GreatFriendsGames/GFG-Engine/crates/gfg-drive" }
+agg-gui = { version = "0.9.0", default-features = false }
+agg-gui-wgpu = { version = "0.11.0", default-features = false }
+agg-gui-shell = { version = "0.11.0" }
+agg-gui-web-shell = { version = "0.10.0", default-features = false }
+glam = { version = "0.30", default-features = false, features = ["std"] }
 web-time = "1"
-rapier3d = "0.22"
-nalgebra = "0.33"
-qrcodegen = "1.8"
-bytemuck = { version = "1", features = ["derive"] }
+serde_json = "1"
+png = "0.17"
+wasm-bindgen = "0.2"
 
-# ---------------------------------------------------------------------------
-# Local development override — see CLAUDE.md "Local development uses agg-gui
-# as a path dep". The rust-apps superproject lays out agg-gui as a sibling at
-# ../agg-gui/. CI clones it the same way (see .github/workflows/ci.yml +
-# deploy-demo.yml) so this patch resolves both locally and in Actions.
-# ---------------------------------------------------------------------------
+[profile.dev]
+opt-level = 1
+debug = false
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# What a phone downloads: small, but the simulation and the drawing at full speed.
+[profile.wasm-release]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+opt-level = "z"
+strip = "symbols"
+
+[profile.wasm-release.package.marbles]
+opt-level = 3
+
+[profile.wasm-release.package.box3d-rust]
+opt-level = 3
+
+[profile.wasm-release.package.gfg-toy]
+opt-level = 3
+
 [patch.crates-io]
 agg-gui = { path = "../agg-gui/agg-gui" }
 agg-gui-wgpu = { path = "../agg-gui/agg-gui-wgpu" }
 agg-gui-shell = { path = "../agg-gui/agg-gui-shell" }
-
-[profile.dev]
-opt-level = 1
-
-[profile.dev.package."*"]
-opt-level = 2
-
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-
-[profile.release.package."*"]
-opt-level = 3
+agg-gui-web-shell = { path = "../agg-gui/agg-gui-web-shell" }
