@@ -1,8 +1,8 @@
 # Marbles: glass marbles raced over toy-box courses, on Box3D (box3d-rust), drawn with gfg-toy.
 # README.md says how to play it and what each crate is; CLAUDE.md the rules.
 #
-# The engine and our libraries come from the checkouts beside this one:
-#   rust-apps/{Marbles, agg-gui, box3d-rust}   and   GreatFriendsGames/GFG-Engine
+# The engine (GFG-Engine) and our libraries (box3d-rust, agg-gui and the agg-rust and tess2-rust
+# it stands on) come from the checkouts beside this one; README.md lists them.
 # `cargo run` opens the native game.
 [workspace]
 resolver = "2"
@@ -23,10 +23,10 @@ undocumented_unsafe_blocks = "deny"
 [workspace.dependencies]
 marbles = { path = "marbles" }
 box3d-rust = { path = "../box3d-rust", version = "0.5.0" }
-gfg-scene = { path = "../../GreatFriendsGames/GFG-Engine/crates/gfg-scene" }
-gfg-toy = { path = "../../GreatFriendsGames/GFG-Engine/crates/gfg-toy" }
-gfg-mcp = { path = "../../GreatFriendsGames/GFG-Engine/crates/gfg-mcp" }
-gfg-drive = { path = "../../GreatFriendsGames/GFG-Engine/crates/gfg-drive" }
+gfg-scene = { path = "../GFG-Engine/crates/gfg-scene" }
+gfg-toy = { path = "../GFG-Engine/crates/gfg-toy" }
+gfg-mcp = { path = "../GFG-Engine/crates/gfg-mcp" }
+gfg-drive = { path = "../GFG-Engine/crates/gfg-drive" }
 agg-gui = { version = "0.9.0", default-features = false }
 agg-gui-wgpu = { version = "0.11.0", default-features = false }
 agg-gui-shell = { version = "0.11.0" }
@@ -46,20 +46,19 @@ opt-level = 2
 debug = false
 
 # What a phone downloads: small, but the simulation and the drawing at full speed.
-[profile.wasm-release]
-inherits = "release"
+[profile.release]
 lto = "fat"
 codegen-units = 1
 opt-level = "z"
 strip = "symbols"
 
-[profile.wasm-release.package.marbles]
+[profile.release.package.marbles]
 opt-level = 3
 
-[profile.wasm-release.package.box3d-rust]
+[profile.release.package.box3d-rust]
 opt-level = 3
 
-[profile.wasm-release.package.gfg-toy]
+[profile.release.package.gfg-toy]
 opt-level = 3
 
 [patch.crates-io]

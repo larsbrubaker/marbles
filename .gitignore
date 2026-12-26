@@ -2,7 +2,9 @@
 **/*.rs.bk
 
 # The browser build, and the certificate its server makes for itself
-/web/pkg
+/web/public/pkg
+/web/dist
+/web/node_modules
 /web/.cert
 
 .DS_Store

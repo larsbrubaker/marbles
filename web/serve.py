@@ -14,6 +14,7 @@ import subprocess
 import sys
 
 WEB = pathlib.Path(__file__).resolve().parent
+DIST = WEB / "dist"
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8443
 
 
@@ -44,15 +45,15 @@ def certificate(ip):
 
 
 class Page(http.server.SimpleHTTPRequestHandler):
-    """The page and its build, and nothing else in the folder."""
+    """The built page, and nothing else in the folder."""
 
     def translate_path(self, path):
         clean = path.split("?")[0].split("#")[0]
         if clean in ("/", "/index.html"):
-            return str(WEB / "index.html")
-        file = (WEB / clean.lstrip("/")).resolve()
-        built = file.is_file() and file.is_relative_to(WEB / "pkg")
-        return str(file if built else WEB / "not-served")
+            return str(DIST / "index.html")
+        file = (DIST / clean.lstrip("/")).resolve()
+        built = file.is_file() and file.is_relative_to(DIST)
+        return str(file if built else DIST / "not-served")
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
@@ -63,7 +64,7 @@ class Page(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    if not (WEB / "pkg/marbles_web_bg.wasm").exists():
+    if not (DIST / "pkg/marbles_web_bg.wasm").exists():
         sys.exit("Nothing is built yet: run web/build.sh first")
     ip = address()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

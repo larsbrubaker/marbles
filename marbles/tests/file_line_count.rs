@@ -10,7 +10,9 @@ const EXCLUDED_DIRS: &[&str] = &[
     ".cursor",
     ".claude",
     "target",
-    "web/pkg",
+    "web/public/pkg",
+    "web/dist",
+    "web/node_modules",
     "web/.cert",
 ];
 

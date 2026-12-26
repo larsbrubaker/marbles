@@ -1,5 +1,7 @@
 # Marbles
 
+![Six glass marbles on a toy-box course of maple and brass, a red hammer swinging behind them](readme_hero.jpg)
+
 Glass marbles raced over toy-box courses, after Marble Madness. One course so far, Timber Run: a
 safe road and a plank, a swinging hammer, a rope bridge and a finish arch. One player on a phone or
 a desktop today; the plan for playing together is `Docs/marbles` in the GreatFriendsGames repo.
@@ -14,7 +16,7 @@ opens the desktop game. Pick **Stick** or **Swipe** and drag with the mouse, or 
 arrow keys or a gamepad. Hold the red button to brake; let go once it is hot to burst away.
 Sound and tilt are only in the browser version.
 
-In a browser, or on a phone on the same Wi-Fi (needs `wasm-pack`):
+In a browser, or on a phone on the same Wi-Fi (needs `wasm-pack` and `bun`):
 
 ```bash
 web/build.sh
@@ -29,7 +31,7 @@ without WebGPU, as older phones do.
 ## Play it from an AI client
 
 ```bash
-cargo run --release -p marbles-mcp
+cargo run -p marbles-mcp
 ```
 
 serves the game over the Model Context Protocol at `http://127.0.0.1:47810/mcp` (`.mcp.json`
@@ -46,9 +48,13 @@ of ticks, and gets back any player's screen, the split screen, or a player's pho
 | `marbles-web`, `web/` | A browser round it, with sound; the page, its build and its server. |
 | `marbles-mcp` | The game with no window, for AI clients. |
 
-It is drawn by `gfg-toy` (GFG-Engine) and simulated by `box3d-rust`. Both, and `agg-gui`, are read
-from the checkouts beside this one: `rust-apps/{Marbles, agg-gui, box3d-rust}` and
-`GreatFriendsGames/GFG-Engine`.
+It is drawn by `gfg-toy` ([GFG-Engine](https://github.com/larsbrubaker/GFG-Engine)) and simulated
+by [box3d-rust](https://github.com/larsbrubaker/box3d-rust). Clone these beside this repository,
+all in one folder:
+
+```bash
+for r in marbles GFG-Engine box3d-rust agg-gui agg-rust tess2-rust; do git clone https://github.com/larsbrubaker/$r.git; done
+```
 
 `scripts/gates.sh` is every check. The lettering is Titan One (SIL Open Font License, beside it).
 The first prototype (Rapier, a phone tilt controller over WebRTC and peerjs) is in this

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<!-- The Marbles: one canvas filling the screen, drawn by marbles-web (built into ./pkg by
-     build.sh). The page only loads it and keeps the browser's own gestures off the canvas. -->
+<!-- The Marbles: one canvas filling the screen, drawn by marbles-web (built into public/pkg
+     by build.sh, loaded by src/main.js). The page only holds it and keeps the browser's own gestures off the canvas. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -24,20 +24,6 @@
 <body>
 <canvas id="game" tabindex="0"></canvas>
 <div id="status">Loading…</div>
-<script type="module">
-  const status = document.getElementById('status');
-  // `?webgl` hides WebGPU, to see the page as a phone without it does.
-  if (new URLSearchParams(location.search).has('webgl')) {
-    Object.defineProperty(navigator, 'gpu', { value: undefined });
-  }
-  try {
-    const { default: init } = await import('./pkg/marbles_web.js');
-    await init();
-    status.remove();
-    document.getElementById('game').focus();
-  } catch (error) {
-    status.textContent = 'Marbles could not start: ' + error;
-  }
-</script>
+<script type="module" src="./src/main.js"></script>
 </body>
 </html>
