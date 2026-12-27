@@ -152,6 +152,9 @@ impl Sim {
         if let Some(pitch) = &mut self.pitch {
             pitch.live = None;
         }
+        if let Some(fuse) = &mut self.fuse {
+            fuse.settle();
+        }
         if let Some(floor) = &mut self.floor {
             floor.mischief.patches.clear();
             floor.tokens.now = None;

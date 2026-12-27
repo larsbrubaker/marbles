@@ -29,6 +29,7 @@ use glam::{Quat, Vec2, Vec3};
 use crate::arena::{self, Tile};
 use crate::course::{self, Course, Map, Peg, Surface, MARBLE_R};
 use crate::floor::Floor;
+use crate::fuse::{self, Fuse};
 use crate::gremlin::GRIP;
 use crate::physics::{
     add_marble, add_post, bq, bv, empty_world, frame, gq, gv, wood, COURSE, MARBLE_KG,
@@ -85,6 +86,7 @@ pub struct Saved {
     states: Vec<State>,
     floor: Option<Floor>,
     pitch: Option<Pitch>,
+    fuse: Option<Fuse>,
     world: Vec<u8>,
     shapes: GeometryRegistry,
 }
@@ -112,6 +114,8 @@ pub struct Sim {
     pub(crate) floor: Option<Floor>,
     /// Where teams play (`pitch`).
     pub(crate) pitch: Option<Pitch>,
+    /// The burning one, in Short Fuse (`fuse`).
+    pub(crate) fuse: Option<Fuse>,
     pub(crate) tick: u32,
     /// Whose event it is, and what happened.
     pub(crate) events: Vec<(usize, Event)>,
@@ -184,6 +188,7 @@ impl Sim {
             bumpers,
             floor: None,
             pitch: None,
+            fuse: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -204,6 +209,7 @@ impl Sim {
             bumpers: Vec::new(),
             floor: Some(floor),
             pitch: None,
+            fuse: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -223,6 +229,7 @@ impl Sim {
             bumpers: Vec::new(),
             floor: None,
             pitch: Some(pitch),
+            fuse: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -285,6 +292,9 @@ impl Sim {
         if let Some(floor) = &mut self.floor {
             floor.go(self.tick);
         }
+        if let Some(fuse) = &mut self.fuse {
+            fuse.go(self.tick);
+        }
         if let Some(pitch) = &mut self.pitch {
             pitch.live.get_or_insert(self.tick);
         }
@@ -312,7 +322,9 @@ impl Sim {
 
     /// The same number wherever the same commands were run.
     pub fn hash(&self) -> u64 {
-        self.hash_pitch(self.hash_powers(self.hash_mischief(hash_world_state(&self.world))))
+        self.hash_fuse(
+            self.hash_pitch(self.hash_powers(self.hash_mischief(hash_world_state(&self.world)))),
+        )
     }
 
     /// Runs one tick; a marble with no command is left alone.
@@ -328,6 +340,7 @@ impl Sim {
         self.crumble();
         self.empower();
         self.contest();
+        self.burn();
         for who in 0..self.marbles.len() {
             let command = commands.get(who).copied().unwrap_or_default();
             let s = &mut self.marbles[who].state;
@@ -425,7 +438,8 @@ impl Sim {
 
     fn drive(&mut self, who: usize, command: Command) {
         let power = self.power(who);
-        let push = command.vector() * power.map_or(1.0, Power::push);
+        let faster = if self.is_lit(who) { fuse::FASTER } else { 1.0 };
+        let push = command.vector() * power.map_or(1.0, Power::push) * faster;
         let s = &mut self.marbles[who].state;
         if !s.grounded {
             // A button held through the air keeps what it had wound up on the ground.
@@ -573,7 +587,7 @@ impl Sim {
         if let Some(fell) = state.fell_at {
             if state.tick - fell >= BACK_AFTER {
                 if state.out {
-                    body_disable(&mut self.world, self.marbles[who].body);
+                    self.put_out(who);
                 } else {
                     self.put_back(who);
                 }
@@ -630,10 +644,15 @@ impl Sim {
         }
     }
 
+    /// Takes the marble of a player who is out from the world.
+    pub(crate) fn put_out(&mut self, who: usize) {
+        body_disable(&mut self.world, self.marbles[who].body);
+    }
+
     /// Back to the last checkpoint, or beside it if another marble stands there.
     pub(crate) fn put_back(&mut self, who: usize) {
         let home = match self.course {
-            None => self.start(who, self.marbles.len()) - Vec3::Z * MARBLE_R,
+            None => self.standing(self.start(who, self.marbles.len())) - Vec3::Z * MARBLE_R,
             Some(course) => course.checkpoints[self.marbles[who].state.checkpoint].at,
         };
         let free = |at: Vec3| {
@@ -655,6 +674,18 @@ impl Sim {
         self.events.push((who, Event::Back));
     }
 
+    /// `at`, or in an arena whose floor has gone from there, the nearest that will stay.
+    fn standing(&self, at: Vec3) -> Vec3 {
+        let stays = |t: &Tile| self.tile_left(*t) > arena::WARNING as i32;
+        if self.floor.is_none() || arena::under(at.truncate()).is_some_and(|t| stays(&t)) {
+            return at;
+        }
+        let far = |t: &Tile| t.middle().distance_squared(at.truncate());
+        let near = arena::tiles().filter(stays);
+        let near = near.min_by(|a, b| far(a).total_cmp(&far(b)));
+        near.map_or(at, |t| t.middle().extend(at.z))
+    }
+
     /// The whole simulation as it is now.
     pub fn save(&self) -> Saved {
         let mut shapes = GeometryRegistry::new();
@@ -666,6 +697,7 @@ impl Sim {
             states: self.marbles.iter().map(|m| m.state).collect(),
             floor: self.floor.clone(),
             pitch: self.pitch.clone(),
+            fuse: self.fuse.clone(),
             world: buffer.data,
             shapes,
         }
@@ -686,6 +718,7 @@ impl Sim {
         self.tick = saved.tick;
         self.floor.clone_from(&saved.floor);
         self.pitch.clone_from(&saved.pitch);
+        self.fuse.clone_from(&saved.fuse);
         for (marble, state) in self.marbles.iter_mut().zip(&saved.states) {
             marble.state = *state;
         }

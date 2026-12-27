@@ -91,12 +91,13 @@ impl Floor {
         self.live.get_or_insert(tick);
     }
 
-    /// Ticks until `tile` falls: 0 as it goes, less after; far off while none does.
+    /// Ticks until `tile` falls: 0 as it goes, less after; far off while none does. With no
+    /// round only a gremlin takes one.
     pub fn left(&self, tile: Tile, tick: u32) -> i32 {
-        let (Some(_), Some(live)) = (self.round, self.live) else {
-            return i32::MAX;
+        let own = match (self.round, self.live) {
+            (Some(_), Some(live)) => self.goes[tile.cell()] as i32 - (tick - live) as i32,
+            _ => i32::MAX,
         };
-        let own = self.goes[tile.cell()] as i32 - (tick - live) as i32;
         let picked = self.mischief.drops.iter().filter(|(t, ..)| *t == tile);
         let picked = picked.map(|(_, at, _)| *at as i32 - tick as i32);
         picked.fold(own, i32::min)

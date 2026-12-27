@@ -1,9 +1,13 @@
 //! A match of Knockout around the rounds `sim` runs: a point for each marble you knock off, two
 //! for being the last one rolling, and first to ten with nobody level wins. Everyone shares one
-//! picture. One player alone gets three bots to play with.
+//! picture. One player alone gets three bots to play with. Short Fuse (`fuse`) is the same match with
+//! other points: one each for everyone still in when the fuse goes off, and two for the last.
 
+use glam::Vec3;
+
+use crate::fuse::beats;
 use crate::mode::Mode;
-use crate::run::{Hit, Session, Sound, Stage, Word, COUNT, HZ};
+use crate::run::{Hit, Session, Sound, Spark, Stage, Word, COUNT, HZ};
 use crate::sim::Sim;
 use crate::teams::Clock;
 
@@ -58,7 +62,9 @@ impl Bout {
 impl Session {
     /// Starts a match for those in their seats, with bots if there is only one of them.
     pub(crate) fn start_match(&mut self) {
-        if self.is_solo() {
+        // Hot potato with two is only tag.
+        let few = self.mode == Mode::Fuse && self.seats.len() < 3;
+        if self.is_solo() || few {
             self.fill(COMPANY);
         }
         self.bout.scores = vec![0; self.seats.len()];
@@ -81,7 +87,10 @@ impl Session {
         self.bout.round += 1;
         self.hands.level();
         self.bout.over = None;
-        self.sim = Sim::arena(self.seats.len(), Some(self.bout.round));
+        self.sim = match self.mode {
+            Mode::Fuse => Sim::fused(self.seats.len(), self.bout.round),
+            _ => Sim::arena(self.seats.len(), Some(self.bout.round)),
+        };
         self.rest_marbles();
         self.count = 3.0 * COUNT;
         self.say_count();
@@ -98,13 +107,44 @@ impl Session {
         sound.hits.push(Hit::Checkpoint);
     }
 
+    /// The fuse went off on `who`: a point for everyone still in.
+    pub(crate) fn boomed(&mut self, who: usize, at: Vec3, sound: &mut Sound) {
+        for hit in [Hit::Burst(1.0), Hit::Knock(1.0), Hit::Fell] {
+            sound.hits.push(hit);
+            self.seats[who].hits.push(hit);
+        }
+        self.seats[who].word = Word::new("BOOM!", 1.2);
+        self.seats[who].fall_age = 0.0;
+        for up in [0.0, 0.5, 1.0] {
+            let at = at + Vec3::Z * up;
+            let (speed, age) = (12.0, 0.0);
+            self.sparks.push(Spark { at, speed, age });
+        }
+        for i in 0..self.seats.len() {
+            self.bout.scores[i] += u32::from(!self.sim.state(i).out);
+        }
+    }
+
+    /// The burning fuse's beat, for the room and for the phone of whoever has it.
+    pub(crate) fn beat(&mut self, sound: &mut Sound) {
+        let Some(lit) = self.sim.lit() else { return };
+        let left = lit.boom.saturating_sub(self.sim.state(lit.who).tick);
+        if beats(left) {
+            let near = 1.0 - (left as f32 / (12 * HZ) as f32).min(1.0);
+            sound.hits.push(Hit::Tick(near));
+            if let Some(seat) = self.seats.get_mut(lit.who) {
+                seat.hits.push(Hit::Tick(near));
+            }
+        }
+    }
+
     /// Ends the round when one marble or none is left, and the match when it is won.
     pub(crate) fn judge(&mut self, sound: &mut Sound) {
         if self.stage != Stage::Play {
             return;
         }
         match self.mode {
-            Mode::Knockout => {}
+            Mode::Knockout | Mode::Fuse => {}
             Mode::Team(contest) => return self.time(contest, sound),
             _ => return,
         }

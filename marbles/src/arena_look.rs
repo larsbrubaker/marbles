@@ -8,12 +8,13 @@ use gfg_toy::{ease, Ball, Material, Mesh, MeshId, Overlay, Part, Toy, ToyRendere
 use glam::{Mat4, Quat, Vec2, Vec3};
 
 use crate::arena::{self, Tile, THICK, TOP, WARNING};
+use crate::course::MARBLE_R;
 use crate::course_look::turned_peg;
 use crate::gremlin::SLICK;
 use crate::look::{self, paint, wood, FLOOR, FOV, FROM, RED, TEAL, YELLOW};
 use crate::power_look::PowerSet;
 use crate::run::{Session, Spark, Stage, HZ, SPARK};
-use crate::signs::{CREAM, GOLD};
+use crate::signs::{Signs, CREAM, GOLD};
 use crate::sim::Sim;
 
 /// How much of a tile's thickness is its maple top.
@@ -266,6 +267,44 @@ pub(crate) fn burst(parts: &mut Vec<Part>, star: MeshId, spark: &Spark) {
     }
 }
 
+/// The burning fuse on whoever has it: a ring that beats and sparks that spit from the top. It
+/// beats no faster to look at, for how long it has is only to be heard.
+fn flame(session: &Session, signs: &Signs, parts: &mut Vec<Part>) {
+    let Some(lit) = session
+        .sim
+        .lit()
+        .filter(|l| !session.sim.state(l.who).falling())
+    else {
+        return;
+    };
+    let at = session.marble(lit.who).at;
+    let beat = 0.5 + 0.5 * (session.seconds * 9.0).sin();
+    let size = Vec3::splat(0.52 + 0.08 * beat);
+    let foot = at.with_z(at.z - MARBLE_R + 0.03);
+    let place = Mat4::from_scale_rotation_translation(size, Quat::IDENTITY, foot);
+    let mut mark = Part::new(signs.hoop, place);
+    mark.tint = srgb(RED);
+    mark.glow = 0.5 + 0.5 * beat;
+    parts.push(mark);
+    for i in 0..9 {
+        let n = i as f32;
+        let t = (session.seconds * 2.6 + n / 9.0).fract();
+        let round = Vec2::from_angle(n * 2.4 + (session.seconds * 2.6 + n / 9.0).floor() * 1.3);
+        let out = round * 0.55 * t;
+        let up = MARBLE_R + 0.05 + 1.5 * t - 1.3 * t * t;
+        let turn = Quat::from_euler(glam::EulerRot::XYZ, 0.9 + t * 5.0, t * 6.0, n);
+        let size = Vec3::splat(0.24 * (1.0 - t * t));
+        let at = at + out.extend(up);
+        let mut part = Part::new(
+            signs.star,
+            Mat4::from_scale_rotation_translation(size, turn, at),
+        );
+        part.tint = srgb([GOLD, RED, YELLOW][i % 3]);
+        part.glow = 0.9;
+        parts.push(part);
+    }
+}
+
 /// How far the floor reaches now, for the camera: it closes in slowly after each ring goes.
 fn reach(session: &Session) -> f32 {
     let sim = &session.sim;
@@ -321,13 +360,23 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2, aside: Vec2, dim: f32
         arena.mischief(session, set.signs.hoop, &mut parts);
         arena.powers.token(session, set.signs.hoop, &mut parts);
     }
+    flame(session, &set.signs, &mut parts);
     for spark in &session.sparks {
         burst(&mut parts, set.signs.star, spark);
     }
     let balls: Vec<Ball> = (0..session.seats.len())
         .filter(|i| !session.sim.state(*i).gone())
         .filter_map(|i| match set.arena() {
-            Some(a) => a.powers.marble(session, i, set.signs.hoop, &mut parts),
+            Some(a) => {
+                let ball = a.powers.marble(session, i, set.signs.hoop, &mut parts);
+                ball.map(|mut b| {
+                    if session.sim.is_lit(i) {
+                        b.color = b.color.lerp(srgb(RED), 0.35);
+                        b.glow = 0.6 + 0.3 * (session.seconds * 9.0).sin();
+                    }
+                    b
+                })
+            }
             None => Some(look::ball(session, i)),
         })
         .collect();

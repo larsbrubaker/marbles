@@ -11,6 +11,7 @@ use crate::arena;
 use crate::bench::{self, Cost};
 use crate::bot;
 use crate::course::MARBLE_R;
+use crate::fuse_bot;
 use crate::gremlin::{Gremlin, REST};
 use crate::hands::{Finger, Hands, Steer};
 use crate::knockout::Bout;
@@ -80,6 +81,8 @@ pub enum Hit {
     Knock(f32),
     Burst(f32),
     Fell,
+    /// The fuse's beat: how near its end is, 0 to 1.
+    Tick(f32),
     Checkpoint,
     Finish,
 }
@@ -287,7 +290,7 @@ impl Session {
             return;
         }
         match self.mode {
-            Mode::Knockout => self.start_match(),
+            Mode::Knockout | Mode::Fuse => self.start_match(),
             Mode::Team(contest) => self.start_contest(contest),
             _ if self.seats.len() > 1 => {
                 self.count = 3.0 * COUNT;
@@ -540,6 +543,7 @@ impl Session {
                 (true, _) if self.bout.is_over() && self.sim.state(i).out => Command::default(),
                 (true, true) => match self.mode.contest() {
                     Some(contest) => team_bot::command(&self.sim, i, contest),
+                    None if self.mode == Mode::Fuse => fuse_bot::command(&self.sim, i),
                     None => bot::command(&self.sim, i),
                 },
                 (true, false) => Command::new(self.way(s.hand.0), s.hand.1),
@@ -566,6 +570,7 @@ impl Session {
         if self.sim.floor.is_some() && arena::tiles().any(|t| self.sim.tile_left(t) == 0) {
             sound.hits.push(Hit::Knock(0.5));
         }
+        self.beat(sound);
         self.judge(sound);
     }
 

@@ -38,6 +38,8 @@ mod course_look;
 mod course_set;
 pub mod courses;
 mod floor;
+pub mod fuse;
+mod fuse_bot;
 pub mod gremlin;
 pub mod hands;
 mod hud;

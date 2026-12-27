@@ -16,6 +16,9 @@ impl Session {
         if let Event::Out(by) = event {
             return self.knocked_out(by, sound);
         }
+        if let Event::Boom(at) = event {
+            return self.boomed(who, at, sound);
+        }
         if event == Event::Goal {
             return self.scored(who, sound);
         }
@@ -52,7 +55,13 @@ impl Session {
                 self.seats[who].word = Word::new("CHECKPOINT", WORD);
             }
             // `on_event` has had it.
-            Event::Out(_) | Event::Goal => {}
+            Event::Out(_) | Event::Goal | Event::Boom(_) => {}
+            Event::Lit => {
+                sound.hits.push(Hit::Burst(0.0));
+                self.seats[who].word = Word::new("HOT!", 0.8);
+                let (at, speed, age) = (self.sim.marble(who).at, 4.0, 0.0);
+                self.sparks.push(Spark { at, speed, age });
+            }
             Event::Grabbed => {
                 sound.hits.push(Hit::Checkpoint);
                 self.seats[who].word = Word::new("BRING IT HOME!", 1.4);

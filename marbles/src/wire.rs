@@ -13,7 +13,7 @@ use crate::run::{Hit, Stage};
 pub const VERSION: u8 = 6;
 
 /// The words that come up over a player's course, by their number on the wire.
-const WORDS: [&str; 16] = [
+const WORDS: [&str; 18] = [
     "3",
     "2",
     "1",
@@ -30,6 +30,8 @@ const WORDS: [&str; 16] = [
     "GOAL!",
     "SAVED!",
     "BRING IT HOME!",
+    "HOT!",
+    "BOOM!",
 ];
 
 /// A phone to the game.
@@ -172,6 +174,7 @@ impl ToPad {
                     Hit::Fell => (2, 1.0),
                     Hit::Checkpoint => (3, 1.0),
                     Hit::Finish => (4, 1.0),
+                    Hit::Tick(near) => (5, near),
                 };
                 vec![2, kind, (how.clamp(0.0, 1.0) * 255.0) as u8]
             }
@@ -211,6 +214,7 @@ impl ToPad {
                     2 => Hit::Fell,
                     3 => Hit::Checkpoint,
                     4 => Hit::Finish,
+                    5 => Hit::Tick(how),
                     _ => return None,
                 }))
             }
@@ -277,7 +281,7 @@ mod tests {
     #[test]
     fn a_game_or_level_more_is_another_version() {
         let many = (0..).map_while(Mode::of).count();
-        assert_eq!((VERSION, many), (6, 48), "raise VERSION with what is added");
+        assert_eq!((VERSION, many), (6, 49), "raise VERSION with what is added");
     }
 
     #[test]

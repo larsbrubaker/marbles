@@ -34,6 +34,10 @@ In Knockout a token comes up now and then. Roll over it and your marble is steel
 burst is a hop, even over a hole), a ghost (marbles pass through it) or a magnet (it drags the others)
 for eight seconds.
 
+In **Short Fuse** one marble is lit: touch someone and it is theirs. You hear the beat quicken but
+never see how long is left. When it goes off, everyone still in gets a point; the last one in gets two
+more. First to ten.
+
 In **Core Heist** two teams each have a golden core. Touch theirs and it hangs on you by a beam: drag
 it to your own ring for a point, first to three. A hard hit breaks the beam, and touching your own
 loose core sends it home. In **Football** the big ball goes in their net, and a burst is a shot. Both

@@ -58,6 +58,10 @@ pub enum Event {
     Trick(Trick, Vec3),
     /// It took a token, and is made of this now.
     Took(Power),
+    /// It has the burning fuse now.
+    Lit,
+    /// The fuse went off on it, here.
+    Boom(Vec3),
     /// Its team scored, by its doing.
     Goal,
     /// It has hold of the other team's core.

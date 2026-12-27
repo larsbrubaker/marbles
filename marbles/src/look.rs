@@ -116,7 +116,7 @@ impl Set {
                 c.stream(near(), renderer);
                 true
             }
-            (Some(Place::Arena(_)), None) => session.mode == Mode::Knockout,
+            (Some(Place::Arena(_)), None) => session.mode.is_arena(),
             (Some(Place::Pitch(p)), None) => session.mode.contest() == Some(p.contest),
             _ => false,
         };

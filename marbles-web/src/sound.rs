@@ -101,6 +101,10 @@ impl Speaker {
                 self.puff(now, 500.0, 2600.0, 0.28, 0.35 + 0.4 * share)?;
                 self.note(now, 180.0, 420.0 + 200.0 * share, 0.2, 0.25)
             }
+            Hit::Tick(near) => {
+                self.puff(now, 3200.0, 1800.0, 0.03, 0.2 + 0.3 * near)?;
+                self.note(now, 900.0 + 700.0 * near, 600.0, 0.05, 0.12 + 0.14 * near)
+            }
             Hit::Fell => self.note(now, 520.0, 110.0, 0.7, 0.3),
             Hit::Checkpoint => {
                 self.note(now, 660.0, 660.0, 0.14, 0.2)?;

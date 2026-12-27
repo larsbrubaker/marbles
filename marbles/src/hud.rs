@@ -249,7 +249,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             for b in buttons(session, size) {
                 let how = match b.action {
                     Action::Together => "Steer with your phone, alone or together",
-                    Action::Games => "Long levels, races, Knockout and teams",
+                    Action::Games => "Long levels, races, brawls and teams",
                     _ => "",
                 };
                 let (x, y) = (b.at.x + b.size.x / 2.0, b.at.y - 15.0 * u);
@@ -332,7 +332,7 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             let fit = (size.x / 32.0).min(12.0 * u);
             banner(ctx, how, cx, y - 20.0 * u, fit, PAPER);
         }
-    } else if session.mode == Mode::Knockout {
+    } else if session.mode.is_arena() {
         if !session.party && session.gremlin(0).is_some() {
             let y = size.y * if size.x > size.y { 0.10 } else { 0.80 };
             let how = "Steer your gremlin, press for its trick";
@@ -346,7 +346,10 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
         // Which marble is theirs, while they find it.
         if session.is_solo() && session.sim.state(0).clock() < 90 && session.bout.scores[0] == 0 {
             let who = format!("You are {}", NAMES[session.seats[0].color % 8]);
-            let how = format!("Knock them off: 1 point. Last one rolling: 2. First to {FIRST_TO}");
+            let how = match session.mode {
+                Mode::Fuse => format!("Lit? Touch someone before it goes off. First to {FIRST_TO}"),
+                _ => format!("Knock them off: 1 point. Last one rolling: 2. First to {FIRST_TO}"),
+            };
             // Under the arena, or on a tall screen over it, clear of the button.
             let y = size.y * if size.x > size.y { 0.13 } else { 0.80 };
             banner(ctx, &who, cx, y, 19.0 * u, GOLD);

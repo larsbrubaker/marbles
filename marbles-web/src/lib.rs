@@ -84,6 +84,7 @@ mod browser {
             Hit::Knock(hard) => 8.0 + 40.0 * hard,
             Hit::Burst(share) => 15.0 + 25.0 * share,
             Hit::Fell => 180.0,
+            Hit::Tick(near) => 8.0 + 22.0 * near,
             Hit::Checkpoint => 40.0,
             Hit::Finish => 300.0,
         };
