@@ -277,7 +277,7 @@ fn one_phone_plays_alone_and_may_start_over_or_change_the_game() {
     let ring = Map::Timber.course().ring;
     tv.borrow_mut().session.place(0, ring - v * 0.3, v);
     table.until("the finish", |t| stage(t) == Stage::Done);
-    let tally = *tv.borrow().session.own_tally();
+    let tally = tv.borrow().session.own_tally();
     assert_eq!((tally.runs, tally.finishes), (2, 1));
     assert!(tally.best.is_some_and(|b| b > 30));
     table.until("its time on the phone, and no place", |t| {

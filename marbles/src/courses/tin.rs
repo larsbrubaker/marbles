@@ -85,7 +85,7 @@ pub fn course() -> Course {
             hammer(5.8, 6.87, 150),
             hammer(2.6, 5.96, 120),
         ],
-        bridge: None,
+        bridges: Vec::new(),
         gears: vec![p(6.6, 15.2, 6.2)],
         lines: vec![SAFE, BOLD],
         look: Look {

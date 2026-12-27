@@ -81,8 +81,8 @@ pub(crate) fn cards_top(size: Vec2, stage: Stage) -> f32 {
 }
 
 pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
-    if session.picking {
-        return crate::picker::buttons(size);
+    if let Some(board) = session.picking {
+        return crate::picker::buttons(size, board);
     }
     let u = unit(size);
     let small = Vec2::new(78.0 * u, 34.0 * u);
@@ -137,7 +137,27 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
             corner(10.0 * u, Action::Menu),
             corner(size.x - small.x - 10.0 * u, Action::Restart),
         ],
-        Stage::Done => cards(size, cards_top(size, Stage::Done)).to_vec(),
+        Stage::Done => {
+            let mut out = cards(size, cards_top(size, Stage::Done)).to_vec();
+            out.push(corner(10.0 * u, Action::Menu));
+            if session.mode.next_level().is_some() {
+                // Under the cards, or on a wide screen, where they reach the foot, in the corner.
+                let (big, at) = if size.x > size.y {
+                    let big = Vec2::new(170.0, 44.0) * u;
+                    (big, size - big - 10.0 * u)
+                } else {
+                    let big = Vec2::new(250.0, 54.0) * u;
+                    let y = out[2].at.y - big.y - 14.0 * u;
+                    (big, Vec2::new((size.x - big.x) / 2.0, y))
+                };
+                out.push(Button {
+                    at,
+                    size: big,
+                    action: Action::Next,
+                });
+            }
+            out
+        }
     }
 }
 
@@ -210,8 +230,8 @@ fn card_print(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
 
 /// The small print over a player's own screen. The solid things, words and buttons, are `signs`'.
 pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
-    if session.picking {
-        return crate::picker::print(ctx, size);
+    if let Some(board) = session.picking {
+        return crate::picker::print(ctx, size, board, Some(&session.record));
     }
     let u = unit(size);
     let cx = size.x / 2.0;
@@ -226,7 +246,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             for b in buttons(session, size) {
                 let how = match b.action {
                     Action::Together => "Steer with your phone, alone or together",
-                    Action::Games => "Five courses and Knockout",
+                    Action::Games => "Long levels, races and Knockout",
                     _ => "",
                 };
                 let (x, y) = (b.at.x + b.size.x / 2.0, b.at.y - 15.0 * u);
@@ -287,7 +307,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
 /// brightest thing there.
 pub fn dim(session: &Session) -> f32 {
     match session.stage {
-        _ if session.picking => 0.5 * shown(session.stage_age, 0.0),
+        _ if session.picking.is_some() => 0.5 * shown(session.stage_age, 0.0),
         Stage::Play | Stage::Lobby => 0.0,
         _ => 0.35 * shown(session.stage_age, 0.0),
     }
@@ -343,5 +363,30 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             _ => "Hold the button to brake, let go to burst",
         };
         banner(ctx, button, cx, y - 22.0 * u, 13.0 * u, PAPER);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_stage_of_a_level_has_its_buttons_on_the_screen_and_apart() {
+        let mut session = Session::new();
+        session.act(Action::Mode(Mode::Level(0)));
+        for stage in [Stage::Choose, Stage::Play, Stage::Done] {
+            session.stage = stage;
+            for size in [(390.0, 780.0), (780.0, 390.0), (1280.0, 720.0)].map(Vec2::from) {
+                let all = buttons(&session, size);
+                for (i, a) in all.iter().enumerate() {
+                    let on = a.at.cmpge(Vec2::ZERO) & (a.at + a.size).cmple(size);
+                    assert!(on.all(), "{stage:?} at {size}: {a:?} is off it");
+                    for b in &all[..i] {
+                        let apart = (a.at + a.size).cmple(b.at) | (b.at + b.size).cmple(a.at);
+                        assert!(apart.any(), "{stage:?} at {size}: {a:?} on {b:?}");
+                    }
+                }
+            }
+        }
     }
 }

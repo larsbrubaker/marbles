@@ -1,0 +1,267 @@
+name Ding Ding
+world flipper
+road 5 0.4
+bumpers 9 0.6
+table 8 1.0
+steps 2
+west
+road 7 0.3
+bumpers 7 0.6
+down
+steps 3
+table 10 1.0
+road 4 0.7
+east
+steps 3
+table 11 1.0
+down
+bumpers 7 0.6
+road 7 0.5
+table 8 1.0
+rest
+
+name Tilt a Little
+world flipper
+road 5 0.4
+bumpers 9 0.8
+road 8 0.5
+steps 2
+east
+table 9 1.0
+road 5 0.3
+down
+steps 4
+bumpers 9 0.8
+table 11 1.0
+west
+steps 2
+table 9 0.8
+down
+road 8 0.7
+bumpers 9 0.8
+road 4 0.5
+west
+bumpers 7 0.6
+table 11 0.8
+
+name Extra Ball
+world flipper
+road 5 0.4
+bumpers 9 0.8
+road 5 0.5
+pegs 9 0.6
+west
+table 10 0.8
+steps 4
+down
+pegs 9 0.6
+table 10 0.8
+steps 2
+east
+bumpers 11 0.6
+road 4 0.7
+down
+pegs 9 0.8
+bumpers 7 0.8
+table 10 0.8
+west
+steps 2
+road 4 0.5
+down
+bumpers 9 0.6
+pegs 7 0.8
+road 5 0.5
+rest
+
+name Lights and Bells
+world flipper
+road 5 0.4
+steps 4
+road 7 0.7
+table 11 0.8
+west
+bumpers 9 0.6
+pegs 11 0.6
+down
+steps 3
+pegs 7 0.6
+bumpers 9 0.6
+east
+table 10 0.8
+road 8 0.7
+down
+pegs 11 0.8
+bumpers 11 0.6
+steps 4
+east
+road 8 0.7
+table 10 1.0
+down
+steps 4
+road 8 0.5
+bumpers 7 0.6
+west
+table 11 1.0
+pegs 7 0.8
+
+name Bumper Crop
+world flipper
+road 5 0.4
+pegs 9 0.6
+road 8 0.7
+table 12 0.8
+west
+gap
+road 7 0.7
+down
+steps 4
+bumpers 11 0.6
+road 6 0.3
+east
+pegs 7 0.8
+road 7 0.7
+down
+bumpers 11 0.8
+table 8 0.8
+gap
+west
+steps 3
+gap
+down
+table 11 0.8
+steps 4
+pegs 11 0.6
+west
+bumpers 7 0.8
+road 5 0.7
+down
+road 4 0.3
+road 4 0.3
+road 6 0.3
+rest
+
+name The Back Glass
+world flipper
+road 5 0.4
+road 8 0.3
+bumpers 9 0.8
+steps 4
+east
+pegs 11 0.6
+road 6 0.3
+down
+table 11 0.8
+gap
+pegs 7 0.8
+east
+steps 4
+table 9 0.8
+down
+road 7 0.3
+bumpers 7 0.8
+gap
+east
+road 4 0.7
+steps 4
+down
+road 4 0.7
+bumpers 7 0.8
+road 7 0.5
+east
+table 10 0.8
+gap
+down
+pegs 11 0.8
+road 6 0.5
+steps 4
+west
+pegs 9 0.6
+road 8 0.7
+
+name Multiball
+world flipper
+road 5 0.4
+table 10 1.0
+gap
+cut 9 0.6
+east
+pegs 9 0.6
+bumpers 11 0.8
+down
+road 8 0.7
+steps 3
+road 8 0.5
+east
+steps 4
+road 6 0.7
+down
+cut 7 0.6
+gap
+pegs 7 0.6
+east
+bumpers 9 0.8
+table 9 1.0
+down
+road 8 0.3
+table 9 0.8
+cut 7 0.6
+west
+pegs 7 0.6
+road 5 0.7
+down
+bumpers 9 0.8
+steps 2
+road 7 0.3
+west
+gap
+bumpers 11 0.8
+down
+cut 8 0.6
+road 4 0.3
+steps 4
+rest
+
+name High Score
+world flipper
+road 5 0.4
+road 8 0.3
+cut 7 0.6
+pegs 7 0.6
+east
+bumpers 7 0.8
+road 7 0.5
+down
+steps 2
+table 8 1.0
+gap
+west
+steps 2
+table 10 0.8
+down
+pegs 11 0.6
+bumpers 11 0.6
+gap
+east
+road 8 0.5
+road 5 0.7
+down
+cut 8 0.6
+road 7 0.3
+table 10 1.0
+east
+road 8 0.7
+steps 4
+down
+cut 9 0.6
+pegs 11 0.6
+gap
+west
+road 6 0.5
+bumpers 11 0.6
+down
+pegs 11 0.6
+bumpers 7 0.6
+cut 8 0.6
+east
+road 7 0.5
+table 10 0.8

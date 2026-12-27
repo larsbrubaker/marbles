@@ -12,6 +12,7 @@ use glam::{Quat, Vec2, Vec3};
 use crate::hands::{Finger, Hands, Steer};
 use crate::hud::{self, unit, Button, GOLD, PAPER};
 use crate::pad::Shown;
+use crate::picker::Board;
 use crate::run::{Action, Sound, Stage, Word, HZ};
 use crate::signs::{self, Frame, Line, Signs, Stand};
 use crate::wire::{Face, ToGame, ToPad};
@@ -45,8 +46,8 @@ pub struct Controller {
     /// The marble in the dish, as swiping has spun it.
     spin: Quat,
     foreign: bool,
-    /// Whether the board of games is up on this phone, and for how long it has been.
-    picking: Option<f32>,
+    /// The board that is up on this phone, and for how long it has been.
+    picking: Option<(Board, f32)>,
 }
 
 impl Controller {
@@ -95,7 +96,7 @@ impl Controller {
         self.picking = self
             .picking
             .filter(|_| self.is_between())
-            .map(|age| age + dt);
+            .map(|(board, age)| (board, age + dt));
         if let Some(word) = &mut self.word {
             word.age += dt;
             if word.age >= word.life {
@@ -159,11 +160,9 @@ impl Controller {
             Action::Go => {
                 self.pad.say(&ToGame::Go.bytes());
             }
-            Action::Games => {
-                self.picking = match self.picking {
-                    Some(_) => None,
-                    None => Some(0.0),
-                };
+            Action::Games | Action::Levels | Action::Page(_) => {
+                let was = self.picking.map(|(board, _)| board);
+                self.picking = Board::after(was, action, self.face.mode, 0).map(|b| (b, 0.0));
             }
             Action::Mode(mode) => {
                 self.picking = None;
@@ -201,8 +200,8 @@ impl Controller {
                 ),
             ];
         }
-        if self.picking.is_some() {
-            return crate::picker::buttons(size);
+        if let Some((board, _)) = self.picking {
+            return crate::picker::buttons(size, board);
         }
         let small = Vec2::new(92.0, 40.0) * u;
         let y = size.y - small.y - 12.0 * u;
@@ -294,11 +293,12 @@ impl Controller {
         let f = Frame { size };
         let mut parts: Vec<Part> = Vec::new();
         let camera = Overlay::facing(f.wide(), size.x / size.y.max(1.0), 0.0);
-        if let (true, Some(age)) = (self.picked, self.picking) {
+        if let (true, Some((board, age))) = (self.picked, self.picking) {
             crate::picker::over(
                 signs,
                 &mut parts,
                 size,
+                board,
                 self.face.mode,
                 age,
                 size.y > size.x,
@@ -374,8 +374,8 @@ impl Controller {
             hud::banner(ctx, what, cx, y, fit(19.0, 18.0), color);
             return;
         }
-        if self.picking.is_some() {
-            return crate::picker::print(ctx, size);
+        if let Some((board, _)) = self.picking {
+            return crate::picker::print(ctx, size, board, None);
         }
         // Clear of the dish and the dome: between them, or on an upright phone over the plaque.
         let y = if size.x > size.y {

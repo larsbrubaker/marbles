@@ -66,7 +66,7 @@ pub fn course() -> Course {
         checkpoints: [start, fork, long, landing].iter().map(whole).collect(),
         ring: p(-4.7, 0.0, 5.55),
         toys: Vec::new(),
-        bridge: None,
+        bridges: Vec::new(),
         gears: Vec::new(),
         lines: vec![SAFE, BOLD],
         look: Look {

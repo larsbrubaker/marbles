@@ -2,8 +2,12 @@
 
 ![Six glass marbles on a toy-box course of maple and brass, a red hammer swinging behind them](readme_hero.jpg)
 
-Glass marbles on toy-box courses, after Marble Madness. Two games so far:
+Glass marbles on toy-box courses, after Marble Madness. The games so far:
 
+- **Levels**: forty long, gentle roads through the five worlds, one to four hundred metres each,
+  with a checkpoint at nearly every turn. Finished levels and best times are kept in the browser.
+  Each is a few hundred bytes of text in `marbles/levels/` (`marbles/src/level.rs` says what the
+  lines mean), and a test rolls every one to its finish.
 - **Race**, alone against the clock or up to eight against each other, on five courses, each a
   world with one rule and with a safe and a bold way round: Timber Run (wood grips), Tin Works (the
   floor moves), Flipper Alley (everything bounces you), Glasshouse (glass slides) and Jelly Pier

@@ -86,7 +86,7 @@ pub fn course() -> Course {
             bat(on(&second, 0.8, 16.0), -2.45, 1.4, 0),
             bat(on(&second, 0.8, 10.4), 2.45, -1.4, 55),
         ],
-        bridge: None,
+        bridges: Vec::new(),
         gears: Vec::new(),
         lines: vec![SAFE, BOLD],
         look: Look {

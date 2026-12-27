@@ -1,93 +1,19 @@
-//! A course drawn: everything on it that never moves as one mesh, and its toys, a mesh each. The
-//! shapes are what `course` says and no more, so what is rolled on is what is seen.
+//! A course drawn: everything on it that never moves as one mesh, and its toys, a mesh each
+//! (`course_set` holds them). The shapes are what `course` says and no more, so what is rolled on is what is seen.
 
 use gfg_scene::srgb;
 use gfg_toy::mesh::{frame, At};
-use gfg_toy::{Material, Mesh, MeshId, Part, ToyRenderer};
-use glam::{Mat4, Quat, Vec2, Vec3};
+use gfg_toy::{Material, Mesh};
+use glam::{Quat, Vec2, Vec3};
 
 use crate::course::{
-    self, both_sides, ramp, Course, Kind, Look, Map, Rail, Road, Surface, Top, Toy,
+    self, both_sides, ramp, Bridge, Course, Kind, Look, Rail, Road, Surface, Top, Toy,
 };
 use crate::look::{brass, paint, wood, FLOOR, MAPLE, RED, ROPE, TEAL, YELLOW};
-use crate::run::Session;
 use crate::toys::BAR_R;
 
-/// One course's meshes.
-pub(crate) struct CourseSet {
-    pub map: Map,
-    course: MeshId,
-    toys: Vec<MeshId>,
-    gear: MeshId,
-    chevron: MeshId,
-}
-
-impl CourseSet {
-    pub fn new(map: Map, renderer: &mut ToyRenderer) -> CourseSet {
-        let course = map.course();
-        CourseSet {
-            map,
-            course: renderer.add(course_mesh(course)),
-            toys: (course.toys.iter())
-                .map(|t| renderer.add(toy_mesh(t, &course.look)))
-                .collect(),
-            gear: renderer.add(gear_mesh()),
-            chevron: renderer.add(chevron()),
-        }
-    }
-
-    pub fn meshes(&self) -> Vec<MeshId> {
-        let own = [self.course, self.gear, self.chevron];
-        own.into_iter().chain(self.toys.iter().copied()).collect()
-    }
-
-    /// Everything but the marbles, `time` seconds in.
-    pub fn parts(&self, session: &Session, time: f32) -> Vec<Part> {
-        let course = self.map.course();
-        let mut parts = vec![Part::new(self.course, Mat4::IDENTITY)];
-        for (i, mesh) in self.toys.iter().enumerate() {
-            let at = session.toy(i);
-            let place = Mat4::from_rotation_translation(at.turn, at.at);
-            parts.push(Part::new(*mesh, place));
-        }
-        for at in &course.gears {
-            let place = Mat4::from_rotation_translation(Quat::from_rotation_y(time * 0.5), *at);
-            parts.push(Part::new(self.gear, place));
-        }
-        for road in &course.roads {
-            if let Surface::Belt(flow) = road.surface {
-                self.belt(&mut parts, road, flow, time);
-            }
-        }
-        parts
-    }
-
-    /// Chevrons riding a belt, the way it goes and as fast.
-    fn belt(&self, parts: &mut Vec<Part>, road: &Road, flow: Vec2, time: f32) {
-        const APART: f32 = 1.1;
-        let along = road.b - road.a;
-        let long = along.length();
-        let speed = flow.dot(along.truncate().normalize());
-        let way = along * speed.signum();
-        let turn = frame(way);
-        let moved = (time * speed).rem_euclid(APART);
-        let mut run = moved;
-        while run < long {
-            // Out of one end and into the other, not past them.
-            let near = run.min(long - run);
-            let size = ((near - 0.15) / 0.35).clamp(0.0, 1.0);
-            if size > 0.01 {
-                let at = road.a + along / long * run + turn * Vec3::Z * 0.004;
-                let place = Mat4::from_scale_rotation_translation(Vec3::splat(size), turn, at);
-                parts.push(Part::new(self.chevron, place));
-            }
-            run += APART;
-        }
-    }
-}
-
 /// An arrow head on a belt, pointing along x.
-fn chevron() -> Mesh {
+pub(crate) fn chevron() -> Mesh {
     let mut m = Mesh::new();
     let look = paint(YELLOW);
     for side in [-1.0f32, 1.0] {
@@ -98,7 +24,8 @@ fn chevron() -> Mesh {
     m
 }
 
-fn course_mesh(course: &Course) -> Mesh {
+/// `ringed`: with the finish.
+pub(crate) fn course_mesh(course: &Course, ringed: bool) -> Mesh {
     let mut m = Mesh::new();
     let look = &course.look;
     for (n, r) in course.roads.iter().enumerate() {
@@ -130,10 +57,12 @@ fn course_mesh(course: &Course) -> Mesh {
             Toy::Shuttle { .. } => {}
         }
     }
-    if let Some(over) = course.bridge {
-        bridge(&mut m, over);
+    for b in &course.bridges {
+        bridge(&mut m, b);
     }
-    arch(&mut m, course.ring);
+    if ringed {
+        arch(&mut m, course.ring);
+    }
     for at in &course.gears {
         gear_stand(&mut m, *at);
     }
@@ -208,7 +137,7 @@ fn bumper(m: &mut Mesh, at: Vec3, cap: u32) {
 }
 
 /// A moving toy about its own middle.
-fn toy_mesh(toy: &Toy, look: &Look) -> Mesh {
+pub(crate) fn toy_mesh(toy: &Toy, look: &Look) -> Mesh {
     let mut m = Mesh::new();
     match *toy {
         Toy::Hammer { .. } => return hammer_mesh(),
@@ -556,7 +485,7 @@ fn gear_stand(m: &mut Mesh, gear: Vec3) {
     );
 }
 
-fn gear_mesh() -> Mesh {
+pub(crate) fn gear_mesh() -> Mesh {
     let mut m = Mesh::new();
     let face = At::new(
         Vec3::ZERO,
@@ -576,7 +505,9 @@ fn gear_mesh() -> Mesh {
 }
 
 /// Planks on ropes between four red posts with brass balls.
-fn bridge(m: &mut Mesh, over_at: fn(f32) -> Vec3) {
+fn bridge(m: &mut Mesh, b: &Bridge) {
+    let over_at = |t: f32| b.at(t);
+    let across = Vec3::Z.cross(b.b - b.a).normalize();
     const PLANKS: u32 = 15;
     let half = course::BRIDGE_WIDE / 2.0;
     for i in 0..PLANKS {
@@ -593,7 +524,7 @@ fn bridge(m: &mut Mesh, over_at: fn(f32) -> Vec3) {
     }
     let rope = (Material::Rope, srgb(ROPE));
     for side in [-1.0f32, 1.0] {
-        let over = |t: f32, high: f32| over_at(t) + Vec3::new(side * (half + 0.06), 0.0, high);
+        let over = |t: f32, high: f32| over_at(t) + across * side * (half + 0.06) + Vec3::Z * high;
         for end in [0.0, 1.0] {
             let at = over(end, 0.0);
             let post = [
@@ -647,12 +578,13 @@ fn arch(m: &mut Mesh, ring: Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::course::Map;
 
     #[test]
     fn every_course_is_light_enough_for_a_phone() {
         for map in Map::ALL {
             let from = std::time::Instant::now();
-            let m = course_mesh(map.course());
+            let m = course_mesh(map.course(), true);
             let (v, t) = (m.vertices.len(), m.indices.len() / 3);
             let (kb, ms) = (m.bytes() / 1024, from.elapsed().as_secs_f32() * 1e3);
             println!("{map:?}: {v} vertices, {t} triangles, {kb} KB, made in {ms:.1} ms");

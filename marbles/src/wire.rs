@@ -9,7 +9,7 @@ use crate::mode::Mode;
 use crate::run::{Hit, Stage};
 
 /// Goes up whenever a message changes its meaning.
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 5;
 
 /// The words that come up over a player's course, by their number on the wire.
 const WORDS: [&str; 9] = [
@@ -102,7 +102,10 @@ impl ToGame {
                 vec![0, axis(push.x), axis(push.y), u8::from(button), run]
             }
             ToGame::Go => vec![1],
-            ToGame::Mode(m) => vec![2, m.number() as u8],
+            ToGame::Mode(m) => {
+                let [low, high] = (m.number() as u16).to_le_bytes();
+                vec![2, low, high]
+            }
         }
     }
 
@@ -114,7 +117,7 @@ impl ToGame {
                 Some(ToGame::Hand(push, button == 1, run))
             }
             [1] => Some(ToGame::Go),
-            [2, n] => Mode::ALL.get(usize::from(n)).map(|m| ToGame::Mode(*m)),
+            [2, low, high] => Mode::of(u16::from_le_bytes([low, high]).into()).map(ToGame::Mode),
             _ => None,
         }
     }
@@ -136,13 +139,13 @@ impl ToPad {
                         | u8::from(f.falling) << 1
                         | u8::from(f.running) << 2
                         | u8::from(f.free) << 3,
-                    f.mode.number() as u8,
                     f.place.map_or(255, |p| p.min(254) as u8),
                     (f.wound * 12.0) as u8,
                     f.score.map_or(255, |p| p.min(254) as u8),
                     f.run,
                     f.trick.map_or(255, |t| t as u8),
                 ];
+                out.extend((f.mode.number() as u16).to_le_bytes());
                 out.extend(f.clock.to_le_bytes());
                 out
             }
@@ -166,7 +169,7 @@ impl ToPad {
     /// None for what this build does not know: another version's.
     pub fn read(bytes: &[u8]) -> Option<ToPad> {
         match *bytes {
-            [0, VERSION, stage, flags, mode, place, wound, score, run, trick, a, b, c, d] => {
+            [0, VERSION, stage, flags, place, wound, score, run, trick, low, high, a, b, c, d] => {
                 Some(ToPad::Face(Face {
                     stage: match stage {
                         0 => Stage::Lobby,
@@ -174,7 +177,7 @@ impl ToPad {
                         2 => Stage::Done,
                         _ => return None,
                     },
-                    mode: *Mode::ALL.get(usize::from(mode))?,
+                    mode: Mode::of(u16::from_le_bytes([low, high]).into())?,
                     free: flags & 8 != 0,
                     trick: Trick::ALL.get(usize::from(trick)).copied(),
                     run,
@@ -230,7 +233,8 @@ mod tests {
             assert!(got.distance(push) < 0.006, "{got} for {push}");
         }
         let modes = Mode::ALL.map(ToGame::Mode);
-        for word in modes.into_iter().chain([ToGame::Go]) {
+        let last = ToGame::Mode(Mode::Level(39));
+        for word in modes.into_iter().chain([ToGame::Go, last]) {
             assert_eq!(ToGame::read(&word.bytes()), Some(word));
         }
         // A phone cannot push harder than anyone else.
@@ -238,7 +242,15 @@ mod tests {
             panic!("not a hand")
         };
         assert!(got.length() <= 1.0001);
-        for bad in [&[][..], &[0], &[0, 1, 2, 9, 0], &[7], &[1, 1], &[2, 99]] {
+        for bad in [
+            &[][..],
+            &[0],
+            &[0, 1, 2, 9, 0],
+            &[7],
+            &[1, 1],
+            &[2, 99],
+            &[2, 0, 99],
+        ] {
             assert_eq!(ToGame::read(bad), None, "{bad:?}");
         }
     }
@@ -247,7 +259,7 @@ mod tests {
     fn a_face_arrives_as_it_was_and_another_versions_does_not() {
         let face = Face {
             stage: Stage::Play,
-            mode: Mode::Knockout,
+            mode: Mode::Level(39),
             free: true,
             run: 9,
             trick: Some(Trick::Drop),

@@ -23,7 +23,7 @@ use crate::hands::{Finger, Steer};
 use crate::mode::Mode;
 use crate::party::Party;
 use crate::run::{Action, Session, Sound, Stage};
-use crate::{hud, lobby, look, pad};
+use crate::{hud, lobby, look, pad, picker};
 
 /// The mouse's button, among the fingers.
 const MOUSE: u64 = u64::MAX;
@@ -268,14 +268,15 @@ impl State {
 
     fn key(&mut self, key: &Key) {
         // On the board of games each has its number.
-        if self.session.picking {
+        if let Some(board) = self.session.picking {
             let number = match key {
                 Key::Char(c) => c.to_digit(36).map(|n| n as usize),
                 _ => None,
             };
-            let mode = number.and_then(|n| Mode::ALL.get(n.checked_sub(1)?));
-            match (key, mode) {
-                (_, Some(mode)) => self.act(Action::Mode(*mode)),
+            let tiles = picker::buttons(self.size, board);
+            let tile = number.and_then(|n| tiles.get(n.checked_sub(1)?));
+            match (key, tile) {
+                (_, Some(tile)) => self.act(tile.action),
                 (Key::Escape | Key::Char('m' | 'M'), _) => self.act(Action::Games),
                 _ => {}
             }
@@ -301,7 +302,10 @@ impl State {
                 self.act(Action::Restart)
             }
             Key::Char('t' | 'T') if self.offers(Action::Together) => self.act(Action::Together),
-            Key::Enter if self.session.stage == Stage::Done => self.act(Action::Restart),
+            Key::Enter if self.session.stage == Stage::Done => {
+                let next = self.offers(Action::Next);
+                self.act(if next { Action::Next } else { Action::Restart });
+            }
             Key::Char('m' | 'M') if self.session.stage == Stage::Choose => self.act(Action::Games),
             Key::Escape => self.act(Action::Menu),
             _ => {}
@@ -378,7 +382,7 @@ impl Widget for RollView {
                 self.set.hold(&mut renderer);
             }
             if state.controller.is_none() {
-                self.set.go_to(session.mode, &mut renderer);
+                self.set.go_to(session, &mut renderer);
             }
         }
         let shared = session.mode == Mode::Knockout;

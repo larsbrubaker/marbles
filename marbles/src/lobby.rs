@@ -29,8 +29,8 @@ fn square(size: Vec2) -> (Vec2, f32) {
 }
 
 pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
-    if session.picking {
-        return crate::picker::buttons(size);
+    if let Some(board) = session.picking {
+        return crate::picker::buttons(size, board);
     }
     let u = unit(size);
     let small = Vec2::new(78.0, 34.0) * u;
@@ -63,7 +63,7 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
 }
 
 pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
-    let start = session.mode.map().course().start(0, 1);
+    let start = session.sim.start(0, 1);
     // The start sits clear of the code.
     let aside = if size.x > size.y {
         Vec2::new(-2.9, 0.4)
@@ -72,7 +72,9 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
     };
     let focus = start + look::to_world(aside).extend(0.0);
     let mut toy = match session.mode {
-        Mode::Race(_) => look::scene(session, set, focus, size, 1.0 - hud::dim(session)),
+        Mode::Race(_) | Mode::Level(_) => {
+            look::scene(session, set, focus, size, 1.0 - hud::dim(session))
+        }
         Mode::Knockout => {
             let aside = if size.x > size.y {
                 Vec2::new(-0.95, 0.0)
@@ -85,11 +87,12 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
     let f = Frame { size };
     let mut parts = Vec::new();
     let camera = Overlay::facing(f.wide(), size.x / size.y.max(1.0), 0.0);
-    if session.picking {
+    if let Some(board) = session.picking {
         crate::picker::over(
             &set.signs,
             &mut parts,
             size,
+            board,
             session.mode,
             session.stage_age,
             true,
@@ -164,8 +167,8 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
 
 /// The code itself, and the small print.
 pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2) {
-    if session.picking {
-        return crate::picker::print(ctx, size);
+    if let Some(board) = session.picking {
+        return crate::picker::print(ctx, size, board, Some(&session.record));
     }
     let u = unit(size);
     let (at, side) = square(size);
@@ -222,7 +225,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
         ),
         1 => (
             match session.mode {
-                Mode::Race(_) => "1 player in. START to race the clock",
+                Mode::Race(_) | Mode::Level(_) => "1 player in. START to race the clock",
                 Mode::Knockout => "1 player in. START to play three bots",
             }
             .to_string(),

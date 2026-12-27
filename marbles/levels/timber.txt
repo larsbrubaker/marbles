@@ -1,0 +1,267 @@
+name First Roll
+world timber
+road 5 0.4
+bridge 10 0.3
+hammer 8 0.6
+pegs 11 0.6
+east
+road 4 0.3
+bridge 6 0.3
+down
+pegs 9 0.6
+hammer 7 0.6
+road 6 0.5
+west
+bridge 6 0.3
+hammer 8 0.6
+down
+road 6 0.3
+pegs 11 0.8
+bridge 7 0.3
+rest
+
+name Over the Bridges
+world timber
+road 5 0.4
+bridge 6 0.3
+hammer 7 0.6
+road 8 0.7
+west
+pegs 9 0.8
+hammer 9 0.6
+down
+road 7 0.3
+pegs 11 0.6
+bridge 7 0.3
+east
+hammer 8 0.6
+road 8 0.3
+down
+bridge 6 0.3
+pegs 9 0.6
+bridge 10 0.3
+east
+pegs 7 0.8
+hammer 8 0.6
+
+name Hammer Time
+world timber
+road 5 0.4
+steps 4
+hammer 7 0.6
+pegs 11 0.6
+east
+road 7 0.5
+bridge 8 0.3
+down
+pegs 7 0.8
+steps 2
+hammer 9 0.6
+east
+road 6 0.7
+bridge 8 0.3
+down
+hammer 7 0.6
+bridge 8 0.3
+steps 4
+west
+road 7 0.5
+pegs 7 0.8
+down
+steps 2
+pegs 7 0.6
+hammer 7 0.6
+rest
+
+name The Woodpile
+world timber
+road 5 0.4
+steps 2
+road 6 0.3
+hammer 8 0.6
+west
+bridge 8 0.3
+pegs 7 0.8
+down
+hammer 8 0.6
+steps 2
+bridge 9 0.3
+west
+road 6 0.7
+pegs 11 0.8
+down
+steps 3
+pegs 11 0.8
+bridge 10 0.3
+east
+road 5 0.5
+hammer 8 0.6
+down
+bridge 9 0.3
+hammer 9 0.6
+steps 2
+west
+road 7 0.3
+pegs 11 0.8
+
+name Two Ways Down
+world timber
+road 5 0.4
+steps 2
+bridge 10 0.3
+cut 7 0.6
+east
+pegs 11 0.6
+road 7 0.3
+down
+hammer 8 0.6
+road 5 0.5
+bridge 8 0.3
+west
+road 4 0.7
+pegs 9 0.8
+down
+cut 7 0.6
+hammer 8 0.6
+steps 4
+east
+road 8 0.5
+steps 3
+down
+road 4 0.5
+hammer 9 0.6
+bridge 6 0.3
+west
+pegs 7 0.6
+road 4 0.3
+down
+cut 9 0.6
+road 5 0.3
+cut 8 0.6
+rest
+
+name Sawdust Trail
+world timber
+road 5 0.4
+bridge 9 0.3
+steps 3
+hammer 8 0.6
+west
+pegs 11 0.6
+road 7 0.7
+down
+cut 9 0.6
+road 5 0.3
+steps 3
+west
+pegs 11 0.8
+road 7 0.3
+down
+bridge 7 0.3
+cut 9 0.6
+road 6 0.3
+west
+hammer 7 0.6
+bridge 8 0.3
+down
+hammer 7 0.6
+cut 9 0.6
+steps 4
+east
+road 8 0.3
+pegs 7 0.8
+down
+road 5 0.3
+steps 2
+bridge 9 0.3
+west
+road 5 0.3
+hammer 9 0.6
+
+name The Long Plank
+world timber
+road 5 0.4
+gap
+bridge 6 0.3
+steps 3
+west
+road 5 0.3
+hammer 8 0.6
+down
+cut 8 0.6
+pegs 11 0.8
+road 7 0.3
+west
+hammer 8 0.6
+steps 4
+down
+cut 9 0.6
+bridge 10 0.3
+gap
+east
+road 8 0.7
+pegs 7 0.8
+down
+road 5 0.3
+gap
+steps 3
+west
+hammer 9 0.6
+road 6 0.3
+down
+cut 8 0.6
+pegs 11 0.8
+road 8 0.7
+east
+bridge 6 0.3
+road 8 0.5
+down
+steps 4
+gap
+road 8 0.7
+rest
+
+name Grandfather Clock
+world timber
+road 5 0.4
+steps 2
+hammer 8 0.6
+pegs 9 0.8
+east
+road 5 0.5
+bridge 10 0.3
+down
+gap
+cut 8 0.6
+road 6 0.3
+west
+hammer 9 0.6
+steps 2
+down
+road 4 0.5
+pegs 11 0.6
+road 6 0.3
+west
+gap
+bridge 8 0.3
+down
+cut 7 0.6
+road 7 0.7
+steps 2
+west
+road 5 0.5
+gap
+down
+bridge 8 0.3
+pegs 11 0.6
+cut 9 0.6
+west
+hammer 9 0.6
+pegs 7 0.8
+down
+road 5 0.5
+hammer 8 0.6
+cut 8 0.6
+west
+steps 2
+road 6 0.3

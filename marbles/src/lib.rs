@@ -3,7 +3,8 @@
 //! numbered ticks fed by small whole-number commands (`sim`), so the same commands give the same
 //! run on every machine.
 //!
-//! - `course`: what a course is, as data; `courses`: each of them; `course_look`: drawn.
+//! - `course`: what a course is, as data; `courses`: each of them; `course_look`: drawn, and `course_set`:
+//!   as much of that as is near.
 //!   `toys`: what moves on them, in the physics.
 //! - `sim`: the marble on the course (`roads`: its surface in the physics; `physics`: what everything in it is made with) or in the arena, one tick at a time.
 //! - `arena`: the Knockout floor, as data; `floor`: the same in the physics; `arena_look`: drawn.
@@ -12,10 +13,11 @@
 //! - `gremlin`: what a player who is out steers, and its tricks.
 //! - `bench`: what saving, restoring and replaying the simulation costs on this device.
 //! - `hands`: tilt, stick, swipe, keys and gamepad, each turned into the same push and button.
-//! - `run`: the session around the simulation: choosing, playing, finishing, best times; a seat
-//!   for each player.
+//! - `run`: the session around the simulation: choosing, playing, finishing; a seat for
+//!   each player. `record`: how often each game was played here, and the best times.
 //! - `party`: phones as controllers, the big screen's end; `controller`: the phone's; `wire`: what
 //!   they say to each other. `lobby`: the big screen while they gather.
+//! - `level`: a long course written as a list of pieces; `levels`: all of them.
 //! - `mode`: the games there are. `picker`: the board every game is picked from.
 //! - `look`: the 3D picture of a run. `signs`: the solid lettering and buttons over it. `hud`:
 //!   where the buttons are, and the small print. `pad`: a phone as the controller. `view`: the
@@ -28,19 +30,23 @@ pub mod bot;
 pub mod controller;
 pub mod course;
 mod course_look;
+mod course_set;
 pub mod courses;
 mod floor;
 pub mod gremlin;
 pub mod hands;
 mod hud;
 pub mod knockout;
+pub mod level;
+pub mod levels;
 mod lobby;
 pub mod look;
 pub mod mode;
 pub mod pad;
 pub mod party;
 mod physics;
-mod picker;
+pub mod picker;
+pub mod record;
 mod roads;
 pub mod run;
 mod scoreboard;

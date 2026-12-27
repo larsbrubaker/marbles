@@ -1,9 +1,8 @@
 //! The session around the simulation: a `Seat` for each player. Alone, the first plays with this
 //! device's own hands; in a party every seat is a phone's (`party` fills in `Seat::hand`), and a
 //! test or the MCP server can hold any of them. It is pick a way to steer, play, finish, go again,
-//! or gather in the lobby, where everyone can already roll about, and race. It keeps what
-//! tells the ways of steering apart (`Tally`: how often each was picked, finished, and its
-//! best time) for as long as the page is open.
+//! or gather in the lobby, where everyone can already roll about, and race. `record` keeps how it
+//! all went.
 
 use gfg_drive::ticks::FixedTicks;
 use glam::{Vec2, Vec3};
@@ -11,12 +10,14 @@ use glam::{Vec2, Vec3};
 use crate::arena;
 use crate::bench::{self, Cost};
 use crate::bot;
-use crate::course::{Map, MARBLE_R};
+use crate::course::MARBLE_R;
 use crate::gremlin::{Gremlin, Trick, REST};
 use crate::hands::{Finger, Hands, Steer};
 use crate::knockout::Bout;
 use crate::look;
 use crate::mode::Mode;
+use crate::picker::Board;
+use crate::record::{Record, Tally};
 pub use crate::sim::HZ;
 use crate::sim::{Command, Event, Pose, Saved, Sim, WIND_UP};
 
@@ -57,16 +58,11 @@ pub enum Action {
     Mode(Mode),
     /// Open the board of every game, or shut it (`picker`).
     Games,
-}
-
-/// How one way of steering has done.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Tally {
-    /// Runs begun with a push; a run left at the start line does not count.
-    pub runs: u32,
-    pub finishes: u32,
-    /// Ticks.
-    pub best: Option<u32>,
+    /// Open the board of levels where the player has got to, or at one page of it.
+    Levels,
+    Page(usize),
+    /// On to the level after this one.
+    Next,
 }
 
 /// What should be heard this frame.
@@ -121,9 +117,7 @@ pub struct Session {
     pub sparks: Vec<Spark>,
     pub hands: Hands,
     pub sim: Sim,
-    /// By course: one for each way of steering here, and the last for a phone's, whichever way it
-    /// steers.
-    pub tally: [[Tally; 4]; Map::ALL.len()],
+    pub record: Record,
     pub cost: Option<Cost>,
     /// Seconds a frame has been taking lately, as this device really draws them.
     pub frame: f32,
@@ -142,8 +136,8 @@ pub struct Session {
     pub stage_age: f32,
     /// Seconds until a race may start: 0 for one player, who starts when they like.
     pub(crate) count: f32,
-    /// Whether the board of games is up.
-    pub picking: bool,
+    /// The board that is up, if one is.
+    pub picking: Option<Board>,
     ticks: FixedTicks,
     /// The course's toys one tick ago and now.
     toys: [Vec<Pose>; 2],
@@ -210,7 +204,7 @@ impl Session {
             run: 0,
             sparks: Vec::new(),
             hands: Hands::new(Steer::Stick),
-            tally: Default::default(),
+            record: Record::default(),
             cost: None,
             frame: 1.0 / 60.0,
             best_yet: false,
@@ -224,7 +218,7 @@ impl Session {
             stage_age: 0.0,
             count: 0.0,
             ticks: FixedTicks::new(1.0 / f64::from(HZ), 6),
-            picking: false,
+            picking: None,
             toys: [sim.toys(), sim.toys()],
             sim,
         }
@@ -256,9 +250,16 @@ impl Session {
                     false => Stage::Choose,
                 });
             }
-            Action::Games => {
-                self.picking = !self.picking;
+            Action::Games | Action::Levels | Action::Page(_) => {
+                let on = self.record.next_level();
+                self.picking = Board::after(self.picking, action, self.mode, on);
                 self.stage_age = 0.0;
+            }
+            Action::Next => {
+                if let Some(next) = self.mode.next_level() {
+                    self.mode = next;
+                    self.begin(Stage::Play);
+                }
             }
             Action::Measure => self.cost = Some(bench::measure()),
         }
@@ -266,7 +267,7 @@ impl Session {
 
     fn begin(&mut self, stage: Stage) {
         self.stage = stage;
-        self.picking = false;
+        self.picking = None;
         self.run = self.run.wrapping_add(1);
         self.stage_age = 0.0;
         self.count = 0.0;
@@ -286,9 +287,9 @@ impl Session {
 
     /// Puts new marbles at the start, one of each of these colours.
     pub(crate) fn seat(&mut self, colors: &[usize]) {
-        self.sim = match self.mode {
-            Mode::Race(map) => Sim::on(map, colors.len()),
-            Mode::Knockout => Sim::arena(colors.len(), None),
+        self.sim = match self.mode.course() {
+            Some(course) => Sim::along(course, colors.len()),
+            None => Sim::arena(colors.len(), None),
         };
         self.seats = (colors.iter().enumerate())
             .map(|(i, c)| Seat::new(*c, self.sim.marble(i)))
@@ -319,8 +320,8 @@ impl Session {
     }
 
     /// How the player alone here is doing, the way they steer.
-    pub fn own_tally(&self) -> &Tally {
-        &self.tally[self.mode.map() as usize][self.steering()]
+    pub fn own_tally(&self) -> Tally {
+        self.record.tally(self.mode, self.steering())
     }
 
     fn steering(&self) -> usize {
@@ -380,8 +381,8 @@ impl Session {
         }
     }
 
-    pub fn tally(&self, steer: Steer) -> &Tally {
-        &self.tally[self.mode.map() as usize][steer as usize]
+    pub fn tally(&self, steer: Steer) -> Tally {
+        self.record.tally(self.mode, steer as usize)
     }
 
     /// A marble as it is now, between two ticks.
@@ -519,7 +520,8 @@ impl Session {
         let waiting = race && self.is_solo() && self.sim.state(0).started.is_none();
         self.sim.step(&commands);
         if waiting && self.sim.state(0).started.is_some() {
-            self.tally[self.mode.map() as usize][self.steering()].runs += 1;
+            let way = self.steering();
+            self.record.tally_mut(self.mode, way).runs += 1;
         }
         for (i, seat) in self.seats.iter_mut().enumerate() {
             seat.marble = [seat.marble[1], self.sim.marble(i)];
@@ -644,7 +646,7 @@ impl Session {
                 }
                 let time = self.sim.state(0).clock();
                 let steering = self.steering();
-                let t = &mut self.tally[self.mode.map() as usize][steering];
+                let t = self.record.tally_mut(self.mode, steering);
                 t.finishes += 1;
                 self.best_yet = t.best.is_none_or(|b| time < b);
                 if self.best_yet {

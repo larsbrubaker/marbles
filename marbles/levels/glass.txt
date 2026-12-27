@@ -1,0 +1,267 @@
+name Mind the Panes
+world glass
+road 5 0.4
+bridge 10 0.3
+road 4 0.5
+pegs 9 0.6
+west
+glass 9 0.4
+pegs 7 0.8
+down
+road 4 0.3
+glass 6 0.2
+bridge 8 0.3
+west
+road 4 0.3
+glass 5 0.4
+down
+pegs 9 0.6
+bridge 8 0.3
+pegs 11 0.8
+rest
+
+name The Hothouse
+world glass
+road 5 0.4
+glass 8 0.2
+bridge 9 0.3
+road 4 0.3
+west
+pegs 9 0.6
+road 7 0.3
+down
+bridge 10 0.3
+glass 6 0.2
+pegs 11 0.6
+east
+glass 6 0.4
+pegs 9 0.6
+down
+road 6 0.7
+bridge 8 0.3
+road 6 0.3
+east
+pegs 9 0.6
+bridge 6 0.3
+
+name Slip and Slide
+world glass
+road 5 0.4
+pegs 9 0.6
+steps 2
+glass 9 0.2
+east
+road 7 0.7
+bridge 6 0.3
+down
+road 8 0.5
+bridge 6 0.3
+steps 4
+west
+pegs 7 0.6
+glass 8 0.2
+down
+road 8 0.5
+bridge 6 0.3
+pegs 7 0.8
+east
+glass 8 0.2
+steps 3
+down
+road 8 0.7
+glass 6 0.4
+pegs 11 0.6
+rest
+
+name Dew Point
+world glass
+road 5 0.4
+bridge 6 0.3
+glass 8 0.2
+steps 4
+east
+pegs 7 0.8
+road 8 0.5
+down
+pegs 7 0.6
+road 8 0.5
+glass 7 0.4
+east
+bridge 9 0.3
+steps 2
+down
+pegs 7 0.6
+steps 4
+road 7 0.7
+east
+glass 6 0.4
+bridge 6 0.3
+down
+pegs 9 0.8
+steps 4
+glass 8 0.2
+west
+bridge 10 0.3
+road 4 0.7
+
+name Glass Bridges
+world glass
+road 5 0.4
+bridge 8 0.3
+sweeper
+road 5 0.3
+west
+steps 2
+pegs 7 0.6
+down
+glass 9 0.4
+road 7 0.5
+pegs 9 0.6
+east
+road 4 0.3
+bridge 6 0.3
+down
+road 7 0.5
+steps 4
+sweeper
+east
+glass 6 0.4
+road 4 0.7
+down
+glass 7 0.4
+steps 4
+road 8 0.5
+west
+sweeper
+pegs 11 0.6
+down
+bridge 10 0.3
+steps 3
+bridge 8 0.3
+rest
+
+name Hall of Ferns
+world glass
+road 5 0.4
+pegs 11 0.8
+road 6 0.3
+sweeper
+east
+glass 5 0.2
+bridge 8 0.3
+down
+steps 2
+road 8 0.7
+steps 3
+west
+road 8 0.7
+pegs 7 0.6
+down
+sweeper
+road 6 0.5
+bridge 10 0.3
+west
+glass 9 0.2
+bridge 6 0.3
+down
+pegs 9 0.8
+steps 2
+glass 5 0.4
+east
+road 4 0.7
+sweeper
+down
+road 8 0.7
+steps 2
+road 8 0.7
+east
+pegs 9 0.8
+bridge 6 0.3
+
+name Clear Sailing
+world glass
+road 5 0.4
+glass 7 0.2
+road 5 0.5
+steps 3
+east
+road 7 0.3
+bridge 7 0.3
+down
+pegs 7 0.8
+cut 8 0.6
+sweeper
+west
+pegs 9 0.8
+road 6 0.7
+down
+bridge 8 0.3
+road 8 0.7
+steps 4
+east
+sweeper
+glass 9 0.4
+down
+cut 7 0.6
+pegs 9 0.6
+glass 6 0.4
+east
+sweeper
+road 7 0.5
+down
+steps 3
+cut 9 0.6
+road 4 0.7
+west
+bridge 6 0.3
+road 5 0.3
+down
+glass 8 0.2
+pegs 11 0.6
+sweeper
+rest
+
+name The Crystal Palace
+world glass
+road 5 0.4
+steps 3
+bridge 6 0.3
+cut 9 0.6
+east
+pegs 9 0.8
+road 8 0.7
+down
+glass 6 0.2
+road 4 0.3
+sweeper
+west
+pegs 7 0.6
+road 5 0.7
+down
+cut 8 0.6
+steps 3
+glass 9 0.2
+east
+road 5 0.5
+bridge 7 0.3
+down
+sweeper
+cut 8 0.6
+road 7 0.3
+east
+bridge 10 0.3
+road 5 0.5
+down
+steps 2
+pegs 9 0.6
+glass 6 0.2
+west
+sweeper
+pegs 7 0.8
+down
+steps 3
+road 4 0.5
+bridge 10 0.3
+west
+glass 5 0.4
+sweeper

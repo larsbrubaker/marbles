@@ -9,8 +9,8 @@ use gfg_toy::{Ball, Material, Toy, ToyRenderer};
 use glam::{Vec2, Vec3};
 
 use crate::arena_look::{self, ArenaSet};
-use crate::course::MARBLE_R;
-use crate::course_look::CourseSet;
+use crate::course::{Map, MARBLE_R};
+use crate::course_set::CourseSet;
 use crate::hud;
 use crate::mode::Mode;
 use crate::pad::Pad;
@@ -25,6 +25,8 @@ pub(crate) const FOV: f32 = 32.0;
 const HALF_WIDTH: f32 = 3.6;
 /// The coral floor, below anywhere a marble falls before it is put back.
 pub(crate) const FLOOR: f32 = -3.0;
+/// The furthest below what is looked at that it is ever seen.
+const DEEP: f32 = 11.0;
 
 /// The players' colours, sRGB: the order seats are taken in.
 pub const COLORS: [u32; 8] = [
@@ -97,11 +99,21 @@ impl Set {
         self.held.get_or_insert_with(|| Pad::new(renderer));
     }
 
-    /// Has the place `mode` is played in ready, and only that one.
-    pub fn go_to(&mut self, mode: Mode, renderer: &mut ToyRenderer) {
-        let here = match (&self.place, mode) {
-            (Some(Place::Course(c)), Mode::Race(map)) => c.map == map,
-            (Some(Place::Arena(_)), Mode::Knockout) => true,
+    /// Has the place `session` is played in ready, as much of it as anyone is near, and only that.
+    pub fn go_to(&mut self, session: &Session, renderer: &mut ToyRenderer) {
+        let near = || {
+            let seats = session.seats.iter().map(|s| s.focus);
+            let eye = session.eye.map(|e| e.target);
+            // An empty lobby looks at the start.
+            let start = session.seats.is_empty().then(|| session.sim.start(0, 1));
+            seats.chain(eye).chain(start)
+        };
+        let here = match (&mut self.place, session.mode.course()) {
+            (Some(Place::Course(c)), Some(course)) if c.is(course) => {
+                c.stream(near(), renderer);
+                true
+            }
+            (Some(Place::Arena(_)), None) => true,
             _ => false,
         };
         if here {
@@ -113,9 +125,13 @@ impl Set {
             None => Vec::new(),
         };
         old.into_iter().for_each(|m| renderer.remove(m));
-        self.place = Some(match mode {
-            Mode::Race(map) => Place::Course(CourseSet::new(map, renderer)),
-            Mode::Knockout => Place::Arena(ArenaSet::new(renderer)),
+        self.place = Some(match session.mode.course() {
+            Some(course) => {
+                let mut set = CourseSet::new(course, renderer);
+                set.stream(near(), renderer);
+                Place::Course(set)
+            }
+            None => Place::Arena(ArenaSet::new(renderer)),
         });
     }
 
@@ -142,7 +158,7 @@ pub fn build(renderer: &mut ToyRenderer, font: &Font) -> Set {
 pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) -> Toy {
     let dim = 1.0 - hud::dim(session) * f32::from(alone);
     let mut toy = match session.mode {
-        Mode::Race(_) => scene(session, set, session.seats[who].focus, size, dim),
+        Mode::Race(_) | Mode::Level(_) => scene(session, set, session.seats[who].focus, size, dim),
         Mode::Knockout => arena_look::toy(session, set, size, Vec2::ZERO, dim),
     };
     toy.overlay =
@@ -150,9 +166,10 @@ pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) ->
     toy
 }
 
-/// The whole course at once, and everyone on it: for a part of a split screen nobody plays in.
+/// The whole course at once, and everyone on it, or of a long level what is round whoever leads:
+/// for a part of a split screen nobody plays in.
 pub fn overview(session: &Session, set: &Set, size: Vec2) -> Toy {
-    let course = session.mode.map().course();
+    let course = session.mode.course().unwrap_or(Map::Timber.course());
     let (low, high) = (course.checkpoints)
         .iter()
         .map(|c| c.at)
@@ -160,7 +177,12 @@ pub fn overview(session: &Session, set: &Set, size: Vec2) -> Toy {
         .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), at| {
             (low.min(at), high.max(at))
         });
-    let middle = (low + high) / 2.0;
+    let checkpoint = |i: &usize| session.sim.state(*i).checkpoint;
+    let leader = (0..session.seats.len()).max_by_key(checkpoint);
+    let middle = match (session.mode, leader) {
+        (Mode::Level(_), Some(i)) => session.seats[i].focus,
+        _ => (low + high) / 2.0,
+    };
     let mut toy = scene(session, set, middle, size, 1.0);
     let c = &mut toy.camera;
     c.eye = middle + (c.eye - middle) * OVERVIEW;
@@ -189,6 +211,9 @@ pub fn scene(session: &Session, set: &Set, focus: Vec3, size: Vec2, dim: f32) ->
     let wide =
         (camera.eye.distance(camera.target) * (camera.fov_y / 2.0).tan() * aspect.max(1.0) * 1.9)
             .clamp(11.0, 26.0);
+    // A long level starts high over the floor it ends on. The floor comes up to be seen under it,
+    // as far down as a short course's is, and sinks with the marble.
+    let floor = FLOOR.max(camera.target.z - DEEP);
     Toy {
         camera,
         focus: camera.target,
@@ -196,6 +221,8 @@ pub fn scene(session: &Session, set: &Set, focus: Vec3, size: Vec2, dim: f32) ->
         parts,
         balls,
         background: srgb(map.course().look.back) * dim,
+        floor,
+        fade: (floor + 4.5, floor + 0.4),
         ..light(dim)
     }
 }
@@ -209,7 +236,7 @@ pub(crate) fn light(dim: f32) -> Toy {
         sky: Vec3::new(0.42, 0.42, 0.46) * dim,
         background: srgb(CORAL) * dim,
         floor: FLOOR,
-        fade: (1.5, -2.6),
+        fade: (FLOOR + 4.5, FLOOR + 0.4),
         focus: Vec3::ZERO,
         reach: 11.0,
         parts: Vec::new(),
@@ -260,8 +287,10 @@ mod tests {
         let mut most = 0;
         let mut all = letters;
         let mut first = 0;
+        let mut session = Session::new();
         for mode in Mode::ALL {
-            set.go_to(mode, &mut renderer);
+            session.act(crate::run::Action::Mode(mode));
+            set.go_to(&session, &mut renderer);
             let held = renderer.mesh_bytes();
             println!("{}: {} KB", mode.name(), (held - letters) / 1024);
             most = most.max(held);
@@ -274,7 +303,8 @@ mod tests {
         println!("letters {} KB, all {} KB", letters / 1024, all / 1024);
         assert!(most < all / 2, "{most} held of {all}");
         // Back where it began, nothing is left behind.
-        set.go_to(Mode::ALL[0], &mut renderer);
+        session.act(crate::run::Action::Mode(Mode::ALL[0]));
+        set.go_to(&session, &mut renderer);
         assert_eq!(renderer.mesh_bytes(), first);
     }
 }

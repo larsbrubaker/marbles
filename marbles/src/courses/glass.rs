@@ -66,7 +66,7 @@ pub fn course() -> Course {
             .collect(),
         ring: p(20.0, -10.0, 4.55),
         toys: Vec::new(),
-        bridge: None,
+        bridges: Vec::new(),
         gears: Vec::new(),
         lines: vec![SAFE, BOLD],
         look: Look {

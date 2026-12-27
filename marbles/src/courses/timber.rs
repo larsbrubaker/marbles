@@ -1,25 +1,10 @@
 //! Timber Run, the first course: wood grips, and every idea is met once. The layout is the design
 //! plan's (its Blender source is GreatFriendsGames/Docs/marbles/source/first-course.py), adjusted
 //! so that roads meet edge to edge.
-//!
-//! The rope bridge is one smooth sagging road here; its planks are only drawn. It does not sway.
 
 use glam::Vec3;
 
 use crate::course::*;
-
-const BRIDGE_PIECES: u32 = 15;
-
-/// The bridge's surface `t` of the way across (0 to 1): a rope's sag and a gentle fall. The sag
-/// is a parabola, not a sine, so every machine computes the same heights.
-pub fn bridge(t: f32) -> Vec3 {
-    let (y0, y1) = (11.8, 4.6);
-    p(
-        -6.2,
-        y0 + (y1 - y0) * t,
-        2.3 - 2.0 * t * (1.0 - t) - 0.3 * t,
-    )
-}
 
 pub fn course() -> Course {
     let mut roads = vec![
@@ -41,10 +26,12 @@ pub fn course() -> Course {
         // The finish.
         deck(-6.2, 1.5, 2.0, 6.4, 6.2),
     ];
-    for i in 0..BRIDGE_PIECES {
-        let at = |k: u32| bridge(k as f32 / BRIDGE_PIECES as f32);
-        roads.push(ramp(at(i), at(i + 1), BRIDGE_WIDE, Kind::Bridge));
-    }
+    let bridge = Bridge {
+        a: p(-6.2, 11.8, 2.3),
+        b: p(-6.2, 4.6, 2.0),
+        sag: 0.5,
+    };
+    roads.extend(bridge.roads());
     let mut rails = Vec::new();
     let mut line = |points: &[Vec3]| {
         rails.extend(points.windows(2).map(|w| Rail { a: w[0], b: w[1] }));
@@ -133,7 +120,7 @@ pub fn course() -> Course {
             phase: 0,
             side: false,
         }],
-        bridge: Some(bridge),
+        bridges: vec![bridge],
         gears: vec![p(5.6, 6.6, 3.4)],
         lines: vec![SAFE, PLANK],
         look: Look {

@@ -186,7 +186,7 @@ impl Pose {
 pub struct Saved {
     tick: u32,
     /// Where it was: a tick of one course means nothing on another.
-    map: Option<Map>,
+    course: Option<&'static Course>,
     states: Vec<State>,
     floor: Option<Floor>,
     world: Vec<u8>,
@@ -248,7 +248,11 @@ impl Sim {
 
     /// `players` marbles on a course's start deck: one in the middle, or rows of four.
     pub fn on(map: Map, players: usize) -> Sim {
-        let course = map.course();
+        Sim::along(map.course(), players)
+    }
+
+    /// `players` marbles at the start of this course, which may be a level's (`level`).
+    pub fn along(course: &'static Course, players: usize) -> Sim {
         let mut world = empty_world();
         let ground = create_body(&mut world, &default_body_def());
         let mesh = create_mesh(&roads::mesh(course), None).expect("the roads make a mesh");
@@ -709,7 +713,7 @@ impl Sim {
         serialize_world(&self.world, &mut buffer, &mut shapes);
         Saved {
             tick: self.tick,
-            map: self.course.map(|c| c.map),
+            course: self.course,
             states: self.marbles.iter().map(|m| m.state).collect(),
             floor: self.floor.clone(),
             world: buffer.data,
@@ -719,8 +723,8 @@ impl Sim {
 
     /// Goes back to `saved`. False, with nothing changed, if it cannot be read.
     pub fn restore(&mut self, saved: &Saved) -> bool {
-        let here = self.course.map(|c| c.map);
-        if saved.states.len() != self.marbles.len() || saved.map != here {
+        let place = |c: Option<&'static Course>| c.map(std::ptr::from_ref);
+        if saved.states.len() != self.marbles.len() || place(saved.course) != place(self.course) {
             return false;
         }
         let mut slots = saved.shapes.to_slots();

@@ -46,6 +46,28 @@ impl Map {
         }
     }
 
+    /// What a level's file calls its world.
+    pub fn world(self) -> &'static str {
+        match self {
+            Map::Timber => "timber",
+            Map::Tin => "tin",
+            Map::Flipper => "flipper",
+            Map::Glass => "glass",
+            Map::Jelly => "jelly",
+        }
+    }
+
+    /// What its world is called over the levels in it.
+    pub fn world_name(self) -> &'static str {
+        match self {
+            Map::Timber => "TIMBER",
+            Map::Tin => "TIN",
+            Map::Flipper => "FLIPPERS",
+            Map::Glass => "GLASS",
+            Map::Jelly => "JELLY",
+        }
+    }
+
     /// The rule of its world.
     pub fn rule(self) -> &'static str {
         match self {
@@ -87,8 +109,7 @@ pub struct Course {
     /// The middle of the finish ring; it faces along y and is passed toward -y.
     pub ring: Vec3,
     pub toys: Vec<Toy>,
-    /// The surface of a rope bridge, 0 to 1 of the way across, to hang its ropes by.
-    pub bridge: Option<fn(f32) -> Vec3>,
+    pub bridges: Vec<Bridge>,
     /// Where big gears turn, for show.
     pub gears: Vec<Vec3>,
     /// The safe way, then the bold one.
@@ -96,7 +117,30 @@ pub struct Course {
     pub look: Look,
 }
 
+/// A rope bridge: one smooth sagging road, whose planks are only drawn. It does not sway.
+#[derive(Clone, Copy, Debug)]
+pub struct Bridge {
+    pub a: Vec3,
+    pub b: Vec3,
+    pub sag: f32,
+}
+
+impl Bridge {
+    /// Its surface `t` of the way across (0 to 1). The sag is a parabola, so every machine
+    /// computes the same heights.
+    pub fn at(&self, t: f32) -> Vec3 {
+        self.a + (self.b - self.a) * t - Vec3::Z * (4.0 * self.sag * t * (1.0 - t))
+    }
+
+    pub fn roads(&self) -> impl Iterator<Item = Road> + '_ {
+        const PIECES: u32 = 15;
+        let at = |i: u32| self.at(i as f32 / PIECES as f32);
+        (0..PIECES).map(move |i| ramp(at(i), at(i + 1), BRIDGE_WIDE, Kind::Bridge))
+    }
+}
+
 /// The colours of its world.
+#[derive(Clone, Copy, Debug)]
 pub struct Look {
     pub top: Top,
     pub blocks: [u32; 3],

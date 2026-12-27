@@ -1,0 +1,267 @@
+name Wobble
+world jelly
+road 5 0.4
+bumpers 9 0.8
+gap
+jelly
+west
+road 5 0.5
+gap
+down
+jelly
+road 5 0.3
+bumpers 7 0.6
+west
+jelly
+gap
+down
+bumpers 9 0.6
+road 4 0.7
+bumpers 9 0.8
+rest
+
+name Hop to It
+world jelly
+road 5 0.4
+gap
+road 5 0.7
+bumpers 11 0.8
+west
+jelly
+bumpers 9 0.8
+down
+gap
+jelly
+road 5 0.3
+east
+jelly
+road 4 0.3
+down
+gap
+bumpers 11 0.8
+gap
+east
+bumpers 7 0.6
+jelly
+
+name The Trifle
+world jelly
+road 5 0.4
+steps 2
+jelly
+gap
+east
+bumpers 11 0.8
+road 8 0.5
+down
+steps 2
+road 8 0.5
+gap
+west
+jelly
+bumpers 11 0.8
+down
+jelly
+road 7 0.3
+gap
+west
+bumpers 11 0.6
+steps 2
+down
+jelly
+steps 2
+bumpers 7 0.6
+rest
+
+name Sugar Rush
+world jelly
+road 5 0.4
+jelly
+gap
+road 6 0.7
+west
+bumpers 11 0.6
+steps 3
+down
+road 5 0.7
+steps 2
+gap
+east
+bumpers 11 0.6
+jelly
+down
+gap
+steps 4
+bumpers 9 0.6
+east
+jelly
+road 4 0.5
+down
+jelly
+gap
+road 6 0.5
+west
+bumpers 11 0.8
+steps 2
+
+name Pier Pressure
+world jelly
+road 5 0.4
+road 8 0.5
+gap
+bumpers 11 0.8
+east
+road 7 0.7
+bridge 6 0.3
+down
+jelly
+steps 3
+road 4 0.3
+east
+gap
+steps 2
+down
+bumpers 11 0.6
+road 8 0.5
+jelly
+east
+bridge 6 0.3
+road 8 0.3
+down
+bumpers 7 0.6
+gap
+bridge 9 0.3
+west
+steps 3
+jelly
+down
+road 8 0.3
+jelly
+road 8 0.3
+rest
+
+name Sprinkles
+world jelly
+road 5 0.4
+road 5 0.3
+steps 2
+road 8 0.3
+east
+bridge 6 0.3
+jelly
+down
+gap
+bumpers 11 0.6
+bridge 6 0.3
+west
+jelly
+bumpers 11 0.6
+down
+gap
+road 7 0.3
+steps 3
+west
+road 7 0.7
+bumpers 7 0.6
+down
+road 8 0.7
+gap
+road 6 0.3
+east
+bridge 6 0.3
+steps 2
+down
+jelly
+gap
+road 4 0.7
+west
+jelly
+road 4 0.3
+
+name Double Helping
+world jelly
+road 5 0.4
+gap
+steps 4
+road 7 0.5
+east
+jelly
+road 7 0.3
+down
+bumpers 7 0.8
+bridge 7 0.3
+shuttle 7
+west
+road 7 0.7
+steps 3
+down
+gap
+jelly
+road 4 0.5
+west
+shuttle 8
+bumpers 11 0.8
+down
+bridge 6 0.3
+road 6 0.3
+jelly
+east
+bumpers 7 0.6
+gap
+down
+bridge 9 0.3
+steps 4
+road 7 0.7
+west
+shuttle 9
+steps 2
+down
+jelly
+shuttle 9
+road 8 0.7
+rest
+
+name The Whole Dessert
+world jelly
+road 5 0.4
+road 7 0.7
+gap
+shuttle 9
+west
+jelly
+bridge 8 0.3
+down
+steps 3
+bumpers 7 0.8
+road 5 0.5
+west
+steps 3
+jelly
+down
+bumpers 7 0.8
+shuttle 9
+road 4 0.5
+east
+gap
+road 5 0.3
+down
+bridge 6 0.3
+road 4 0.5
+bridge 9 0.3
+east
+steps 4
+road 5 0.3
+down
+shuttle 8
+bumpers 9 0.6
+gap
+east
+jelly
+shuttle 7
+down
+jelly
+bridge 10 0.3
+road 5 0.7
+east
+steps 2
+road 7 0.5

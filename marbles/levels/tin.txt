@@ -1,0 +1,267 @@
+name Clock In
+world tin
+road 5 0.4
+belt 6 0.3 2.5
+road 6 0.7
+sweeper
+east
+shuttle 7
+sweeper
+down
+shuttle 8
+road 8 0.7
+belt 7 0.3 2
+east
+shuttle 9
+road 5 0.7
+down
+belt 7 0.3 2.5
+sweeper
+shuttle 9
+rest
+
+name The Moving Floor
+world tin
+road 5 0.4
+road 7 0.3
+belt 8 0.3 3
+sweeper
+west
+shuttle 8
+road 5 0.7
+down
+shuttle 8
+sweeper
+belt 9 0.3 2
+west
+shuttle 8
+sweeper
+down
+belt 7 0.3 2.5
+road 7 0.3
+belt 6 0.3 2
+east
+sweeper
+road 6 0.7
+
+name Round and Round
+world tin
+road 5 0.4
+belt 7 0.3 2
+road 6 0.5
+sweeper
+east
+hammer 8 0.6
+shuttle 8
+down
+sweeper
+shuttle 7
+hammer 7 0.6
+west
+road 7 0.3
+belt 6 0.3 2
+down
+shuttle 8
+hammer 8 0.6
+sweeper
+east
+road 5 0.5
+belt 7 0.3 2.5
+down
+sweeper
+road 8 0.7
+shuttle 8
+rest
+
+name Ferry Works
+world tin
+road 5 0.4
+sweeper
+shuttle 9
+belt 8 0.3 2
+east
+road 7 0.7
+hammer 9 0.6
+down
+shuttle 7
+belt 6 0.3 2.5
+sweeper
+east
+hammer 9 0.6
+road 5 0.5
+down
+belt 6 0.3 2
+road 4 0.7
+shuttle 9
+east
+hammer 8 0.6
+sweeper
+down
+belt 6 0.3 2
+road 5 0.3
+shuttle 9
+east
+sweeper
+hammer 8 0.6
+
+name Against the Grain
+world tin
+road 5 0.4
+belt 6 0.3 2
+belt 6 0.5 -1.2
+shuttle 8
+east
+sweeper
+road 6 0.3
+down
+hammer 8 0.6
+road 7 0.7
+belt 7 0.3 2.5
+west
+hammer 9 0.6
+sweeper
+down
+road 6 0.7
+belt 5 0.5 -1.2
+shuttle 9
+west
+road 7 0.5
+belt 8 0.3 3
+down
+road 8 0.3
+belt 6 0.5 -1.2
+road 6 0.7
+east
+shuttle 7
+sweeper
+down
+hammer 7 0.6
+belt 6 0.5 -1.2
+shuttle 9
+rest
+
+name Night Shift
+world tin
+road 5 0.4
+hammer 8 0.6
+road 4 0.5
+belt 5 0.5 -1.2
+east
+belt 6 0.3 2
+road 6 0.7
+down
+shuttle 7
+sweeper
+belt 6 0.5 -1.2
+east
+hammer 7 0.6
+belt 9 0.3 2
+down
+road 6 0.5
+sweeper
+road 6 0.7
+east
+shuttle 7
+sweeper
+down
+belt 6 0.5 -1.2
+hammer 9 0.6
+belt 8 0.3 2
+west
+road 6 0.7
+shuttle 9
+down
+road 8 0.3
+sweeper
+road 7 0.3
+east
+hammer 9 0.6
+belt 7 0.3 2
+
+name Overtime
+world tin
+road 5 0.4
+pegs 7 0.6
+sweeper
+belt 5 0.5 -1.2
+west
+hammer 8 0.6
+road 6 0.5
+down
+shuttle 7
+road 6 0.5
+belt 9 0.3 3
+east
+belt 5 0.5 -1.2
+belt 9 0.3 2.5
+down
+road 4 0.5
+sweeper
+pegs 7 0.6
+west
+road 4 0.5
+hammer 9 0.6
+down
+shuttle 7
+belt 6 0.5 -1.2
+shuttle 7
+east
+belt 6 0.3 2
+hammer 7 0.6
+down
+sweeper
+road 7 0.5
+pegs 7 0.6
+west
+road 6 0.5
+pegs 11 0.8
+down
+belt 7 0.5 -1.2
+hammer 9 0.6
+belt 7 0.3 2
+rest
+
+name The Whole Factory
+world tin
+road 5 0.4
+sweeper
+belt 7 0.3 3
+hammer 8 0.6
+east
+pegs 11 0.8
+shuttle 9
+down
+belt 7 0.5 -1.2
+road 8 0.5
+road 5 0.5
+west
+road 5 0.7
+road 4 0.3
+down
+road 8 0.5
+road 7 0.5
+road 7 0.3
+east
+road 8 0.5
+road 5 0.7
+down
+road 8 0.5
+road 7 0.5
+road 7 0.3
+west
+road 5 0.3
+road 6 0.5
+down
+road 5 0.7
+road 5 0.3
+road 7 0.3
+east
+road 4 0.5
+road 8 0.7
+down
+road 7 0.7
+road 8 0.3
+road 7 0.5
+east
+road 6 0.3
+road 5 0.3

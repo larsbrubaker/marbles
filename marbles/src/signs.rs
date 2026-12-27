@@ -514,9 +514,9 @@ fn buttons(
     still: &dyn Fn(usize) -> Stand,
 ) {
     let size = f.size;
-    if session.picking {
+    if let Some(board) = session.picking {
         let age = session.stage_age;
-        return crate::picker::over(signs, parts, size, session.mode, age, true);
+        return crate::picker::over(signs, parts, size, board, session.mode, age, true);
     }
     let u = f.unit() * hud::unit(size);
     let age = session.stage_age;
@@ -568,13 +568,14 @@ fn buttons(
                     Stand::STILL
                 });
             }
-            Action::Together | Action::Games => {
+            Action::Together | Action::Games | Action::Next => {
                 let grow = ease::pop((age - 0.7) / 0.5);
                 if grow < 0.01 {
                     continue;
                 }
                 let (text, tint) = match b.action {
                     Action::Games => ("ALL GAMES", CREAM),
+                    Action::Next => ("NEXT LEVEL", GOLD),
                     _ => ("USE PHONES", GOLD),
                 };
                 signs.tile(parts, b, f, tint, Quat::IDENTITY, grow);
@@ -584,7 +585,7 @@ fn buttons(
                 let at = f.toward(middle - Vec3::Z * big * 0.36, 0.1);
                 signs.write(parts, text, &line(at, big, tint, PLUM), still);
             }
-            Action::Measure | Action::Go | Action::Mode(_) => {}
+            Action::Measure | Action::Go | Action::Mode(_) | Action::Levels | Action::Page(_) => {}
         }
     }
     if session.stage == Stage::Choose {

@@ -136,7 +136,7 @@ impl Game {
                 let mut session = Session::with(players);
                 let mode = text(v, "mode").to_uppercase();
                 if !mode.is_empty() {
-                    let found = Mode::ALL.into_iter().find(|m| m.name() == mode);
+                    let found = (0..).map_while(Mode::of).find(|m| m.name() == mode);
                     session.act(Action::Mode(found.ok_or(format!("no game {mode:?}"))?));
                 }
                 if v.get("menu").and_then(Value::as_bool) != Some(true) {

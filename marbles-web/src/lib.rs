@@ -14,9 +14,11 @@ mod browser {
 
     use agg_gui::App;
     use agg_gui_web_shell::{
-        start, Frame, RedrawPolicy, WebShellConfig, WebShellError, WebShellHost,
+        start, Frame, LocalStorageSettings, RedrawPolicy, SettingsAutoSave, WebShellConfig,
+        WebShellError, WebShellHost,
     };
     use marbles::controller::Controller;
+    use marbles::record::Record;
     use marbles::run::Hit;
     use marbles::view::{RollView, Shared, Site, State};
     use wasm_bindgen::prelude::*;
@@ -31,6 +33,7 @@ mod browser {
         state: Shared,
         speaker: Rc<RefCell<Option<Speaker>>>,
         last: Option<Instant>,
+        saver: SettingsAutoSave<LocalStorageSettings>,
     }
 
     impl WebShellHost for Host {
@@ -41,6 +44,9 @@ mod browser {
                 .map_or(0.0, |l| now.duration_since(l).as_secs_f32());
             self.last = Some(now);
             let mut heard = self.state.borrow_mut().advance(dt);
+            if heard.hits.contains(&Hit::Finish) {
+                self.save();
+            }
             if self.state.borrow().controller.is_some() {
                 buzz(&heard.hits);
                 // Every knock from the big screen and eight phones would be a racket.
@@ -49,6 +55,18 @@ mod browser {
             if let Some(speaker) = self.speaker.borrow().as_ref() {
                 speaker.play(&heard);
             }
+        }
+
+        fn on_page_hide(&mut self, _app: &mut App) {
+            self.save();
+        }
+    }
+
+    impl Host {
+        /// Keeps the levels finished and the best times for the next visit.
+        fn save(&mut self) {
+            let state = self.state.borrow();
+            self.saver.flush(|| state.session.record.text());
         }
     }
 
@@ -136,6 +154,10 @@ mod browser {
         let window = web_sys::window().ok_or("no window")?;
         let state = State::share();
         settle(&state, &window)?;
+        let (saver, kept) = SettingsAutoSave::new(LocalStorageSettings::new("marbles.record"));
+        if let Some(kept) = kept {
+            state.borrow_mut().session.record = Record::read(&kept);
+        }
         let speaker = Rc::new(RefCell::new(None));
 
         let (in_tap, wanted) = (Rc::clone(&speaker), Rc::clone(&state));
@@ -169,6 +191,7 @@ mod browser {
                 state,
                 speaker,
                 last: None,
+                saver,
             };
             Ok::<_, WebShellError>((app, host))
         })
