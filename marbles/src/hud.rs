@@ -285,6 +285,11 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
     let u = unit(size);
     let cx = size.x / 2.0;
     if session.mode == Mode::Knockout {
+        if !session.party && session.gremlin(0).is_some() {
+            let y = size.y * if size.x > size.y { 0.10 } else { 0.80 };
+            let how = "Steer your gremlin, press for its trick";
+            banner(ctx, how, cx, y, (size.x / 26.0).min(15.0 * u), PAPER);
+        }
         // Which marble is theirs, while they find it.
         if session.is_solo() && session.sim.state(0).clock() < 90 && session.bout.scores[0] == 0 {
             let who = format!("You are {}", NAMES[session.seats[0].color % 8]);

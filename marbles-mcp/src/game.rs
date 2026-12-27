@@ -354,6 +354,9 @@ impl Game {
                     "bot": s.seats[i].bot,
                     "score": s.bout.scores.get(i),
                     "out": st.out,
+                    "gremlin": s.sim.gremlin(i).map(|g| json!({
+                        "at": g.at.to_array(), "trick": g.trick.name(), "ready": g.is_ready(),
+                    })),
                     "away": s.seats[i].away,
                     "at": round(s.sim.marble(i).at),
                     "velocity": round(s.sim.velocity(i)),

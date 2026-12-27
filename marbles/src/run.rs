@@ -12,6 +12,7 @@ use crate::arena;
 use crate::bench::{self, Cost};
 use crate::bot;
 use crate::course::MARBLE_R;
+use crate::gremlin::{Gremlin, Trick, REST};
 use crate::hands::{Finger, Hands, Steer};
 use crate::knockout::Bout;
 use crate::look;
@@ -412,7 +413,17 @@ impl Session {
     }
 
     /// How far a burst is wound up, 0 to 1.
+    /// The gremlin `who` has in hand: none once the round is won.
+    pub fn gremlin(&self, who: usize) -> Option<&Gremlin> {
+        let live = self.stage == Stage::Play && !self.bout.is_over();
+        self.sim.gremlin(who).filter(|_| live)
+    }
+
     pub fn wound(&self, who: usize) -> f32 {
+        // A gremlin's button fills up as it rests.
+        if let Some(g) = self.gremlin(who) {
+            return g.rested as f32 / REST as f32;
+        }
         self.sim.state(who).wind as f32 / WIND_UP as f32
     }
 
@@ -513,6 +524,8 @@ impl Session {
             .iter()
             .enumerate()
             .map(|(i, s)| match (playing, s.bot) {
+                // Once a round is won nobody meddles with its winner.
+                (true, _) if self.bout.is_over() && self.sim.state(i).out => Command::default(),
                 (true, true) => bot::command(&self.sim, i),
                 (true, false) => Command::new(look::to_world(s.hand.0), s.hand.1),
                 (false, _) => Command::default(),
@@ -606,6 +619,17 @@ impl Session {
             }
             // `on_event` has had it.
             Event::Out(_) => {}
+            Event::Trick(trick, at) => {
+                sound.hits.push(match trick {
+                    Trick::Bump => Hit::Burst(1.0),
+                    Trick::Grease => Hit::Burst(0.0),
+                    Trick::Drop => Hit::Knock(0.4),
+                });
+                if trick == Trick::Bump {
+                    let (speed, age) = (8.0, 0.0);
+                    self.sparks.push(Spark { at, speed, age });
+                }
+            }
             Event::Met(at, speed) => {
                 if speed > HARD {
                     self.sparks.push(Spark {

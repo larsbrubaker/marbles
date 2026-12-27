@@ -58,6 +58,8 @@ pub struct Signs {
     pub star: MeshId,
     tiles: [Tile; 4],
     pub ring: MeshId,
+    /// The same ring in lacquer, to be any colour.
+    pub hoop: MeshId,
     pub cap: MeshId,
     pub knob: MeshId,
 }
@@ -189,6 +191,7 @@ impl Signs {
                 maple: renderer.add(inset(own.x, own.y)),
             }),
             ring: renderer.add(turned(&collar, brass)),
+            hoop: renderer.add(turned(&collar, (Material::Lacquer, Vec3::ONE))),
             cap: renderer.add(turned(&dome, (Material::Lacquer, Vec3::ONE))),
             knob: renderer.add(turned(&knob, (Material::Lacquer, Vec3::ONE))),
         }
@@ -649,7 +652,8 @@ fn buttons(
     let r = r * f.unit() * 0.82;
     let wound = session.wound(who);
     let down = f32::from(session.seats[who].hand.1);
-    let shake = if wound >= 1.0 {
+    let trick = session.gremlin(who).map(|g| g.trick);
+    let shake = if wound >= 1.0 && trick.is_none() {
         (session.seconds * 70.0).sin() * 0.03
     } else {
         0.0
@@ -663,7 +667,11 @@ fn buttons(
     cap.tint = srgb(RED).lerp(srgb(GOLD), wound);
     cap.glow = wound * 0.7;
     parts.push(cap);
-    let label = if wound >= 1.0 { "GO!" } else { "BRAKE" };
+    let label = match trick {
+        Some(trick) => trick.name(),
+        None if wound >= 1.0 => "GO!",
+        None => "BRAKE",
+    };
     let on = f.toward(f.at(at), (0.55 - 0.22 * down) * r) + Vec3::new(shake, 0.0, -r * 0.16);
     let fit = r * 1.25 / signs.wide(label);
     signs.write(

@@ -4,10 +4,11 @@
 
 use glam::Vec2;
 
+use crate::gremlin::Trick;
 use crate::run::{Hit, Mode, Stage};
 
 /// Goes up whenever a message changes its meaning.
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 
 /// The words that come up over a player's course, by their number on the wire.
 const WORDS: [&str; 9] = [
@@ -52,6 +53,8 @@ pub struct Face {
     /// Whether this phone may start a game though one is on: that one is theirs alone, or its
     /// players have all gone.
     pub free: bool,
+    /// The trick their gremlin holds, once they are out; `wound` is then how rested it is.
+    pub trick: Option<Trick>,
     /// Counts the runs begun, so a phone levels its tilt for each.
     pub run: u8,
     /// Their points, in a match of Knockout.
@@ -74,6 +77,7 @@ impl Default for Face {
             mode: Mode::Race,
             playing: false,
             free: false,
+            trick: None,
             run: 0,
             score: None,
             place: None,
@@ -137,6 +141,7 @@ impl ToPad {
                     (f.wound * 12.0) as u8,
                     f.score.map_or(255, |p| p.min(254) as u8),
                     f.run,
+                    f.trick.map_or(255, |t| t as u8),
                 ];
                 out.extend(f.clock.to_le_bytes());
                 out
@@ -161,7 +166,7 @@ impl ToPad {
     /// None for what this build does not know: another version's.
     pub fn read(bytes: &[u8]) -> Option<ToPad> {
         match *bytes {
-            [0, VERSION, stage, flags, place, wound, score, run, a, b, c, d] => {
+            [0, VERSION, stage, flags, place, wound, score, run, trick, a, b, c, d] => {
                 Some(ToPad::Face(Face {
                     stage: match stage {
                         0 => Stage::Lobby,
@@ -174,6 +179,7 @@ impl ToPad {
                         _ => Mode::Knockout,
                     },
                     free: flags & 8 != 0,
+                    trick: Trick::ALL.get(usize::from(trick)).copied(),
                     run,
                     score: (score != 255).then_some(u32::from(score)),
                     playing: flags & 1 != 0,
@@ -250,6 +256,7 @@ mod tests {
             mode: Mode::Knockout,
             free: true,
             run: 9,
+            trick: Some(Trick::Drop),
             score: Some(7),
             playing: true,
             place: Some(2),

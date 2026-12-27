@@ -32,6 +32,11 @@ pub struct Bout {
 }
 
 impl Bout {
+    /// Whether the round is won, and the next one near.
+    pub fn is_over(&self) -> bool {
+        self.over.is_some()
+    }
+
     /// Which place a seat has, from 0; those level share one.
     pub fn place(&self, who: usize) -> usize {
         let own = self.scores.get(who);
@@ -112,6 +117,7 @@ impl Session {
             return;
         }
         self.bout.over = Some(0);
+        self.sim.settle();
         sound.hits.push(Hit::Finish);
         let what = match last {
             Some(who) => {

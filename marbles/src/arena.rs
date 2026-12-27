@@ -19,12 +19,14 @@ pub const OUT: f32 = TOP - 1.6;
 /// cos 30°: written out, so no machine's own trigonometry is asked.
 const C30: f32 = 0.866_025_4;
 /// Middle to middle of two tiles that touch.
-const ACROSS: f32 = 2.0 * C30 * TILE;
+pub const ACROSS: f32 = 2.0 * C30 * TILE;
 /// For each ring from the middle out: when its first tile goes and its last, seconds after GO.
 const GOES: [(u32, u32); RINGS as usize + 1] = [(48, 48), (39, 43), (29, 35), (17, 26), (5, 14)];
 
 /// The way to each neighbour: `SIDES[k]` is over the edge from corner `k` to the next.
 const SIDES: [(i32, i32); 6] = [(0, 1), (-1, 1), (-1, 0), (0, -1), (1, -1), (1, 0)];
+
+pub const CELLS: usize = ((2 * RINGS + 1) * (2 * RINGS + 1)) as usize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tile {
@@ -55,6 +57,11 @@ impl Tile {
             .filter(|t| t.ring() == ring && (t.lot(round), t.q, t.r) < (own, self.q, self.r))
             .count() as u32;
         60 * first + 60 * (last - first) * before / (many - 1).max(1)
+    }
+
+    /// Its own number, for a table of them all: below `CELLS`.
+    pub fn cell(self) -> usize {
+        ((self.q + RINGS) * (2 * RINGS + 1) + self.r + RINGS) as usize
     }
 
     /// A number drawn for it this round.
@@ -91,7 +98,13 @@ pub fn corners() -> [Vec2; 6] {
 /// The tile under a point, if any is.
 pub fn under(at: Vec2) -> Option<Tile> {
     let far = |t: &Tile| t.middle().distance_squared(at);
-    tiles()
+    // Only the two tiles either side of it, in the two rows either side, can be near enough.
+    let row = (at.y / (1.5 * TILE)).floor() as i32;
+    let near = [row, row + 1].into_iter().flat_map(|r| {
+        let q = (at.x / ACROSS - r as f32 / 2.0).floor() as i32;
+        [Tile { q, r }, Tile { q: q + 1, r }]
+    });
+    near.filter(|t| t.ring() <= RINGS)
         .min_by(|a, b| far(a).total_cmp(&far(b)))
         .filter(|t| far(t) < TILE * TILE)
 }
@@ -188,6 +201,16 @@ mod tests {
         // Nobody hides on the last tile.
         assert_eq!(reach(3, 60 * 48, 0), 0.0);
         assert!(reach(3, 0, 0) > 5.0);
+    }
+
+    #[test]
+    fn the_tile_under_a_point_is_the_nearest() {
+        for i in 0..140 * 140 {
+            let at = Vec2::new((i % 140) as f32, (i / 140) as f32) * 0.1031 - Vec2::splat(7.2);
+            let far = |t: &Tile| t.middle().distance(at);
+            let nearest = tiles().min_by(|a, b| far(a).total_cmp(&far(b)));
+            assert_eq!(under(at), nearest.filter(|t| far(t) < TILE), "{at}");
+        }
     }
 
     #[test]

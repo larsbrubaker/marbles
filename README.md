@@ -7,7 +7,9 @@ Glass marbles on toy-box courses, after Marble Madness. Two games so far:
 - **Race** down Timber Run: a safe road and a plank, a swinging hammer, a rope bridge and a finish
   arch. Alone against the clock, or up to eight against each other.
 - **Knockout**, up to eight in one arena whose floor falls away: a point for each marble you knock
-  off, two for being the last one rolling, first to ten. Alone, you play three bots.
+  off, two for being the last one rolling, first to ten. Whoever
+  falls comes back as a gremlin over the arena, with a bump, a pot of grease and a tile to drop, and
+  still scores. Alone, you play three bots.
 
 Steer on the phone or desktop you play on, or put the game on a big screen and use phones as the
 controllers, one or many. Play it at [gf.games](https://gf.games/play/marbles/); the plan for more
@@ -22,6 +24,9 @@ cargo run
 opens the desktop game. Pick **Stick** or **Swipe** and drag with the mouse, or steer with the
 arrow keys or a gamepad. Hold the red button to brake; let go once it is hot to burst away.
 Sound and tilt are only in the browser version.
+
+Once you are out of a round of Knockout, steer your gremlin the same way; the button plays the trick
+it names whenever it is gold.
 
 **Knockout** on the menu (or M) changes the game, and **Race** changes it back.
 

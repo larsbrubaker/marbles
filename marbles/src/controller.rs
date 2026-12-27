@@ -252,6 +252,7 @@ impl Controller {
                 .then_some(self.face.clock + on),
             wound: self.face.wound,
             falling: self.face.falling,
+            trick: self.face.trick,
             fall_age: self.fall_age,
             seconds: self.seconds,
             spin: (self.hands.steer == Steer::Swipe).then_some(self.spin),
@@ -353,6 +354,12 @@ impl Controller {
             ("The players have gone", "START a new game", PAPER)
         } else if self.face.stage == Stage::Play && !self.face.playing {
             ("You are in the next one", "Watch this one", PAPER)
+        } else if self.face.trick.is_some() {
+            (
+                "You are a gremlin now",
+                "Steer it, press for its trick",
+                PAPER,
+            )
         } else if self.face.stage == Stage::Lobby {
             (
                 "Roll about while you wait",

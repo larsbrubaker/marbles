@@ -11,6 +11,7 @@ use box3d_rust::{BodyId, ShapeId};
 use glam::Vec3;
 
 use crate::arena::{self, Tile};
+use crate::gremlin::Mischief;
 use crate::roads::TOUCHING;
 use crate::sim::{add_post, bv, wood};
 
@@ -23,8 +24,11 @@ pub(crate) struct Floor {
     posts: Vec<(Tile, ShapeId)>,
     /// Whose order the tiles fall in; None to roll about on: none falls, and the fallen come back.
     round: Option<u32>,
+    /// When each falls, in ticks after GO, by its `cell`: asked for all day, so worked out once.
+    goes: [u32; arena::CELLS],
     /// The tick of GO.
     live: Option<u32>,
+    pub mischief: Mischief,
 }
 
 /// The arena's floor as one mesh, of the tiles that stand.
@@ -46,7 +50,12 @@ fn floor_shape(world: &mut World, body: BodyId, stands: impl Fn(Tile) -> bool) -
 impl Floor {
     pub fn new(world: &mut World, round: Option<u32>) -> Floor {
         let body = create_body(world, &default_body_def());
+        let mut goes = [0; arena::CELLS];
+        for tile in arena::tiles() {
+            goes[tile.cell()] = round.map_or(0, |r| tile.goes(r));
+        }
         Floor {
+            goes,
             body,
             shape: Some(floor_shape(world, body, |_| true)),
             posts: arena::posts()
@@ -57,6 +66,7 @@ impl Floor {
                 .collect(),
             round,
             live: None,
+            mischief: Mischief::default(),
         }
     }
 
@@ -71,10 +81,20 @@ impl Floor {
 
     /// Ticks until `tile` falls: 0 as it goes, less after; far off while none does.
     pub fn left(&self, tile: Tile, tick: u32) -> i32 {
-        let (Some(round), Some(live)) = (self.round, self.live) else {
+        let (Some(_), Some(live)) = (self.round, self.live) else {
             return i32::MAX;
         };
-        tile.goes(round) as i32 - (tick - live) as i32
+        let own = self.goes[tile.cell()] as i32 - (tick - live) as i32;
+        let picked = self.mischief.drops.iter().filter(|(t, ..)| *t == tile);
+        let picked = picked.map(|(_, at, _)| *at as i32 - tick as i32);
+        picked.fold(own, i32::min)
+    }
+
+    /// Whose hole is at `tile`: open early, by a gremlin's trick.
+    pub fn hole_by(&self, tile: Tile, tick: u32) -> Option<usize> {
+        let mut drops = self.mischief.drops.iter();
+        let hole = drops.find(|(t, at, _)| *t == tile && *at <= tick);
+        hole.map(|(.., by)| *by)
     }
 
     /// Takes away the tiles whose time has come.

@@ -8,6 +8,7 @@
 //! - `arena`: the Knockout floor, as data; `floor`: the same in the physics; `arena_look`: drawn.
 //! - `knockout`: a match, round by round. `bot`: who one player alone plays it with.
 //!   `scoreboard`: the points and words over it.
+//! - `gremlin`: what a player who is out steers, and its tricks.
 //! - `bench`: what saving, restoring and replaying the simulation costs on this device.
 //! - `hands`: tilt, stick, swipe, keys and gamepad, each turned into the same push and button.
 //! - `run`: the session around the simulation: choosing, playing, finishing, best times; a seat
@@ -25,6 +26,7 @@ pub mod bot;
 pub mod controller;
 pub mod course;
 mod floor;
+pub mod gremlin;
 pub mod hands;
 mod hud;
 pub mod knockout;

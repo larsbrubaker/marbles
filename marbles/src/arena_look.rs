@@ -8,6 +8,7 @@ use gfg_toy::{ease, Ball, Material, Mesh, MeshId, Overlay, Part, Toy, ToyRendere
 use glam::{Mat4, Quat, Vec2, Vec3};
 
 use crate::arena::{self, Tile, THICK, TOP, WARNING};
+use crate::gremlin::SLICK;
 use crate::look::{self, paint, turned_peg, wood, FLOOR, FOV, FROM, RED, TEAL, YELLOW};
 use crate::run::{Session, Spark, Stage, HZ, SPARK};
 use crate::signs::{CREAM, GOLD};
@@ -25,6 +26,9 @@ pub struct ArenaSet {
     going: MeshId,
     post: MeshId,
     stand: MeshId,
+    gremlin: MeshId,
+    eyes: MeshId,
+    grease: MeshId,
 }
 
 fn tile(lid: (Material, Vec3), block: (Material, Vec3)) -> Mesh {
@@ -81,6 +85,9 @@ impl ArenaSet {
             going: renderer.add(tile(paint(RED), paint(RED))),
             post: renderer.add(post),
             stand: renderer.add(stand),
+            gremlin: renderer.add(gremlin()),
+            eyes: renderer.add(eyes()),
+            grease: renderer.add(grease()),
         }
     }
 
@@ -92,6 +99,48 @@ impl ArenaSet {
         let paint = (t.q - t.r).rem_euclid(3) as usize;
         let wood = usize::from((t.q + 2 * t.r).rem_euclid(3) == 0);
         self.tiles[wood][paint]
+    }
+
+    /// The puddles, and the gremlins of people who are out, each over the ring where its trick
+    /// would land. The ring fills out as it rests.
+    fn mischief(&self, session: &Session, ring: MeshId, out: &mut Vec<Part>) {
+        for (patch, age) in session.sim.patches() {
+            let left = (SLICK - age) as f32 / HZ as f32;
+            let size = ease::pop(age as f32 / 14.0) * ease::smooth(left / 0.6);
+            // It goes with its tile, and leaves the edge to show when that is about to.
+            let on = patch.tiles.iter().flatten();
+            for tile in on.filter(|t| size > 0.02 && session.sim.tile_left(**t) > 0) {
+                let at = tile.middle().extend(TOP + 0.012);
+                let size = Vec3::new(size, size, 1.0);
+                let place = Mat4::from_scale_rotation_translation(size, Quat::IDENTITY, at);
+                out.push(Part::new(self.grease, place));
+            }
+        }
+        for (i, seat) in session.seats.iter().enumerate() {
+            let (Some(g), Some(at)) = (session.sim.gremlin(i), session.sim.gremlin_at(i)) else {
+                continue;
+            };
+            if seat.bot || session.stage != Stage::Play {
+                continue;
+            }
+            let own = look::color(seat.color);
+            let ready = g.is_ready();
+            let bob = 0.08 * (session.seconds * 3.1 + i as f32).sin();
+            let spot = |size: f32, up: f32| {
+                let at = at + Vec3::Z * up;
+                Mat4::from_scale_rotation_translation(Vec3::splat(size), Quat::IDENTITY, at)
+            };
+            let wide = 0.2 + 0.25 * session.wound(i);
+            let mut mark = Part::new(ring, spot(wide, 0.05));
+            mark.tint = own;
+            mark.glow = if ready { 0.5 } else { 0.0 };
+            out.push(mark);
+            let big = if ready { 0.78 } else { 0.62 };
+            let mut imp = Part::new(self.gremlin, spot(big, 1.05 + bob));
+            imp.tint = own;
+            imp.glow = if ready { 0.25 } else { 0.0 };
+            out.extend([imp, Part::new(self.eyes, spot(big, 1.05 + bob))]);
+        }
     }
 
     fn parts(&self, sim: &Sim) -> Vec<Part> {
@@ -130,6 +179,49 @@ impl ArenaSet {
         }
         out
     }
+}
+
+/// A round imp with two horns, a unit across, its colour the player's: only its tint.
+fn gremlin() -> Mesh {
+    let white = (Material::Lacquer, Vec3::ONE);
+    let mut m = Mesh::new();
+    m.ball(Vec3::ZERO, 0.5, white);
+    let side = look::to_world(Vec2::X).extend(0.0);
+    for s in [-1.0f32, 1.0] {
+        let foot = side * s * 0.27 + Vec3::Z * 0.36;
+        let lean = Quat::from_rotation_arc(Vec3::Z, (Vec3::Z + side * s * 0.7).normalize());
+        let horn = [(0.15, 0.0), (0.11, 0.18), (0.05, 0.34), (0.0, 0.42)];
+        m.turned(At::new(foot, lean), &horn.map(Vec2::from), white);
+    }
+    m
+}
+
+/// Its eyes, which look at the camera and keep their own colours.
+fn eyes() -> Mesh {
+    let mut m = Mesh::new();
+    let side = look::to_world(Vec2::X).extend(0.0);
+    let front = FROM.normalize();
+    for s in [-1.0f32, 1.0] {
+        let way = (front + side * s * 0.42).normalize();
+        m.ball(way * 0.42, 0.15, (Material::Lacquer, Vec3::ONE));
+        m.ball(way * 0.51, 0.085, (Material::Lacquer, srgb(0x1A1020)));
+    }
+    m
+}
+
+/// Grease on one tile: its shape, softened, a little inside its edge.
+fn grease() -> Mesh {
+    let edge: Vec<Vec2> = (0..40)
+        .map(|i| {
+            let a = i as f32 / 40.0 * std::f32::consts::TAU;
+            let r = arena::TILE * (0.80 - 0.045 * (6.0 * a).cos());
+            Vec2::from_angle(a) * r
+        })
+        .collect();
+    let mut m = Mesh::new();
+    let look = (Material::Lacquer, srgb(0x4A1D5E));
+    m.cut(At::flat(Vec3::ZERO), &edge, 0.05, 0.02, look);
+    m
 }
 
 /// Little stars thrown up where two marbles met, more and faster the harder they did.
@@ -204,6 +296,7 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2, aside: Vec2, dim: f32
         far: distance + 60.0,
     });
     let mut parts = set.arena.parts(&session.sim);
+    set.arena.mischief(session, set.signs.hoop, &mut parts);
     for spark in &session.sparks {
         burst(&mut parts, set.signs.star, spark);
     }

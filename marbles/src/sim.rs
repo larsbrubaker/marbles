@@ -36,6 +36,7 @@ use glam::{Mat3, Quat, Vec2, Vec3};
 use crate::arena::{self, Tile};
 use crate::course::{self, MARBLE_R};
 use crate::floor::Floor;
+use crate::gremlin::{Gremlin, Trick, GRIP};
 use crate::roads;
 
 /// Ticks a second.
@@ -98,7 +99,7 @@ impl Command {
         }
     }
 
-    fn vector(self) -> Vec2 {
+    pub(crate) fn vector(self) -> Vec2 {
         Vec2::new(f32::from(self.push[0]), f32::from(self.push[1])) / 127.0
     }
 }
@@ -119,6 +120,8 @@ pub enum Event {
     Met(Vec3, f32),
     /// Out of the round, and who knocked it off, if anyone had touched it lately.
     Out(Option<usize>),
+    /// A player who is out played this trick, here.
+    Trick(Trick, Vec3),
 }
 
 /// What the game knows beyond the physics.
@@ -141,6 +144,8 @@ pub struct State {
     /// Who touched it last in an arena, and when; and when it last burst.
     touched: Option<(usize, u32)>,
     burst: Option<u32>,
+    /// What its player steers once it is out of sight.
+    pub(crate) gremlin: Option<Gremlin>,
 }
 
 impl State {
@@ -192,20 +197,20 @@ impl Saved {
     }
 }
 
-struct Marble {
+pub(crate) struct Marble {
     body: BodyId,
-    state: State,
+    pub(crate) state: State,
 }
 
 pub struct Sim {
     pub(crate) world: World,
-    marbles: Vec<Marble>,
+    pub(crate) marbles: Vec<Marble>,
     /// The course's; an arena has none.
     hammer: Option<BodyId>,
-    floor: Option<Floor>,
-    tick: u32,
+    pub(crate) floor: Option<Floor>,
+    pub(crate) tick: u32,
     /// Whose event it is, and what happened.
-    events: Vec<(usize, Event)>,
+    pub(crate) events: Vec<(usize, Event)>,
 }
 
 pub(crate) fn bv(p: Vec3) -> BVec3 {
@@ -447,7 +452,7 @@ impl Sim {
 
     /// The same number wherever the same commands were run.
     pub fn hash(&self) -> u64 {
-        hash_world_state(&self.world)
+        self.hash_mischief(hash_world_state(&self.world))
     }
 
     /// Runs one tick; a marble with no command is left alone.
@@ -460,9 +465,7 @@ impl Sim {
             };
             body_set_target_transform(&mut self.world, hammer, target, DT, true);
         }
-        if let Some(floor) = &mut self.floor {
-            floor.crumble(&mut self.world, self.tick);
-        }
+        self.crumble();
         for who in 0..self.marbles.len() {
             let command = commands.get(who).copied().unwrap_or_default();
             let s = &mut self.marbles[who].state;
@@ -471,6 +474,7 @@ impl Sim {
                 s.started = Some(s.tick);
             }
             if s.gone() {
+                self.haunt(who, command);
                 continue;
             }
             if s.finished.is_none() {
@@ -486,13 +490,26 @@ impl Sim {
         }
     }
 
+    /// The share of its push and brake a marble has where it is: little on grease, whose layer is
+    /// to blame if it slides off with nobody else touching it.
+    fn grip(&mut self, who: usize) -> f32 {
+        let Some(by) = self.greased(self.marble(who).at.truncate()) else {
+            return 1.0;
+        };
+        if !self.is_blamed(who) {
+            self.blame(who, by);
+        }
+        GRIP
+    }
+
     /// Slows a marble, never past a stop.
     fn brake(&mut self, who: usize) {
         if !self.marbles[who].state.grounded {
             return;
         }
         let v = self.velocity(who).truncate();
-        let slow = v.clamp_length_max(BRAKE * DT) / DT;
+        let grip = self.grip(who);
+        let slow = v.clamp_length_max(BRAKE * grip * DT) / DT;
         self.force(who, -slow * ROLLING);
     }
 
@@ -519,7 +536,8 @@ impl Sim {
         }
         let wind = std::mem::take(&mut s.wind);
         let v = self.velocity(who).truncate();
-        self.force(who, (push * PUSH - v * DRAG) * ROLLING);
+        let grip = self.grip(who);
+        self.force(who, (push * PUSH - v * DRAG) * ROLLING * grip);
         let way = if push.length() > 0.2 { push } else { v };
         if wind >= WIND_LEAST && way.length() > 0.2 {
             let share = (wind - WIND_LEAST) as f32 / (WIND_UP - WIND_LEAST) as f32;
@@ -531,7 +549,7 @@ impl Sim {
     }
 
     /// Adds this velocity, rolling at the new speed at once, so the road takes none of it back.
-    fn kick(&mut self, who: usize, add: Vec2) {
+    pub(crate) fn kick(&mut self, who: usize, add: Vec2) {
         let add = add.extend(0.0);
         let body = self.marbles[who].body;
         let v = self.velocity(who) + add;
@@ -553,8 +571,19 @@ impl Sim {
             let (who, by) = (pair[i], pair[1 - i]);
             let extra = if bursting[1 - i] { BURST_SHOVE } else { 0.0 };
             self.kick(who, way * speed * (SHOVE + extra));
-            self.marbles[who].state.touched = Some((by, tick));
+            self.blame(who, by);
         }
+    }
+
+    /// Whether someone would be credited if `who` fell now.
+    pub(crate) fn is_blamed(&self, who: usize) -> bool {
+        let touched = self.marbles[who].state.touched;
+        touched.is_some_and(|(_, at)| self.tick - at < BLAMED)
+    }
+
+    /// If `who` falls soon, it was `by`'s doing.
+    pub(crate) fn blame(&mut self, who: usize, by: usize) {
+        self.marbles[who].state.touched = Some((by, self.tick));
     }
 
     /// The hardest knock each marble took this tick.

@@ -4,6 +4,7 @@ use glam::{Vec2, Vec3};
 use marbles::arena;
 use marbles::bot;
 use marbles::course::MARBLE_R;
+use marbles::gremlin::{Trick, SLICK};
 use marbles::hands::Steer;
 use marbles::knockout::{FIRST_TO, LAST};
 use marbles::run::{Action, Mode, Session, Stage};
@@ -190,4 +191,202 @@ fn a_match_goes_to_whoever_first_leads_at_ten() {
     assert!(s.bout.scores.iter().all(|n| *n == 0));
     s.act(Action::Menu);
     assert_eq!((s.stage, s.seats.len()), (Stage::Choose, 1));
+}
+
+/// A round where player 1 is already out, its gremlin rested, holding `first`.
+fn haunted(first: Trick) -> Sim {
+    let players = 2 + first as usize;
+    let mut sim = Sim::arena(players + 1, Some(4));
+    sim.go();
+    let ghost = players;
+    sim.place(ghost, Vec3::new(8.0, 0.0, arena::TOP), Vec3::ZERO);
+    for _ in 0..HZ * 3 {
+        sim.step(&[]);
+    }
+    // Each starts with its own trick; the others follow in turn.
+    while sim.gremlin(ghost).unwrap().trick != first || !sim.gremlin(ghost).unwrap().is_ready() {
+        let ready = sim.gremlin(ghost).unwrap().is_ready();
+        let mut hands = vec![Command::default(); players + 1];
+        hands[ghost].button = ready;
+        sim.step(&hands);
+    }
+    sim.take_events();
+    sim
+}
+
+/// Holds the ghost's stick over `at` until it is there, then presses once.
+fn strike(sim: &mut Sim, at: Vec2) {
+    let ghost = sim.players() - 1;
+    let mut hands = vec![Command::default(); sim.players()];
+    loop {
+        let left = at - sim.gremlin(ghost).unwrap().at;
+        if left.length() < 0.15 {
+            break;
+        }
+        hands[ghost] = Command::new(left * 2.0, false);
+        sim.step(&hands);
+    }
+    hands[ghost] = Command::new(Vec2::ZERO, true);
+    sim.step(&hands);
+    sim.step(&[]);
+}
+
+fn outs(sim: &mut Sim) -> Vec<(usize, Event)> {
+    let all = sim.take_events().into_iter();
+    all.filter(|(_, e)| matches!(e, Event::Out(_))).collect()
+}
+
+#[test]
+fn a_bump_throws_marbles_and_scores() {
+    let mut sim = haunted(Trick::Bump);
+    let ghost = sim.players() - 1;
+    let z = arena::TOP + MARBLE_R;
+    let rim = Vec3::new(4.0, 0.0, z);
+    sim.place(0, rim, Vec3::ZERO);
+    strike(&mut sim, rim.truncate() - Vec2::X * 0.4);
+    assert!(sim.velocity(0).x > 2.5, "{}", sim.velocity(0));
+    for _ in 0..HZ * 2 {
+        sim.step(&[]);
+    }
+    assert_eq!(outs(&mut sim).first(), Some(&(0, Event::Out(Some(ghost)))));
+    // Then it rests, and holds the next trick.
+    let g = *sim.gremlin(ghost).unwrap();
+    assert_eq!(g.trick, Trick::Grease);
+    assert!(!g.is_ready());
+}
+
+#[test]
+fn grease_takes_the_grip_and_dries() {
+    let mut sim = haunted(Trick::Grease);
+    let z = arena::TOP + MARBLE_R;
+    let spot = Vec2::new(0.0, 0.0);
+    let speed_there = |sim: &mut Sim| {
+        sim.place(0, spot.extend(z), Vec3::ZERO);
+        for _ in 0..15 {
+            sim.step(&[Command::new(Vec2::X, false)]);
+        }
+        sim.velocity(0).x
+    };
+    let dry = speed_there(&mut sim);
+    strike(&mut sim, spot);
+    assert!(speed_there(&mut sim) < dry * 0.4);
+    for _ in 0..SLICK {
+        sim.step(&[]);
+    }
+    assert!(sim.patches().next().is_none());
+    assert!((speed_there(&mut sim) - dry).abs() < 0.05);
+}
+
+#[test]
+fn a_dropped_tile_falls_early_warned_and_blamed() {
+    let mut sim = haunted(Trick::Drop);
+    let ghost = sim.players() - 1;
+    let z = arena::TOP + MARBLE_R;
+    let tile = arena::Tile { q: 1, r: 0 };
+    sim.place(0, tile.middle().extend(z), Vec3::ZERO);
+    let before = sim.tile_left(tile);
+    strike(&mut sim, tile.middle());
+    let left = sim.tile_left(tile);
+    assert!((30..arena::WARNING as i32).contains(&left) && left < before);
+    // Wound back and played again it falls the same.
+    let saved = sim.save();
+    let run = |sim: &mut Sim| {
+        for _ in 0..HZ * 2 {
+            sim.step(&[]);
+        }
+        (sim.hash(), outs(sim))
+    };
+    let first = run(&mut sim);
+    assert_eq!(first.1.first(), Some(&(0, Event::Out(Some(ghost)))));
+    assert!(sim.restore(&saved));
+    assert_eq!(run(&mut sim), first);
+}
+
+#[test]
+fn a_hole_is_its_makers_doing_later_too_but_a_shove_into_it_is_the_shovers() {
+    for shoved in [false, true] {
+        let mut sim = haunted(Trick::Drop);
+        let ghost = sim.players() - 1;
+        let z = arena::TOP + MARBLE_R;
+        let tile = arena::Tile { q: 1, r: 0 };
+        strike(&mut sim, tile.middle());
+        while sim.tile_left(tile) > -30 {
+            sim.step(&[]);
+        }
+        let from = tile.middle() - Vec2::X * 1.1;
+        sim.take_events();
+        sim.place(0, from.extend(z), Vec3::X * 2.0);
+        if shoved {
+            sim.place(1, from.extend(z) - Vec3::X * 0.75, Vec3::X * 6.0);
+        }
+        for _ in 0..HZ * 2 {
+            sim.step(&[]);
+        }
+        let by = if shoved { 1 } else { ghost };
+        let fell = outs(&mut sim).into_iter().find(|(who, _)| *who == 0);
+        assert_eq!(fell, Some((0, Event::Out(Some(by)))));
+    }
+}
+
+#[test]
+fn a_bump_takes_no_credit_for_a_marble_already_over_the_edge() {
+    let mut sim = haunted(Trick::Bump);
+    let at = Vec2::new(5.9, 0.0);
+    sim.place(1, Vec3::new(5.0, 0.0, arena::TOP + MARBLE_R), Vec3::ZERO);
+    let ghost = sim.players() - 1;
+    let mut hands = vec![Command::default(); sim.players()];
+    while sim.gremlin(ghost).unwrap().at.distance(at) > 0.15 {
+        hands[ghost] = Command::new((at - sim.gremlin(ghost).unwrap().at) * 2.0, false);
+        sim.step(&hands);
+    }
+    sim.take_events();
+    sim.place(0, Vec3::new(6.4, 0.0, arena::TOP - 0.2), Vec3::ZERO);
+    hands[ghost] = Command::new(Vec2::ZERO, true);
+    for _ in 0..HZ * 2 {
+        sim.step(&hands);
+    }
+    let fell = outs(&mut sim).into_iter().find(|(who, _)| *who == 0);
+    assert_eq!(fell, Some((0, Event::Out(None))));
+}
+
+#[test]
+fn a_won_round_calls_off_the_tiles_still_to_drop() {
+    let mut sim = haunted(Trick::Drop);
+    let tile = arena::Tile { q: 1, r: 0 };
+    let before = sim.tile_left(tile);
+    strike(&mut sim, tile.middle());
+    assert!(sim.tile_left(tile) < before / 2);
+    sim.settle();
+    assert!(sim.tile_left(tile) > before / 2);
+}
+
+/// Bots alone with a gremlin that drops the middle, where they used to run for safety.
+#[test]
+fn bots_keep_out_of_a_hole_in_the_middle() {
+    let (mut seconds, mut falls, mut alone) = (0.0, 0, 0);
+    let rounds = 8;
+    for n in 0..rounds {
+        let (players, ghost) = (4, 3);
+        let mut sim = Sim::arena(players, Some(n));
+        sim.go();
+        sim.place(ghost, Vec3::new(8.0, 0.0, arena::TOP), Vec3::ZERO);
+        while (0..players).filter(|i| !sim.state(*i).out).count() > 1 {
+            let mut hands: Vec<Command> = (0..players).map(|i| bot::command(&sim, i)).collect();
+            if let Some(g) = sim.gremlin(ghost) {
+                let near = g.at.length() < 0.6;
+                hands[ghost] = Command::new(-g.at * 3.0, near && g.is_ready());
+            }
+            sim.step(&hands);
+            seconds += 1.0 / HZ as f32;
+            for (_, e) in outs(&mut sim).into_iter().filter(|(who, _)| *who != ghost) {
+                falls += 1;
+                // Shoved in by another is fair play; the gremlin has the ones who rolled in.
+                alone += u32::from(e == Event::Out(Some(ghost)));
+            }
+        }
+    }
+    let mean = seconds / rounds as f32;
+    println!("{mean:.0} s a round, {alone} of {falls} rolled in");
+    assert!(mean > 18.0, "{mean} s a round");
+    assert!(alone * 3 < falls, "{alone} of {falls} rolled in");
 }

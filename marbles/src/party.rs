@@ -204,7 +204,9 @@ fn face(session: &Session, who: Option<usize>) -> Face {
         },
         place: session.seats[who].place,
         wound: (session.wound(who) * WIND_LAMPS).floor() / WIND_LAMPS,
-        falling: state.falling(),
+        // A gremlin is in hand again.
+        falling: state.falling() && state.gremlin.is_none(),
+        trick: session.gremlin(who).map(|g| g.trick),
         running: !knockout
             && stage != Stage::Lobby
             && state.started.is_some()

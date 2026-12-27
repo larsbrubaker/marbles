@@ -13,6 +13,7 @@ use gfg_toy::mesh::At;
 use gfg_toy::{Ball, Material, Mesh, MeshId, Part, Toy, ToyRenderer};
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
+use crate::gremlin::Trick;
 use crate::look::{color, COLORS};
 use crate::run::{time, Mode, Session, Stage, Word};
 use crate::signs::{self, Line, Signs, Stand, CREAM, GOLD, PLUM, RED};
@@ -36,6 +37,8 @@ pub struct Shown<'a> {
     pub clock: Option<u32>,
     pub wound: f32,
     pub falling: bool,
+    /// What the button plays for a player who is out, `wound` being how near ready it is.
+    pub trick: Option<Trick>,
     pub fall_age: f32,
     pub seconds: f32,
     /// How the marble has been spun, when that is how it is steered.
@@ -57,7 +60,8 @@ pub fn of(session: &Session, who: usize) -> Shown<'_> {
             .flatten(),
         clock: (state.started.filter(|_| session.mode == Mode::Race)).map(|_| state.clock()),
         wound: session.wound(who),
-        falling: state.falling(),
+        falling: state.falling() && state.gremlin.is_none(),
+        trick: session.gremlin(who).map(|g| g.trick),
         fall_age: seat.fall_age,
         seconds: session.seconds,
         spin: None,
@@ -303,7 +307,7 @@ impl Pad {
         // The dome, its lamps counting the wind-up round it.
         let wound = shown.wound;
         let down = f32::from(shown.hand.1);
-        let shake = if wound >= 1.0 {
+        let shake = if wound >= 1.0 && shown.trick.is_none() {
             (now * 75.0).sin() * 0.035
         } else {
             0.0
@@ -330,7 +334,11 @@ impl Pad {
             face: srgb(face),
             back: srgb(back),
         };
-        let label = if wound >= 1.0 { "LET GO!" } else { "BRAKE" };
+        let label = match shown.trick {
+            Some(trick) => trick.name(),
+            None if wound >= 1.0 => "LET GO!",
+            None => "BRAKE",
+        };
         let size_of = |text: &str, most: f32, fit: f32| most.min(fit / signs.wide(text));
         let big = size_of(label, 1.0, 2.7);
         let top = on.z + 1.92 * 0.40 + 0.10 - 0.34 * down;
