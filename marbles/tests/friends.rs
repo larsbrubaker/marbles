@@ -149,7 +149,12 @@ impl Game {
                     own.hand = hand(d.color, now);
                 }
                 d.friend.run_on(&mut d.shown, 1);
-                if let Some(has) = d.friend.wants().filter(|_| now - d.asked > HZ) {
+                let wait = if d.friend.is_missing() {
+                    HZ
+                } else {
+                    HZ * 5 / 2
+                };
+                if let Some(has) = d.friend.wants().filter(|_| now - d.asked > wait) {
                     d.asked = now;
                     d.friend.asked();
                     d.up.send(now, ToHost::Hi(0, has).bytes());
@@ -447,4 +452,67 @@ fn eight_players_stay_well_under_what_the_relay_lets_by() {
     }
     assert!(game.all_along());
     assert!(game.friends.iter().all(|d| !d.friend.is_stuck()));
+}
+
+#[test]
+fn a_connection_that_blinks_between_games_costs_nobody_the_next() {
+    let mut game = Game::new(&[1, 2]);
+    game.play(Mode::Paint);
+    game.join(5);
+    while game.host.stage != Stage::Done {
+        game.run(10, wild);
+    }
+    game.run(HZ, |_, _| still());
+    assert_eq!(game.friends[2].friend.standing, Standing::Waiting);
+    // The host's connection goes and comes; nobody is told.
+    for c in [1, 2, 5] {
+        game.hosting.went(c);
+    }
+    game.run(HZ * 4, |_, _| still());
+    assert_eq!(game.hosting.colors(), [0, 1, 2, 5]);
+    for d in &game.friends[..2] {
+        assert_eq!(d.shown.stage, Stage::Done, "the result went");
+    }
+    // In a lobby it does not begin again and again for them.
+    game.host.act(Action::Mode(Mode::Knockout));
+    game.run(HZ, |_, _| still());
+    let run = game.host.run;
+    game.run(HZ * 8, |_, _| still());
+    assert_eq!(game.host.run, run);
+    assert!(game.all_along());
+}
+
+#[test]
+fn whoever_catches_up_holds_up_nobody() {
+    let mut game = Game::new(&[1, 2, 3, 4, 5, 6, 7]);
+    game.play(Mode::Knockout);
+    game.run(HZ * 2, wild);
+    let dead = |game: &mut Game, n: usize, dead: bool| {
+        for d in &mut game.friends[..n] {
+            d.down.dead = dead;
+        }
+    };
+    dead(&mut game, 3, true);
+    game.run(HZ * 10, wild);
+    dead(&mut game, 3, false);
+    for _ in 0..HZ * 8 {
+        game.run(1, wild);
+        for d in &game.friends[3..] {
+            assert!(!d.friend.is_stuck(), "{} was held up", d.color);
+        }
+    }
+    let behind = |g: &Game| {
+        let all = g
+            .friends
+            .iter()
+            .map(|d| tick(&d.shown).abs_diff(tick(&g.host)));
+        all.max().unwrap()
+    };
+    assert!(behind(&game) < 60, "{} ticks", behind(&game));
+    // All of them at once, as when it is the host's connection.
+    dead(&mut game, 7, true);
+    game.run(HZ * 10, wild);
+    dead(&mut game, 7, false);
+    game.run(HZ * 14, wild);
+    assert!(behind(&game) < 60, "{} ticks", behind(&game));
 }

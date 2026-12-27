@@ -11,7 +11,7 @@ use glam::{Vec2, Vec3};
 
 use crate::bench::{self, Cost};
 use crate::course::MARBLE_R;
-use crate::ghost::Ghost;
+use crate::ghost::{Ghost, Trail};
 use crate::gremlin::{Gremlin, REST};
 use crate::hands::{Hands, Steer};
 use crate::knockout::Bout;
@@ -360,6 +360,7 @@ impl Session {
         self.stage_age = 0.0;
         self.count = 0.0;
         self.hands.let_go();
+        self.ghost.now = Trail::default();
         // Nothing of the last game's match is left to this one.
         self.bout.shout = None;
         self.bout.clock = Clock::default();

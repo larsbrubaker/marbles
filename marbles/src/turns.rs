@@ -109,6 +109,7 @@ impl ToHost {
                 match has {
                     Has::Nothing => {}
                     Has::Lost => out.push(0),
+                    Has::Here => out.push(1),
                     Has::Ticks { id, run, ticks } => {
                         out.extend(id.to_le_bytes());
                         out.push(*run);
@@ -132,6 +133,7 @@ impl ToHost {
                 let has = match *has {
                     [] => Has::Nothing,
                     [0] => Has::Lost,
+                    [1] => Has::Here,
                     [i0, i1, run, a, b, c, d] => Has::Ticks {
                         id: u16::from_le_bytes([i0, i1]),
                         run,
@@ -347,7 +349,7 @@ mod tests {
             run: 2,
             ticks: 90_000,
         };
-        let his = [Has::Nothing, Has::Lost, ticks].map(|h| ToHost::Hi(build(), h));
+        let his = [Has::Nothing, Has::Lost, Has::Here, ticks].map(|h| ToHost::Hi(build(), h));
         for m in asks.chain(his).chain([ToHost::Hands(hands)]) {
             assert!(m.bytes().len() <= MOST_TO_HOST);
             assert_eq!(ToHost::read(&m.bytes()), Some(m));

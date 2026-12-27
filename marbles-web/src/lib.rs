@@ -79,8 +79,12 @@ mod browser {
             use agg_gui_web_shell::SettingsStore;
             let session = &mut self.state.borrow_mut().session;
             if let Some((of, trail)) = session.new_ghost() {
-                // With no room left the run is still the one to beat until the page goes.
-                let _ = ghosts(of).save(&trail.text());
+                // Another tab may have kept a better one. With no room left the run is still the one
+                // to beat until the page goes.
+                let kept = ghosts(of).load().and_then(|k| Trail::read(&k));
+                if kept.is_none_or(|k| trail.took < k.took) {
+                    let _ = ghosts(of).save(&trail.text());
+                }
             }
             if let Some(of) = session.wants_ghost() {
                 let kept = ghosts(of).load();

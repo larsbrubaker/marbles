@@ -48,9 +48,10 @@ struct Colors([Option<usize>; SEATS]);
 
 impl Colors {
     /// The colour of whoever is in this seat: their own, or a free one, or else one whose player
-    /// is gone.
-    fn give(&mut self, seat: usize, is_here: impl Fn(usize) -> bool) -> Option<usize> {
-        if self.0[seat].is_none() {
+    /// is gone; and whether it is new to them.
+    fn give(&mut self, seat: usize, is_here: impl Fn(usize) -> bool) -> Option<(usize, bool)> {
+        let new = self.0[seat].is_none();
+        if new {
             let holds = |c: usize| self.0.iter().position(|o| *o == Some(c));
             let free = (1..MOST).find(|c| holds(*c).is_none());
             let color =
@@ -60,7 +61,7 @@ impl Colors {
             }
             self.0[seat] = Some(color);
         }
-        self.0[seat]
+        self.0[seat].map(|c| (c, new))
     }
 
     fn seat(&self, color: usize) -> Option<usize> {
@@ -187,7 +188,9 @@ impl Online {
                 for (seat, has) in greeted.into_iter().enumerate() {
                     let Some(has) = has else { continue };
                     match colors.give(seat, |s| host.is_here(s)) {
-                        Some(color) => hosting.came(session, color, has),
+                        // What they have is of a game they were another colour in.
+                        Some((color, true)) => hosting.came(session, color, Has::Nothing),
+                        Some((color, false)) => hosting.came(session, color, has),
                         None => host.say(seat, &ToFriend::Full.bytes()),
                     }
                 }
@@ -219,7 +222,8 @@ impl Online {
                     friend.told(session, what);
                 }
                 if let Some(has) = friend.wants() {
-                    let wait = if has == Has::Nothing { GREET } else { AGAIN };
+                    let missed = friend.is_missing() && has != Has::Nothing;
+                    let wait = if missed { AGAIN } else { GREET };
                     let hi = ToHost::Hi(crate::turns::build(), has);
                     if now - *greeted > wait && pad.say(&hi.bytes()) {
                         *greeted = now;
@@ -285,9 +289,9 @@ mod tests {
         // Seven who stay fill it, and each keeps their own.
         let mut colors = Colors::default();
         let given: Vec<_> = (0..7).map(|s| colors.give(s, |_| true)).collect();
-        assert_eq!(given, (1..8).map(Some).collect::<Vec<_>>());
+        assert_eq!(given, (1..8).map(|c| Some((c, true))).collect::<Vec<_>>());
         assert_eq!(colors.give(7, |_| true), None);
-        assert_eq!(colors.give(3, |_| true), Some(4));
+        assert_eq!(colors.give(3, |_| true), Some((4, false)));
         assert_eq!((colors.seat(4), colors.seat(0)), (Some(3), None));
     }
 

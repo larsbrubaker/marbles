@@ -92,10 +92,11 @@ impl Trail {
 /// The ghost of one course, and what may become the next.
 #[derive(Clone, Debug, Default)]
 pub struct Ghost {
-    /// Whose course `best` is of. Whoever keeps them (`marbles-web`) looks here for which to fetch.
+    /// The course they are of, and whether whoever keeps them (`marbles-web`) was asked for its.
     of: Option<Mode>,
+    asked: bool,
     best: Option<Trail>,
-    now: Trail,
+    pub(crate) now: Trail,
     /// Where it is now, and how it has rolled.
     at: Option<Vec3>,
     turn: Quat,
@@ -110,15 +111,26 @@ impl Session {
 
     /// The course whose ghost is wanted and has not been asked for: `give_ghost` answers.
     pub fn wants_ghost(&self) -> Option<Mode> {
-        (self.has_ghost() && self.ghost.of != Some(self.mode)).then_some(self.mode)
+        let known = self.ghost.asked && self.ghost.of == Some(self.mode);
+        (self.has_ghost() && !known).then_some(self.mode)
     }
 
     pub fn give_ghost(&mut self, kept: Option<Trail>) {
-        self.ghost = Ghost {
-            of: Some(self.mode),
-            best: kept,
-            ..Ghost::default()
-        };
+        self.haunt_here();
+        let g = &mut self.ghost;
+        g.asked = true;
+        let both = [g.best.take(), kept].into_iter().flatten();
+        g.best = both.min_by_key(|t| t.took);
+    }
+
+    /// Leaves the ghost of another course behind.
+    fn haunt_here(&mut self) {
+        if self.ghost.of != Some(self.mode) {
+            self.ghost = Ghost {
+                of: Some(self.mode),
+                ..Ghost::default()
+            };
+        }
     }
 
     /// A best run just made, once, for whoever keeps them.
@@ -133,10 +145,7 @@ impl Session {
         if !self.has_ghost() {
             return;
         }
-        if self.ghost.of != Some(self.mode) {
-            // Nobody keeps any here: it lasts as long as this course is played.
-            self.give_ghost(None);
-        }
+        self.haunt_here();
         let state = self.sim.state(0);
         let at = self.sim.marble(0).at;
         let trail = &mut self.ghost.now;

@@ -36,8 +36,10 @@ const JUMP: f32 = 1.5;
 const KEPT: usize = (HZ * 300) as usize;
 /// Messages the host may send for each tick, and at once. The relay lets 300 a second by, and 100
 /// at once; a connection that hiccups delivers more than was sent.
-const RATE: f32 = 3.6;
-const BURST: f32 = 60.0;
+const RATE: f32 = 4.4;
+const BURST: f32 = 30.0;
+/// Ticks behind the host that a friend is still all but level.
+const LEVEL: u32 = 12;
 
 impl Seat {
     /// What a friend's hands say this tick.
@@ -66,6 +68,8 @@ impl Seat {
 pub enum Has {
     /// Nothing of it.
     Nothing,
+    /// Nothing, and they know: they are here for the next. The host may have lost sight of them.
+    Here,
     /// This many ticks of the host's game `id`, in its `run`.
     Ticks { id: u16, run: u8, ticks: u32 },
     /// They cannot follow this one: their device made something else of it.
@@ -90,8 +94,9 @@ pub struct Hosting {
     checks: VecDeque<(u32, u32)>,
     /// How many ticks each friend has been sent.
     sent: [u32; MOST],
-    /// Messages that may still go.
+    /// Messages that may still go, and who of those far behind is served first.
     room: f32,
+    first: usize,
     out: Vec<(usize, ToFriend)>,
 }
 
@@ -125,6 +130,7 @@ impl Hosting {
                 }
             }
             Has::Lost => self.along[color] = false,
+            Has::Here => {}
             _ => {
                 self.out.push((color, ToFriend::Hello(color)));
                 // A lobby begins anew for them (`gather`). A game they were in they can catch up
@@ -208,12 +214,19 @@ impl Hosting {
         let players = self.log.front().map_or(0, |(t, _)| t.said.len());
         let most = turns_that_fit(players) as u32;
         let end = self.end();
-        // A message each in turn, so that one who catches up holds up nobody.
+        // A message each in turn: first those who are level, so that nobody is held up by whoever
+        // catches up, and then the rest, each frame another of them first.
+        self.first = (self.first + 1) % MOST;
+        let mut order: Vec<usize> = (1..MOST).filter(|c| self.along[*c]).collect();
+        order.sort_by_key(|c| {
+            let far = end.saturating_sub(self.sent[*c]) > LEVEL;
+            (far, if far { (c + self.first) % MOST } else { *c })
+        });
         loop {
             let mut any = false;
-            for color in 1..MOST {
+            for &color in &order {
                 let from = self.sent[color].max(self.before);
-                if !self.along[color] || end - from < least || self.room < 1.0 {
+                if end - from < least || self.room < 1.0 {
                     continue;
                 }
                 any = true;
@@ -327,8 +340,9 @@ pub struct Friend {
     check: (u32, u32),
     /// The host is further on than what has come: some of it was lost on the way.
     gap: bool,
-    /// Ticks since the host was heard.
+    /// Ticks since the host was heard, and whether the game is over.
     silent: usize,
+    over: bool,
     /// The run this device could not follow.
     skip: Option<u8>,
     /// What everyone said last, as far as is known.
@@ -433,16 +447,21 @@ impl Friend {
     pub fn wants(&self) -> Option<Has> {
         let run = self.truth.as_ref().map(|t| t.run);
         match (self.standing, run) {
-            (Standing::Joining, _) => Some(Has::Nothing),
+            (Standing::Joining | Standing::Full, _) => Some(Has::Nothing),
             (Standing::Waiting | Standing::Playing, _) if self.gap && self.skip.is_some() => {
                 Some(Has::Lost)
             }
             (Standing::Waiting, _) if self.gap => Some(Has::Nothing),
-            (Standing::Playing, Some(run)) if self.gap || self.is_stuck() => Some(Has::Ticks {
-                id: self.id,
-                run,
-                ticks: self.have,
-            }),
+            (Standing::Waiting, _) => Some(Has::Here),
+            // After the end nothing more comes, so there is no telling whether the host still
+            // knows of this one.
+            (Standing::Playing, Some(run)) if self.gap || self.over || self.is_stuck() => {
+                Some(Has::Ticks {
+                    id: self.id,
+                    run,
+                    ticks: self.have,
+                })
+            }
             _ => None,
         }
     }
@@ -463,6 +482,11 @@ impl Friend {
         };
     }
 
+    /// Whether it needs something of the host to go on, rather than only to be known of.
+    pub fn is_missing(&self) -> bool {
+        self.gap || self.is_stuck()
+    }
+
     /// Whether the host has gone quiet with the game on.
     pub fn is_stuck(&self) -> bool {
         self.standing == Standing::Playing && self.silent >= AHEAD
@@ -477,7 +501,8 @@ impl Friend {
         if std::mem::take(&mut self.stale) {
             shown.follow(truth, &self.said, self.ahead.iter().map(|(_, c)| *c));
         }
-        if shown.is_over() {
+        self.over = shown.is_over();
+        if self.over {
             // There is nothing more to come, or to do.
             self.silent = 0;
             self.ahead.clear();
