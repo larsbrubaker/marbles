@@ -283,6 +283,7 @@ impl Controller {
             hand: self.hand,
             word: self.word.as_ref(),
             place: self.face.place,
+            team: self.face.team,
             score: self.face.score,
             clock: (self.face.mode.is_race()
                 && self.face.stage != Stage::Lobby

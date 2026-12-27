@@ -3,8 +3,6 @@
 //! and answers with a command like any hand's, so a game with bots runs the same everywhere. It
 //! errs as people do: it rolls a little slower than it could and can burst straight off the edge.
 
-use std::f32::consts::FRAC_PI_3;
-
 use glam::Vec2;
 
 use crate::arena::{self, Tile};
@@ -49,7 +47,7 @@ impl Ground {
     /// the way there; the nearest at all if there is no such way.
     fn haven(&self, at: Vec2) -> Vec2 {
         let cost = |p: Vec2| {
-            let round = (0..6).map(|k| p + Vec2::from_angle(k as f32 * FRAC_PI_3) * arena::ACROSS);
+            let round = (0..6).map(|k| p + arena::corner(k).perp() / arena::TILE * arena::ACROSS);
             let holes = round.filter(|n| !self.holds(*n)).count();
             p.length() + 0.3 * p.distance(at) + 0.6 * holes as f32
         };

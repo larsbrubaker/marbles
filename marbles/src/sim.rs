@@ -31,6 +31,7 @@ use crate::course::{self, Course, Map, Peg, Surface, MARBLE_R};
 use crate::floor::Floor;
 use crate::fuse::{self, Fuse};
 use crate::gremlin::GRIP;
+use crate::paint::Paint;
 use crate::physics::{
     add_marble, add_post, bq, bv, empty_world, frame, gq, gv, wood, COURSE, MARBLE_KG,
 };
@@ -87,6 +88,7 @@ pub struct Saved {
     floor: Option<Floor>,
     pitch: Option<Pitch>,
     fuse: Option<Fuse>,
+    paint: Option<Paint>,
     world: Vec<u8>,
     shapes: GeometryRegistry,
 }
@@ -116,6 +118,8 @@ pub struct Sim {
     pub(crate) pitch: Option<Pitch>,
     /// The burning one, in Short Fuse (`fuse`).
     pub(crate) fuse: Option<Fuse>,
+    /// What is on the floor, in Wet Paint (`paint`).
+    pub(crate) paint: Option<Paint>,
     pub(crate) tick: u32,
     /// Whose event it is, and what happened.
     pub(crate) events: Vec<(usize, Event)>,
@@ -189,6 +193,7 @@ impl Sim {
             floor: None,
             pitch: None,
             fuse: None,
+            paint: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -210,6 +215,7 @@ impl Sim {
             floor: Some(floor),
             pitch: None,
             fuse: None,
+            paint: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -230,6 +236,7 @@ impl Sim {
             floor: None,
             pitch: Some(pitch),
             fuse: None,
+            paint: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -295,6 +302,9 @@ impl Sim {
         if let Some(fuse) = &mut self.fuse {
             fuse.go(self.tick);
         }
+        if let Some(paint) = &mut self.paint {
+            paint.live = true;
+        }
         if let Some(pitch) = &mut self.pitch {
             pitch.live.get_or_insert(self.tick);
         }
@@ -322,9 +332,9 @@ impl Sim {
 
     /// The same number wherever the same commands were run.
     pub fn hash(&self) -> u64 {
-        self.hash_fuse(
-            self.hash_pitch(self.hash_powers(self.hash_mischief(hash_world_state(&self.world)))),
-        )
+        let hash = self.hash_mischief(hash_world_state(&self.world));
+        let hash = self.hash_pitch(self.hash_powers(hash));
+        self.hash_paint(self.hash_fuse(hash))
     }
 
     /// Runs one tick; a marble with no command is left alone.
@@ -439,7 +449,7 @@ impl Sim {
     fn drive(&mut self, who: usize, command: Command) {
         let power = self.power(who);
         let faster = if self.is_lit(who) { fuse::FASTER } else { 1.0 };
-        let push = command.vector() * power.map_or(1.0, Power::push) * faster;
+        let push = command.vector() * power.map_or(1.0, Power::push) * faster * self.wet(who);
         let s = &mut self.marbles[who].state;
         if !s.grounded {
             // A button held through the air keeps what it had wound up on the ground.
@@ -496,7 +506,8 @@ impl Sim {
             let (who, by) = (pair[i], pair[1 - i]);
             let extra = if bursting[1 - i] { BURST_SHOVE } else { 0.0 };
             let mut share = power::shove(self.power(by), self.power(who));
-            if self.pitch.is_some() && pitch::team(by) == pitch::team(who) {
+            let teams = self.pitch.is_some() && self.paint.is_none();
+            if teams && pitch::team(by) == pitch::team(who) {
                 share *= pitch::FRIENDLY;
             }
             self.kick(who, way * speed * (SHOVE + extra) * share);
@@ -698,6 +709,7 @@ impl Sim {
             floor: self.floor.clone(),
             pitch: self.pitch.clone(),
             fuse: self.fuse.clone(),
+            paint: self.paint.clone(),
             world: buffer.data,
             shapes,
         }
@@ -706,7 +718,13 @@ impl Sim {
     /// Goes back to `saved`. False, with nothing changed, if it cannot be read.
     pub fn restore(&mut self, saved: &Saved) -> bool {
         let place = |c: Option<&'static Course>| c.map(std::ptr::from_ref);
-        if saved.states.len() != self.marbles.len() || place(saved.course) != place(self.course) {
+        let kind = |s: &Option<Pitch>| s.as_ref().map(|p| p.contest);
+        let same = saved.states.len() == self.marbles.len()
+            && place(saved.course) == place(self.course)
+            && saved.floor.is_some() == self.floor.is_some()
+            && saved.fuse.is_some() == self.fuse.is_some()
+            && kind(&saved.pitch) == kind(&self.pitch);
+        if !same {
             return false;
         }
         let mut slots = saved.shapes.to_slots();
@@ -719,6 +737,7 @@ impl Sim {
         self.floor.clone_from(&saved.floor);
         self.pitch.clone_from(&saved.pitch);
         self.fuse.clone_from(&saved.fuse);
+        self.paint.clone_from(&saved.paint);
         for (marble, state) in self.marbles.iter_mut().zip(&saved.states) {
             marble.state = *state;
         }

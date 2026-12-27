@@ -94,6 +94,14 @@ pub(crate) struct Tokens {
     count: u32,
 }
 
+impl Tokens {
+    /// No more this round.
+    pub fn close(&mut self) {
+        self.now = None;
+        self.due = Some(u32::MAX);
+    }
+}
+
 /// A number drawn for the `count`th token of a round.
 fn lot(round: u32, count: u32) -> u32 {
     let mut x = round.wrapping_mul(0x9E37_79B9) ^ count.wrapping_mul(0x85EB_CA6B) ^ 0x5BD1;
@@ -238,11 +246,24 @@ impl Sim {
         }
     }
 
-    /// `hash` with what everyone is made of and the token there is.
+    /// `hash` with how everyone is, what they are made of, and the token there is.
     pub(crate) fn hash_powers(&self, mut hash: u64) -> u64 {
         let mut add = |n: u32| hash = (hash ^ u64::from(n)).wrapping_mul(0x0100_0000_01B3);
         for (who, marble) in self.marbles.iter().enumerate() {
-            if let Some((power, until)) = marble.state.power {
+            let s = &marble.state;
+            let (by, touched) = s.touched.map_or((0, 0), |(by, at)| (by as u32 + 1, at));
+            let when = |t: Option<u32>| t.map_or(0, |t| t + 1);
+            [
+                by,
+                touched,
+                when(s.burst),
+                when(s.fell_at),
+                when(s.finished),
+            ]
+            .into_iter()
+            .chain([s.wind, u32::from(s.out), s.checkpoint as u32])
+            .for_each(&mut add);
+            if let Some((power, until)) = s.power {
                 [who as u32, power as u32, until]
                     .into_iter()
                     .for_each(&mut add);

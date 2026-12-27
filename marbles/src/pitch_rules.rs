@@ -100,6 +100,7 @@ impl Sim {
         match self.pitch.as_ref().map(|p| p.contest) {
             Some(Contest::Football) => self.football(),
             Some(Contest::Heist) => (0..2).for_each(|t| self.heist(t)),
+            Some(Contest::Paint) => self.spread(),
             None => {}
         }
     }
@@ -108,19 +109,27 @@ impl Sim {
         self.pitch.as_ref().is_some_and(|p| p.live.is_some())
     }
 
-    /// A point for `team`, by the doing of `by` or, if it was nobody's, of its first player.
+    /// A point for `team`, by the doing of `by`, unless the others did it to themselves.
     fn score(&mut self, team: usize, by: Option<usize>) {
         if let Some(pitch) = &mut self.pitch {
             pitch.goals[team] += 1;
         }
-        let first = team.min(self.players() - 1);
-        self.events.push((by.unwrap_or(first), Event::Goal));
+        let who = by.unwrap_or(team.min(self.players() - 1));
+        self.events.push((who, Event::Goal(by.is_some())));
     }
 
     fn football(&mut self) {
         let tick = self.tick;
         let v = self.thing_velocity(0).truncate();
         self.push_thing(0, -v * BALL_DRAG * BALL_KG);
+        // Whoever rolls it along has touched it too, however softly.
+        let ball = self.things()[0].at;
+        for who in 0..self.players() {
+            let near = self.marble(who).at.distance(ball) < MARBLE_R + BALL_R + 0.05;
+            if let Some(pitch) = self.pitch.as_mut().filter(|_| near) {
+                pitch.last[team(who)] = Some(who);
+            }
+        }
         let kick_off = self.pitch.as_ref().and_then(|p| p.kick_off);
         if kick_off.is_some_and(|at| tick < at) {
             return;
@@ -282,6 +291,7 @@ impl Sim {
         }
         pitch.goals.into_iter().for_each(&mut add);
         add(pitch.kick_off.unwrap_or(0));
+        add(pitch.live.map_or(0, |at| at + 1));
         for last in pitch.last {
             add(last.map_or(0, |i| i as u32 + 1));
         }

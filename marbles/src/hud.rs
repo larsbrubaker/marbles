@@ -325,12 +325,27 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             let side = NAMES[COLORS[team(0)]];
             let how = match contest {
                 Contest::Heist => "Touch their gold core, drag it to your ring. First to 3",
-                Contest::Football => "Knock the big ball into the other net. Burst to shoot",
+                _ => "Knock the big ball into the other net. Burst to shoot",
             };
             let y = size.y * if size.x > size.y { 0.13 } else { 0.80 };
             banner(ctx, &format!("You are {side}"), cx, y, 19.0 * u, GOLD);
             let fit = (size.x / 32.0).min(12.0 * u);
             banner(ctx, how, cx, y - 20.0 * u, fit, PAPER);
+        }
+    } else if session.mode == Mode::Paint {
+        if session.is_solo() && session.sim.state(0).clock() < 240 {
+            let y = size.y * if size.x > size.y { 0.13 } else { 0.80 };
+            let who = format!("You are {}", NAMES[session.seats[0].color % 8]);
+            banner(ctx, &who, cx, y, 19.0 * u, GOLD);
+            let how = "Your paint is fast, theirs is sticky. Burst to splash";
+            banner(
+                ctx,
+                how,
+                cx,
+                y - 20.0 * u,
+                (size.x / 32.0).min(12.0 * u),
+                PAPER,
+            );
         }
     } else if session.mode.is_arena() {
         if !session.party && session.gremlin(0).is_some() {

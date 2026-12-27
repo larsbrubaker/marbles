@@ -8,6 +8,7 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use crate::hud;
 use crate::knockout::NAMES;
 use crate::look::COLORS as COLORS_OF;
+use crate::mode::Mode;
 use crate::pitch::end;
 use crate::run::{Session, Stage, HZ};
 use crate::signs::{self, arrive, words, Frame, Line, Signs, Stand, CREAM, GOLD, PLUM, RED, TEAL};
@@ -32,6 +33,10 @@ pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2)
             let age = session.stage_age;
             let color = match session.mode.contest() {
                 Some(_) => session.bout.clock.winner.map(|t| COLORS[t]),
+                None if session.mode == Mode::Paint => {
+                    let winner = session.bout.clock.winner;
+                    winner.map(|i| session.seats[i].color % 8)
+                }
                 None => session.bout.champion().map(|i| session.seats[i].color % 8),
             };
             let Some(color) = color else {
@@ -61,11 +66,28 @@ pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2)
 /// The points: everyone's, or two teams' with the clock between them.
 fn tally(session: &Session, signs: &Signs, parts: &mut Vec<Part>, room: f32, z: f32, big: f32) {
     if session.mode.contest().is_none() {
-        return row(session, signs, parts, room, z, big);
+        row(session, signs, parts, room, z, big);
+        if session.mode != Mode::Paint || session.stage != Stage::Play {
+            return;
+        }
     }
     let goals = session.sim.goals();
     let left = session.bout.clock.left;
     let clock = format!("{}:{:02}", left / HZ / 60, left / HZ % 60);
+    let hurry = left < 10 * HZ && session.stage == Stage::Play;
+    let face = srgb(if hurry { RED } else { CREAM });
+    if session.mode == Mode::Paint {
+        // Under everyone's points.
+        let small = big * 0.7;
+        let line = Line {
+            at: Vec3::new(0.0, 0.0, z - big * 0.95 - small * 0.33),
+            size: small,
+            turn: upright(),
+            face,
+            back: srgb(PLUM),
+        };
+        return signs.write(parts, &clock, &line, |_| Stand::STILL);
+    }
     let mut write = |text: &str, x: f32, face: Vec3, size: f32| {
         let at = Vec3::new(x, 0.0, z - size * 0.33);
         let line = Line {
@@ -77,8 +99,7 @@ fn tally(session: &Session, signs: &Signs, parts: &mut Vec<Part>, room: f32, z: 
         };
         signs.write(parts, text, &line, |_| Stand::STILL);
     };
-    let hurry = left < 10 * HZ && session.stage == Stage::Play;
-    write(&clock, 0.0, srgb(if hurry { RED } else { CREAM }), big);
+    write(&clock, 0.0, face, big);
     let apart = (big * 2.7).min(room * 0.36);
     for t in 0..2 {
         let color = srgb(COLORS_OF[COLORS[t]]);

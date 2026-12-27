@@ -70,6 +70,8 @@ pub struct Face {
     pub trick: Option<Trick>,
     /// Counts the runs begun, so a phone levels its tilt for each.
     pub run: u8,
+    /// Their team, in a game with two.
+    pub team: Option<usize>,
     /// Their points, in a match of Knockout.
     pub score: Option<u32>,
     /// Which came in it finished, from 0.
@@ -92,6 +94,7 @@ impl Default for Face {
             free: false,
             trick: None,
             run: 0,
+            team: None,
             score: None,
             place: None,
             wound: 0.0,
@@ -152,7 +155,8 @@ impl ToPad {
                     u8::from(f.playing)
                         | u8::from(f.falling) << 1
                         | u8::from(f.running) << 2
-                        | u8::from(f.free) << 3,
+                        | u8::from(f.free) << 3
+                        | f.team.map_or(0, |t| 1 + t as u8) << 4,
                     f.place.map_or(255, |p| p.min(254) as u8),
                     (f.wound * 12.0) as u8,
                     f.score.map_or(255, |p| p.min(254) as u8),
@@ -196,6 +200,9 @@ impl ToPad {
                     free: flags & 8 != 0,
                     trick: Trick::ALL.get(usize::from(trick)).copied(),
                     run,
+                    team: usize::from(flags >> 4 & 3)
+                        .checked_sub(1)
+                        .filter(|t| *t < 2),
                     score: (score != 255).then_some(u32::from(score)),
                     playing: flags & 1 != 0,
                     falling: flags & 2 != 0,
@@ -281,7 +288,7 @@ mod tests {
     #[test]
     fn a_game_or_level_more_is_another_version() {
         let many = (0..).map_while(Mode::of).count();
-        assert_eq!((VERSION, many), (6, 49), "raise VERSION with what is added");
+        assert_eq!((VERSION, many), (6, 50), "raise VERSION with what is added");
     }
 
     #[test]
@@ -292,6 +299,7 @@ mod tests {
             free: true,
             run: 9,
             trick: Some(Trick::Drop),
+            team: Some(1),
             score: Some(7),
             playing: true,
             place: Some(2),

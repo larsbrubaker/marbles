@@ -14,7 +14,7 @@ pub const COLORS: [usize; 2] = [0, 1];
 /// The fewest who play.
 const FEWEST: usize = 4;
 /// Ticks between the end and the result.
-const AFTER: u32 = HZ * 5 / 2;
+pub(crate) const AFTER: u32 = HZ * 5 / 2;
 
 impl Contest {
     /// The points that end it before the bell.
@@ -22,6 +22,7 @@ impl Contest {
         match self {
             Contest::Heist => 3,
             Contest::Football => 5,
+            Contest::Paint => u32::MAX,
         }
     }
 }
@@ -33,11 +34,17 @@ pub struct Clock {
     pub left: u32,
     pub winner: Option<usize>,
     /// Ticks since it was won.
-    over: u32,
+    pub(crate) over: u32,
 }
 
 impl Session {
     pub(crate) fn start_contest(&mut self, contest: Contest) {
+        let mut colors: Vec<usize> = self.seats.iter().map(|s| s.color).collect();
+        // Whoever has a team's colour plays for it, if there is anyone to change places with.
+        if colors.len() > 1 && colors[0] == COLORS[1] {
+            colors.swap(0, 1);
+            self.seat(&colors);
+        }
         let people = self.seats.len();
         self.fill(people.max(FEWEST).next_multiple_of(2));
         self.bout.scores = vec![0; self.seats.len()];
@@ -100,13 +107,15 @@ impl Session {
         }
     }
 
-    /// `who` scored for their team.
-    pub(crate) fn scored(&mut self, who: usize, sound: &mut Sound) {
-        self.bout.scores[who] += 1;
+    /// `who`'s team scored, by their `own` doing or the other team's.
+    pub(crate) fn scored(&mut self, who: usize, own: bool, sound: &mut Sound) {
         let color = COLORS[team(who)];
         self.bout.shout = Word::new(&format!("{} SCORES!", NAMES[color]), 1.8);
-        self.seats[who].word = Word::new("GOAL!", 1.6);
-        self.seats[who].hits.push(Hit::Finish);
+        if own {
+            self.bout.scores[who] += 1;
+            self.seats[who].word = Word::new("GOAL!", 1.6);
+            self.seats[who].hits.push(Hit::Finish);
+        }
         sound.hits.push(Hit::Finish);
     }
 }

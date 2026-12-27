@@ -38,6 +38,9 @@ In **Short Fuse** one marble is lit: touch someone and it is theirs. You hear th
 never see how long is left. When it goes off, everyone still in gets a point; the last one in gets two
 more. First to ten.
 
+In **Wet Paint** your marble leaves its colour wherever it rolls. Your own paint is fast, everyone
+else's is sticky, and a burst splashes wide. The most floor after ninety seconds wins.
+
 In **Core Heist** two teams each have a golden core. Touch theirs and it hangs on you by a beam: drag
 it to your own ring for a point, first to three. A hard hit breaks the beam, and touching your own
 loose core sends it home. In **Football** the big ball goes in their net, and a burst is a shot. Both

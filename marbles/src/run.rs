@@ -18,10 +18,12 @@ use crate::knockout::Bout;
 use crate::look;
 use crate::mode::Mode;
 use crate::picker::Board;
+use crate::pitch::Contest;
 use crate::record::{Record, Tally};
 pub use crate::sim::HZ;
 use crate::sim::{Command, Pose, Saved, Sim, WIND_UP};
 use crate::team_bot;
+use crate::teams::Clock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -281,7 +283,10 @@ impl Session {
         self.stage_age = 0.0;
         self.count = 0.0;
         self.hands.let_go();
+        // Nothing of the last game's match is left to this one.
         self.bout.shout = None;
+        self.bout.clock = Clock::default();
+        self.bout.over = None;
         let people = self.seats.iter().filter(|s| !s.bot);
         let colors: Vec<usize> = people.map(|s| s.color).collect();
         self.seat(&colors);
@@ -292,6 +297,7 @@ impl Session {
         match self.mode {
             Mode::Knockout | Mode::Fuse => self.start_match(),
             Mode::Team(contest) => self.start_contest(contest),
+            Mode::Paint => self.start_painting(),
             _ if self.seats.len() > 1 => {
                 self.count = 3.0 * COUNT;
                 self.say_count();
@@ -302,8 +308,9 @@ impl Session {
 
     /// Puts new marbles at the start, one of each of these colours.
     pub(crate) fn seat(&mut self, colors: &[usize]) {
-        self.sim = match (self.mode.course(), self.mode.contest()) {
+        self.sim = match (self.mode.course(), self.mode.pitch()) {
             (Some(course), _) => Sim::along(course, colors.len()),
+            (_, Some(Contest::Paint)) => Sim::painting(colors.len()),
             (_, Some(contest)) => Sim::pitch(contest, colors.len()),
             _ => Sim::arena(colors.len(), None),
         };
@@ -318,6 +325,7 @@ impl Session {
             seat.marble = [self.sim.marble(i); 2];
             seat.focus = seat.marble[1].at;
         }
+        self.things = [self.sim.things(), self.sim.things()];
     }
 
     /// A match is won, and the arena stands still behind the result.
@@ -541,7 +549,7 @@ impl Session {
             .map(|(i, s)| match (playing, s.bot) {
                 // Once a round is won nobody meddles with its winner.
                 (true, _) if self.bout.is_over() && self.sim.state(i).out => Command::default(),
-                (true, true) => match self.mode.contest() {
+                (true, true) => match self.mode.pitch() {
                     Some(contest) => team_bot::command(&self.sim, i, contest),
                     None if self.mode == Mode::Fuse => fuse_bot::command(&self.sim, i),
                     None => bot::command(&self.sim, i),
@@ -576,7 +584,7 @@ impl Session {
 
     /// Which way up the picture is on a screen of `size`.
     pub fn turn(&mut self, size: Vec2) {
-        self.turned = !self.party && self.mode.contest().is_some() && size.x < size.y;
+        self.turned = !self.party && self.mode.pitch().is_some() && size.x < size.y;
     }
 
     /// A push on the screen as one in the world.

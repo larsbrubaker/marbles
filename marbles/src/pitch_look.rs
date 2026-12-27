@@ -13,6 +13,7 @@ use crate::arena_look;
 use crate::course::MARBLE_R;
 use crate::course_look::turned_peg;
 use crate::look::{self, brass, paint, FLOOR, FOV, FROM, TEAL, YELLOW};
+use crate::paint::{counts, middle, ACROSS, ALONG, SIDE};
 use crate::pitch::{
     self, base, end, on, team, Contest, Hold, BALL_R, CORE_R, DEEP, HALF, HOME, MOUTH, THICK, WALL,
 };
@@ -30,6 +31,26 @@ pub struct PitchSet {
     core_band: MeshId,
     /// A unit bar along z, open at its ends: a beam.
     beam: MeshId,
+    /// A dab of paint a little wider than its square, white.
+    dab: MeshId,
+}
+
+/// What a floor to paint has round it.
+const SLATE: u32 = 0x4B4F6B;
+
+/// Eight-sided and flat: there are hundreds of them.
+fn dab() -> Mesh {
+    let mut m = Mesh::new();
+    let look = (Material::Lacquer, Vec3::ONE);
+    let mut add = |p: Vec2| m.vertex(p.extend(0.0), Vec3::Z, p.extend(0.0), look);
+    add(Vec2::ZERO);
+    for i in 0..8 {
+        add(Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4) * SIDE * 0.86);
+    }
+    for i in 0..8 {
+        m.indices.extend([0, i + 1, (i + 1) % 8 + 1]);
+    }
+    m
 }
 
 /// What each team goes by.
@@ -59,7 +80,11 @@ fn floor(contest: Contest) -> Mesh {
         ];
         slab(&mut m, plank, 0.0, 0.17, 0.02, wood);
     }
-    let plain = |t: usize| (Material::Lacquer, color(t));
+    // A floor to paint has no ends: its walls keep to one colour nobody is.
+    let plain = |t: usize| match contest {
+        Contest::Paint => (Material::Lacquer, srgb(SLATE)),
+        _ => (Material::Lacquer, color(t)),
+    };
     for t in 0..2 {
         let (near, far) = (0.0f32, end(t) * (HALF.x - 0.08));
         let block = [
@@ -71,11 +96,13 @@ fn floor(contest: Contest) -> Mesh {
     // Lines laid just proud of the wood: too little for a marble to feel or see over.
     let line = (Material::Lacquer, srgb(CREAM));
     let mut strip = |a: Vec2, b: Vec2, look| slab(&mut m, [a, b], 0.008, 0.02, 0.004, look);
-    strip(
-        Vec2::new(-0.05, -HALF.y + 0.15),
-        Vec2::new(0.05, HALF.y - 0.15),
-        line,
-    );
+    if contest != Contest::Paint {
+        let (a, b) = (
+            Vec2::new(-0.05, 0.15 - HALF.y),
+            Vec2::new(0.05, HALF.y - 0.15),
+        );
+        strip(a, b, line);
+    }
     let mut hoop = |middle: Vec2, r: f32, look: (Material, Vec3)| {
         let edge = [
             (r - 0.05, 0.0),
@@ -114,6 +141,7 @@ fn floor(contest: Contest) -> Mesh {
                 }
             }
         }
+        Contest::Paint => {}
         Contest::Heist => {
             for t in 0..2 {
                 let round = |r: f32| {
@@ -205,6 +233,7 @@ impl PitchSet {
             band: renderer.add(belt(MARBLE_R * 1.03, 0.16, white)),
             core_band: renderer.add(belt(CORE_R * 1.04, 0.3, white)),
             beam: renderer.add(beam),
+            dab: renderer.add(dab()),
         }
     }
 
@@ -216,7 +245,22 @@ impl PitchSet {
             self.band,
             self.core_band,
             self.beam,
+            self.dab,
         ]
+    }
+
+    /// What is painted. Where two colours lap, one always lies on the other.
+    fn paint(&self, session: &Session, out: &mut Vec<Part>) {
+        for i in (0..ALONG * ACROSS).filter(|i| counts(*i)) {
+            let Some(who) = session.sim.painted(i) else {
+                continue;
+            };
+            let up = 0.010 + 0.001 * ((i * 7 + who * 3) % 6) as f32;
+            let place = Mat4::from_translation(on(middle(i)) + Vec3::Z * up);
+            let mut dab = Part::new(self.dab, place);
+            dab.tint = look::color(session.seats.get(who).map_or(0, |s| s.color));
+            out.push(dab);
+        }
     }
 
     /// The ball or the cores, with their beams.
@@ -293,11 +337,15 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2, aside: Vec2, dim: f32
     if let Some(set) = set.pitch() {
         parts.push(Part::new(set.floor, Mat4::IDENTITY));
         set.things(session, &mut parts);
+        set.paint(session, &mut parts);
     }
     for (i, seat) in session.seats.iter().enumerate() {
         let mut ball = look::ball(session, i);
-        ball.color = color(team(i));
-        if let (Some(set), false) = (set.pitch(), seat.bot) {
+        let teams = session.mode.contest().is_some();
+        if teams {
+            ball.color = color(team(i));
+        }
+        if let (Some(set), true) = (set.pitch(), teams && !seat.bot) {
             let place = Mat4::from_rotation_translation(ball.turn, ball.at);
             let mut band = Part::new(set.band, place);
             band.tint = look::color(seat.color);

@@ -120,3 +120,17 @@ fn tokens_come_up_are_taken_and_wind_back() {
     println!("{taken} taken: {kinds:?}");
     assert!(taken >= 16 && kinds.iter().all(|k| *k > 0), "{kinds:?}");
 }
+
+#[test]
+fn no_token_comes_up_once_the_round_is_won() {
+    let mut sim = Sim::arena(3, Some(1));
+    sim.go();
+    while sim.token().is_none() {
+        sim.step(&[]);
+    }
+    sim.settle();
+    for _ in 0..HZ * 5 {
+        sim.step(&[]);
+        assert!(sim.token().is_none());
+    }
+}

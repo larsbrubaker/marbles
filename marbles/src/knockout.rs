@@ -35,7 +35,7 @@ pub struct Bout {
     /// A match between teams.
     pub clock: Clock,
     /// Ticks since the round was won.
-    over: Option<u32>,
+    pub(crate) over: Option<u32>,
 }
 
 impl Bout {
@@ -145,6 +145,7 @@ impl Session {
         }
         match self.mode {
             Mode::Knockout | Mode::Fuse => {}
+            Mode::Paint => return self.paint_on(sound),
             Mode::Team(contest) => return self.time(contest, sound),
             _ => return,
         }

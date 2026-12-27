@@ -15,6 +15,8 @@ pub enum Mode {
     Knockout,
     /// Hot potato in the same arena, which stays (`fuse`).
     Fuse,
+    /// Everyone for themselves on a floor to paint (`paint`).
+    Paint,
     /// Two teams on a pitch (`teams`).
     Team(Contest),
 }
@@ -28,12 +30,13 @@ impl Default for Mode {
 impl Mode {
     /// Every one but the levels, in the order they are offered: also what a mode's number means
     /// on the wire, where the levels follow.
-    pub const ALL: [Mode; 9] = [
+    pub const ALL: [Mode; 10] = [
         Mode::Race(Map::Timber),
         Mode::Knockout,
         Mode::Fuse,
         Mode::Team(Contest::Heist),
         Mode::Team(Contest::Football),
+        Mode::Paint,
         Mode::Race(Map::Tin),
         Mode::Race(Map::Flipper),
         Mode::Race(Map::Glass),
@@ -46,8 +49,9 @@ impl Mode {
             Mode::Level(n) => &levels::get(n.into()).name,
             Mode::Knockout => "KNOCKOUT",
             Mode::Fuse => "SHORT FUSE",
+            Mode::Paint => "WET PAINT",
             Mode::Team(Contest::Heist) => "CORE HEIST",
-            Mode::Team(Contest::Football) => "FOOTBALL",
+            Mode::Team(_) => "FOOTBALL",
         }
     }
 
@@ -57,8 +61,9 @@ impl Mode {
             Mode::Race(_) | Mode::Level(_) => self.map().rule(),
             Mode::Knockout => "Shove everyone else off",
             Mode::Fuse => "Lit? Touch someone, quick",
+            Mode::Paint => "Cover the most floor",
             Mode::Team(Contest::Heist) => "Teams: drag their core home",
-            Mode::Team(Contest::Football) => "Teams: the big ball in their net",
+            Mode::Team(_) => "Teams: the big ball in their net",
         }
     }
 
@@ -68,8 +73,9 @@ impl Mode {
             Mode::Race(_) | Mode::Level(_) => self.map().course_tint(),
             Mode::Knockout => 0xD9302B,
             Mode::Fuse => 0xE8590C,
+            Mode::Paint => 0x8E44C9,
             Mode::Team(Contest::Heist) => 0xE08A12,
-            Mode::Team(Contest::Football) => 0x35A544,
+            Mode::Team(_) => 0x35A544,
         }
     }
 
@@ -114,12 +120,20 @@ impl Mode {
         }
     }
 
+    /// What the pitch it is on is laid out for, if it is on one.
+    pub fn pitch(self) -> Option<Contest> {
+        match self {
+            Mode::Paint => Some(Contest::Paint),
+            _ => self.contest(),
+        }
+    }
+
     /// The course it is on, unless it is in an arena.
     pub fn course(self) -> Option<&'static Course> {
         match self {
             Mode::Race(map) => Some(map.course()),
             Mode::Level(n) => Some(&levels::get(n.into()).course),
-            Mode::Knockout | Mode::Fuse | Mode::Team(_) => None,
+            Mode::Knockout | Mode::Fuse | Mode::Paint | Mode::Team(_) => None,
         }
     }
 
@@ -128,7 +142,7 @@ impl Mode {
         match self {
             Mode::Race(map) => map,
             Mode::Level(n) => levels::get(n.into()).course.map,
-            Mode::Knockout | Mode::Fuse | Mode::Team(_) => Map::Timber,
+            Mode::Knockout | Mode::Fuse | Mode::Paint | Mode::Team(_) => Map::Timber,
         }
     }
 }

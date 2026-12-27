@@ -19,8 +19,8 @@ impl Session {
         if let Event::Boom(at) = event {
             return self.boomed(who, at, sound);
         }
-        if event == Event::Goal {
-            return self.scored(who, sound);
+        if let Event::Goal(own) = event {
+            return self.scored(who, own, sound);
         }
         let before = sound.hits.len();
         self.happened(who, event, sound);
@@ -55,7 +55,7 @@ impl Session {
                 self.seats[who].word = Word::new("CHECKPOINT", WORD);
             }
             // `on_event` has had it.
-            Event::Out(_) | Event::Goal | Event::Boom(_) => {}
+            Event::Out(_) | Event::Goal(_) | Event::Boom(_) => {}
             Event::Lit => {
                 sound.hits.push(Hit::Burst(0.0));
                 self.seats[who].word = Word::new("HOT!", 0.8);

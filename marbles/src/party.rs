@@ -6,6 +6,7 @@ use gfg_pad::qr::QrCode;
 use gfg_pad::{Heard, Host, State, SEATS};
 use glam::Vec2;
 
+use crate::pitch::team;
 use crate::run::{Action, Hit, Seat, Session, Stage, WIND_LAMPS};
 use crate::wire::{self, Face, ToGame, ToPad};
 
@@ -216,6 +217,7 @@ fn face(session: &Session, who: Option<usize>) -> Face {
         playing: true,
         free: is_free(session, Some(who)),
         run: session.run,
+        team: (mode.contest().filter(|_| stage != Stage::Lobby)).map(|_| team(who)),
         score: match (shared, stage) {
             (true, Stage::Play) => session.bout.scores.get(who).copied(),
             _ => None,

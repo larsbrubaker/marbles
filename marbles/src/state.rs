@@ -62,8 +62,8 @@ pub enum Event {
     Lit,
     /// The fuse went off on it, here.
     Boom(Vec3),
-    /// Its team scored, by its doing.
-    Goal,
+    /// Its team scored, and whether that was its own doing.
+    Goal(bool),
     /// It has hold of the other team's core.
     Grabbed,
     /// Its hold broke: here.

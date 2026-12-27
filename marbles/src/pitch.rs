@@ -24,7 +24,7 @@ use crate::roads::TOUCHING;
 pub const HALF: Vec2 = Vec2::new(6.6, 3.8);
 pub const THICK: f32 = 0.5;
 /// How much of each corner a football pitch cuts off, so the ball never sticks there.
-const CORNER: f32 = 1.3;
+pub(crate) const CORNER: f32 = 1.3;
 /// Half a goal's mouth, and how deep it is.
 pub const MOUTH: f32 = 1.75;
 pub const DEEP: f32 = 1.1;
@@ -45,13 +45,15 @@ pub const BALL_KG: f32 = 0.7;
 pub const CORE_R: f32 = 0.36;
 pub const CORE_KG: f32 = 1.3;
 
-/// What two teams play.
+/// What is played on a pitch: by two teams, but for the last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Contest {
     /// Drag the other team's core home.
     Heist,
     /// Knock the big ball into their net.
     Football,
+    /// No teams: a floor to paint (`paint`), walled all round.
+    Paint,
 }
 
 /// Which team a player is in: turn about, so a table's worth of people split evenly.
@@ -117,6 +119,14 @@ impl Contest {
                 out.push([v(x + DEEP, -MOUTH), v(x + DEEP, MOUTH)]);
                 out
             }
+            Contest::Paint => {
+                let mut out = vec![[v(x, CORNER - y), v(x, y - CORNER)]];
+                for s in [-1.0, 1.0] {
+                    out.push([v(0.0, y * s), v(x - CORNER, y * s)]);
+                    out.push([v(x - CORNER, y * s), v(x, (y - CORNER) * s)]);
+                }
+                out
+            }
             Contest::Heist => {
                 // Its ends, and a little way along each side: past that there is only the edge.
                 let mut out = vec![[v(x, -y), v(x, y)]];
@@ -142,6 +152,9 @@ impl Contest {
     pub fn posts(self) -> Vec<Vec2> {
         match self {
             Contest::Football => Vec::new(),
+            Contest::Paint => [(-2.6, 0.0), (0.0, 1.6), (0.0, -1.6), (2.6, 0.0)]
+                .map(Vec2::from)
+                .to_vec(),
             Contest::Heist => [
                 (0.0, 0.0),
                 (-2.3, 1.7),
@@ -290,6 +303,7 @@ impl Pitch {
                     0.75,
                 )]
             }
+            Contest::Paint => Vec::new(),
             Contest::Heist => [0, 1]
                 .map(|t| add_loose(world, on(base(t)) + Vec3::Z * CORE_R, CORE_R, CORE_KG, 0.2))
                 .to_vec(),
@@ -329,7 +343,7 @@ mod tests {
 
     #[test]
     fn everyone_starts_on_their_own_side_clear_of_all() {
-        for contest in [Contest::Heist, Contest::Football] {
+        for contest in [Contest::Heist, Contest::Football, Contest::Paint] {
             for players in 1..=8 {
                 for i in 0..players {
                     let at = contest.start(i, players);

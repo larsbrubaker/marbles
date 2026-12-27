@@ -117,7 +117,7 @@ impl Set {
                 true
             }
             (Some(Place::Arena(_)), None) => session.mode.is_arena(),
-            (Some(Place::Pitch(p)), None) => session.mode.contest() == Some(p.contest),
+            (Some(Place::Pitch(p)), None) => session.mode.pitch() == Some(p.contest),
             _ => false,
         };
         if here {
@@ -136,7 +136,7 @@ impl Set {
                 set.stream(near(), renderer);
                 Place::Course(set)
             }
-            None => match session.mode.contest() {
+            None => match session.mode.pitch() {
                 Some(contest) => Place::Pitch(PitchSet::new(contest, renderer)),
                 None => Place::Arena(ArenaSet::new(renderer)),
             },
@@ -186,7 +186,7 @@ pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) ->
 /// its own reach.
 pub fn shared(session: &Session, set: &Set, size: Vec2, aside: Vec2, dim: f32) -> Toy {
     match session.mode {
-        Mode::Team(_) => pitch_look::toy(session, set, size, aside, dim),
+        Mode::Team(_) | Mode::Paint => pitch_look::toy(session, set, size, aside, dim),
         _ => arena_look::toy(session, set, size, aside, dim),
     }
 }

@@ -4,6 +4,7 @@
 use glam::Vec2;
 
 use crate::course::MARBLE_R;
+use crate::painting;
 use crate::pitch::{base, end, local, team, world, Contest, Hold, BALL_R, HALF, MOUTH};
 use crate::sim::{Command, Sim};
 
@@ -22,6 +23,7 @@ pub fn command(sim: &Sim, who: usize, contest: Contest) -> Command {
     }
     let (at, v) = place(sim, who);
     let want = match contest {
+        Contest::Paint => return painting::command(sim, who),
         Contest::Football => football(sim, who, at),
         Contest::Heist => heist(sim, who, at),
     };
@@ -52,7 +54,7 @@ pub fn command(sim: &Sim, who: usize, contest: Contest) -> Command {
         110
     };
     let beat = (state.tick + who as u32 * 41) % each < 14;
-    let full = 16 + (who as u32 % 4) * 5;
+    let full = 16 + (who as u32 / 2 % 4) * 5;
     let winding = burst && ((state.wind > 0 && state.wind < full) || (state.wind == 0 && beat));
     let push = (way * 1.4).clamp_length_max(1.0)
         * if state.wind > 0 {
@@ -68,7 +70,9 @@ pub fn command(sim: &Sim, who: usize, contest: Contest) -> Command {
 /// Without it two teams of bots mirror each other and nothing ever gives.
 fn whim(sim: &Sim, who: usize) -> f32 {
     let spell = (sim.state(0).tick + who as u32 * 53) / 130;
-    let mut x = (spell * 16 + who as u32 + 1).wrapping_mul(0x9E37_79B9);
+    // Every goal shuffles them, or one end would have the same luck all match.
+    let goals: u32 = sim.goals().iter().sum();
+    let mut x = (spell * 16 + who as u32 + 1 + goals * 7919).wrapping_mul(0x9E37_79B9);
     for _ in 0..2 {
         x = (x ^ (x >> 15)).wrapping_mul(0x2C1B_3C6D);
     }
@@ -120,7 +124,7 @@ fn football(sim: &Sim, who: usize, at: Vec2) -> Want {
     let foe = |i: usize| team(i) != team(who) && place(sim, i).0.distance(ball) < 1.3;
     if (0..sim.players()).any(foe) {
         // Head to head neither gets anywhere: past them, on one side or the other.
-        way = Vec2::from_angle(whim(sim, who)).rotate(way);
+        way = Vec2::new(1.0, whim(sim, who)).normalize().rotate(way);
     }
     let behind = ball - way * (BALL_R + MARBLE_R + 0.15);
     let lined = (ball - at).normalize_or_zero().dot(way);

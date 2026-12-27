@@ -50,6 +50,8 @@ mod lobby;
 pub mod look;
 pub mod mode;
 pub mod pad;
+pub mod paint;
+mod painting;
 pub mod party;
 mod physics;
 pub mod picker;

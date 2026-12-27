@@ -95,6 +95,11 @@ pub fn corners() -> [Vec2; 6] {
     .map(|(x, y)| Vec2::new(x, y) * TILE)
 }
 
+/// Its `k`th corner.
+pub fn corner(k: usize) -> Vec2 {
+    corners()[k % 6]
+}
+
 /// The tile under a point, if any is.
 pub fn under(at: Vec2) -> Option<Tile> {
     let far = |t: &Tile| t.middle().distance_squared(at);

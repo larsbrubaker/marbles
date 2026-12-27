@@ -85,6 +85,8 @@ struct Maker {
     /// How wide the last road was, where no deck is open, and how it fell for each metre.
     wide: f32,
     slope: f32,
+    /// Whether that road's foot is already closed but for the way out: a table's.
+    shut: bool,
     toys: u32,
 }
 
@@ -111,6 +113,7 @@ impl Maker {
             open: Some((start, None)),
             wide: WIDE,
             slope: 0.0,
+            shut: false,
             toys: 0,
         }
     }
@@ -130,9 +133,10 @@ impl Maker {
     /// Fences the last deck, now that what leaves it is known to be `wide`; or where one road runs
     /// into another of a different width, has rails lead in to the narrower.
     fn leave(&mut self, wide: f32) {
+        let shut = std::mem::take(&mut self.shut);
         let Some((deck, came)) = self.open.take() else {
             // Coming to a narrower one they slant in; the wider one's corners are only closed.
-            let back = if wide < self.wide { 0.9 } else { 0.0 };
+            let back = if wide < self.wide && !shut { 0.9 } else { 0.0 };
             let up = self.slope * back;
             let half = [self.wide, wide].map(|w| w / 2.0 - 0.05);
             if (wide - std::mem::replace(&mut self.wide, wide)).abs() > 0.1 {
@@ -390,7 +394,7 @@ impl Maker {
         }
         let road = self.road(long, drop, TABLE, Kind::Ramp, Surface::Grip);
         self.course.rails.extend(both_sides(&road));
-        self.wide = WIDE;
+        (self.wide, self.shut) = (WIDE, true);
         // Its corners are closed at the head and the foot, but for the way in and out.
         let side = Vec3::Z.cross(road.b - road.a).normalize();
         for (end, open) in [(road.a, WIDE), (road.b, WIDE)] {

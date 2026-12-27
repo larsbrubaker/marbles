@@ -37,7 +37,7 @@ fn a_shot_into_the_net_is_a_goal_and_a_burst_goes_further() {
     sim.place_thing(0, on(Vec2::new(5.4, 0.0)) + Vec3::Z * 0.62, Vec3::ZERO);
     sim.place(0, spot(4.0, 0.0), along(5.0, 0.0));
     let events = run(&mut sim, 60, &[]);
-    assert!(events.contains(&(0, Event::Goal)), "{events:?}");
+    assert!(events.contains(&(0, Event::Goal(true))), "{events:?}");
     assert_eq!(sim.goals(), [1, 0]);
     // One goal is one goal, however long the ball lies there; then everyone is back.
     run(&mut sim, HZ * 3, &[]);
@@ -231,5 +231,91 @@ fn matches_end_with_a_winner_and_both_sides_score() {
             long / 5.0
         );
         assert!(goals.iter().all(|g| *g >= 2), "{contest:?} {goals:?}");
+    }
+}
+
+#[test]
+fn a_ball_rolled_in_softly_is_the_goal_of_whoever_rolled_it() {
+    let mut sim = live(Contest::Football, 4);
+    for i in [0, 1, 3] {
+        sim.place(i, spot(-5.0, i as f32 - 1.5), Vec3::ZERO);
+    }
+    sim.place_thing(0, on(Vec2::new(5.0, 0.0)) + Vec3::Z * 0.62, Vec3::ZERO);
+    sim.place(2, spot(5.0 - 0.62 - MARBLE_R - 0.01, 0.0), Vec3::ZERO);
+    let push = Command::new(world(Vec2::new(0.35, 0.0)), false);
+    let still = Command::default();
+    let events = run(&mut sim, HZ * 4, &[still, still, push, still]);
+    let goals: Vec<_> = (events.iter())
+        .filter(|(_, e)| matches!(e, Event::Goal(_)))
+        .collect();
+    assert_eq!(goals, [&(2, Event::Goal(true))]);
+}
+
+/// A match of this contest between bots, run to its result.
+fn finished(contest: Contest) -> Session {
+    let mut s = Session::new();
+    s.act(Action::Mode(Mode::Team(contest)));
+    s.act(Action::Pick(Steer::Stick));
+    s.seats[0].bot = true;
+    while s.stage == Stage::Play {
+        s.step();
+    }
+    s.seats[0].bot = false;
+    s
+}
+
+#[test]
+fn nothing_of_a_match_is_left_to_the_next_game() {
+    let mut s = finished(Contest::Football);
+    // What rolled when it ended lies still behind the result, however long a frame is.
+    let size = Vec2::new(1280.0, 720.0);
+    s.advance(0.0083, &[], None, size);
+    let ball = s.thing(0);
+    for _ in 0..20 {
+        s.advance(0.0083, &[], None, size);
+        assert!(s.thing(0).at.distance(ball.at) < 1e-4);
+    }
+    s.act(Action::Mode(Mode::Knockout));
+    s.act(Action::Pick(Steer::Stick));
+    while s.sim.state(0).clock() < 10 {
+        s.step();
+    }
+    s.place(0, Vec3::new(20.0, 0.0, 5.0), Vec3::ZERO);
+    for _ in 0..HZ * 2 {
+        s.step();
+    }
+    assert!(s.gremlin(0).is_some(), "out, and with nothing to steer");
+}
+
+#[test]
+fn a_tick_of_one_arena_is_not_anothers() {
+    let mut heist = live(Contest::Heist, 4);
+    for other in [
+        Sim::pitch(Contest::Football, 4),
+        Sim::painting(4),
+        Sim::arena(4, Some(1)),
+        Sim::fused(4, 1),
+    ] {
+        assert!(!heist.restore(&other.save()));
+    }
+    assert!(heist.restore(&live(Contest::Heist, 4).save()));
+    let hash = heist.hash();
+    heist.settle();
+    assert_ne!(heist.hash(), hash);
+}
+
+#[test]
+fn whoever_has_a_teams_colour_plays_for_it() {
+    for colors in [vec![1, 2], vec![0, 1], vec![1, 3, 5], vec![0, 4]] {
+        let mut s = Session::new();
+        s.act(Action::Together);
+        s.act(Action::Mode(Mode::Team(Contest::Heist)));
+        s.gather(&colors);
+        s.act(Action::Go);
+        for (who, seat) in s.seats.iter().enumerate().filter(|(_, s)| !s.bot) {
+            assert!(seat.color > 1 || team(who) == seat.color, "{colors:?}");
+        }
+        let people = s.seats.iter().filter(|s| !s.bot).count();
+        assert_eq!(people, colors.len());
     }
 }
