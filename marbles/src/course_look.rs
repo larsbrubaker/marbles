@@ -60,6 +60,7 @@ pub(crate) fn course_mesh(course: &Course, ringed: bool) -> Mesh {
                 m.turned(at, &hub.map(Vec2::from), brass());
             }
             Toy::Shuttle { .. } => {}
+            Toy::Seesaw { at, way, half, .. } => trestle(&mut m, at, way, half.y, look),
             _ => windup_look::stand(&mut m, toy),
         }
     }
@@ -178,6 +179,12 @@ pub(crate) fn toy_mesh(toy: &Toy, look: &Look) -> Mesh {
                 (0.0, 0.34),
             ];
             m.turned(Vec3::ZERO, &hub.map(Vec2::from), paint(look.blocks[1]));
+        }
+        Toy::Seesaw { way, half, .. } => {
+            let way = way.extend(0.0) * half.x;
+            let floor = ramp(-way, way, half.y * 2.0, Kind::Deck);
+            road(&mut m, &floor, 4, look);
+            rails(&mut m, &both_sides(&floor));
         }
         Toy::Shuttle { a, b, half, .. } => {
             let along = (b - a).truncate().abs();
@@ -321,6 +328,33 @@ fn legs(m: &mut Mesh, roads: &[Road], look: &Look) {
             band(0.0, 0.5, 0.2, c[(n + 2) % 3]);
             n += 1;
         }
+    }
+}
+
+/// What a seesaw rocks on: a brass axle between two painted posts.
+fn trestle(m: &mut Mesh, at: Vec3, way: Vec2, half: f32, look: &Look) {
+    let side = way.perp().extend(0.0) * (half + 0.32);
+    let axle = at - Vec3::Z * 0.42;
+    m.tube(
+        &[axle - side * 1.12, axle + side * 1.12],
+        0.11,
+        0.0,
+        brass(),
+    );
+    for (i, s) in [-1.0, 1.0].into_iter().enumerate() {
+        let foot = (at + side * s).with_z(FLOOR);
+        let tall = axle.z + 0.2 - FLOOR;
+        let post = [(0.24, 0.0), (0.24, tall - 0.5)].map(Vec2::from);
+        m.turned(foot, &post, wood());
+        let cap = [
+            (0.24, 0.0),
+            (0.3, 0.04),
+            (0.3, 0.44),
+            (0.2, 0.55),
+            (0.0, 0.58),
+        ];
+        let cap = cap.map(Vec2::from);
+        m.turned(foot.with_z(axle.z - 0.3), &cap, paint(look.blocks[i]));
     }
 }
 

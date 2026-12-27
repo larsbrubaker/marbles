@@ -104,6 +104,8 @@ pub enum Action {
     Steer,
     /// See how late the TV is (`timing`).
     Timing,
+    /// Play the music, or stop it.
+    Music,
 }
 
 /// How long a word stays, seconds, and one number of the count before a race.
@@ -122,6 +124,8 @@ pub struct Session {
     pub(crate) rung: f32,
     /// The test of how late the TV is, while it is on (`timing`).
     pub timing: Option<Timing>,
+    /// Whether there is music; None where there is no sound at all.
+    pub music: Option<bool>,
     /// Counts the times play or a menu has begun, round and round: a phone's hand is for one.
     pub run: u8,
     pub sparks: Vec<Spark>,
@@ -252,6 +256,7 @@ impl Session {
             rung: 0.0,
             net: Role::default(),
             timing: None,
+            music: None,
             hurry: Hurry::default(),
             first_in: None,
             me: 0,
@@ -328,6 +333,7 @@ impl Session {
                 }
             }
             Action::Timing => self.time_the_tv(),
+            Action::Music => self.music = self.music.map(|on| !on),
             Action::Measure => self.cost = Some(bench::measure()),
         }
     }

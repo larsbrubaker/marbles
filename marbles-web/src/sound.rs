@@ -2,6 +2,7 @@
 //! to download. Rolling is one endless noise through a low-pass filter: faster is louder and
 //! brighter. The rest are short: a knock is a thud and a click, by how hard it hit.
 
+use marbles::course::Map;
 use marbles::run::{Hit, Sound};
 use marbles::sim::Ground;
 use wasm_bindgen::JsValue;
@@ -9,6 +10,8 @@ use web_sys::{
     AudioBuffer, AudioContext, AudioContextState, BiquadFilterNode, BiquadFilterType, GainNode,
     OscillatorNode, OscillatorType,
 };
+
+use crate::band::Band;
 
 pub struct Speaker {
     ctx: AudioContext,
@@ -19,6 +22,7 @@ pub struct Speaker {
     /// One clear note, for glass.
     sing: GainNode,
     voice: OscillatorNode,
+    band: Band,
 }
 
 /// The shortest a faded sound's volume goes: an exponential fade cannot reach nothing.
@@ -76,6 +80,7 @@ impl Speaker {
             tone,
             sing,
             voice,
+            band: Band::default(),
         })
     }
 
@@ -87,7 +92,9 @@ impl Speaker {
         }
     }
 
-    pub fn play(&self, sound: &Sound) {
+    /// This frame's sounds, over the tune of `tune`.
+    pub fn play(&mut self, sound: &Sound, tune: Option<Map>) {
+        self.band.play(&self.ctx, &self.out, tune);
         let now = self.ctx.current_time();
         let fast = sound.roll;
         // A sound that cannot be made is a sound not heard; the game goes on.

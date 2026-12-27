@@ -24,6 +24,8 @@ use crate::steel::{Steel, STEEL_WIDE};
 
 /// How wide a road is, unless its piece says otherwise.
 const WIDE: f32 = 3.2;
+/// The crack at each end of a seesaw, which a marble does not feel.
+const CLEAR: f32 = 0.05;
 /// The side of a turning deck.
 const DECK: f32 = 4.4;
 /// How far below the first deck the last may be: the floor is at -3.
@@ -412,6 +414,26 @@ impl Maker {
         self.deck(DECK, DECK, true);
     }
 
+    /// A plank that rocks over a gap, and somewhere level to wait until its near end is down.
+    fn seesaw(&mut self, long: f32) {
+        if self.open.is_none() {
+            let deck = self.deck(DECK, DECK, true);
+            self.checkpoint(&deck);
+        }
+        let half = Vec2::new(long / 2.0, 1.3);
+        self.leave(2.0 * half.y);
+        self.course.toys.push(Toy::Seesaw {
+            at: self.ahead(half.x + CLEAR, 0.0, -half.x * TIP),
+            way: self.way.vector(),
+            half,
+            ticks: 360,
+        });
+        self.aim(-1.2, 0.0, 2.0);
+        self.aim(half.x, 0.0, 2.0);
+        self.at = self.ahead(long + 2.0 * CLEAR, 0.0, 0.0);
+        self.deck(DECK, DECK, true);
+    }
+
     fn bridge(&mut self, long: f32, drop: f32) {
         self.leave(BRIDGE_WIDE);
         let bridge = Bridge {
@@ -621,6 +643,7 @@ impl Maker {
             "jelly" => self.jelly(),
             "gap" => self.gap(),
             "shuttle" => self.shuttle(long(6.0)),
+            "seesaw" => self.seesaw(long(6.0)),
             "bridge" => self.bridge(long(5.0), drop),
             "beams" => self.beams(long(4.0), drop),
             "steel" => self.steel(|s| s.on(long(2.0), drop)),

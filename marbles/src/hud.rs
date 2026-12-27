@@ -147,12 +147,18 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
                     action,
                 });
             }
-            let wide = Vec2::new(210.0 * u, 30.0 * u);
-            out.push(Button {
-                at: Vec2::new((size.x - wide.x) / 2.0, 6.0 * u),
-                size: wide,
-                action: Action::Measure,
-            });
+            // At the foot, side by side.
+            let small = Vec2::new(165.0 * u, 30.0 * u);
+            let mut foot = vec![Action::Measure];
+            foot.extend(session.music.map(|_| Action::Music));
+            let left = size.x / 2.0 - small.x * foot.len() as f32 / 2.0;
+            for (i, action) in foot.into_iter().enumerate() {
+                out.push(Button {
+                    at: Vec2::new(left + small.x * i as f32, 6.0 * u),
+                    size: small,
+                    action,
+                });
+            }
             out
         }
         Stage::Lobby => crate::lobby::buttons(session, size),
@@ -282,10 +288,14 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
                 let (x, y) = (b.at.x + b.size.x / 2.0, b.at.y - 15.0 * u);
                 let big = fit(ctx, how, 11.5 * u, b.size.x);
                 banner(ctx, how, x, y, big, faded(PAPER, alpha));
-                if b.action == Action::Measure {
-                    let y = b.at.y + 11.0 * u;
-                    text(ctx, "Time this device", cx, y, 12.0 * u, faded(PAPER, 0.85));
-                }
+                let small = match (b.action, session.music) {
+                    (Action::Measure, _) => "Time this device",
+                    (Action::Music, Some(true)) => "Music: on",
+                    (Action::Music, _) => "Music: off",
+                    _ => continue,
+                };
+                let y = b.at.y + 11.0 * u;
+                text(ctx, small, x, y, 12.0 * u, faded(PAPER, 0.85));
             }
             if let Some(c) = &session.cost {
                 let line = format!(
@@ -490,6 +500,7 @@ mod tests {
     #[test]
     fn every_stage_of_a_level_has_its_buttons_on_the_screen_and_apart() {
         let mut session = Session::new();
+        session.music = Some(true);
         session.act(Action::Mode(Mode::Level(0)));
         for stage in [Stage::Choose, Stage::Play, Stage::Done] {
             session.stage = stage;

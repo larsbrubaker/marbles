@@ -1,6 +1,9 @@
 //! What a frame of a session has for the ear and the hand, and the words that come up over a
 //! picture. `told` makes them of what happens; the page and the phones play them.
 
+use crate::course::Map;
+use crate::mode::Mode;
+use crate::run::Session;
 use crate::sim::Ground;
 
 /// What should be heard this frame.
@@ -37,6 +40,19 @@ impl Hit {
             Hit::Checkpoint | Hit::Bell => 0.6,
             Hit::Fell | Hit::Finish => 1.0,
         }
+    }
+}
+
+impl Session {
+    /// Whose tune plays now, if any does.
+    pub fn tune(&self) -> Option<Map> {
+        let map = match self.mode {
+            Mode::Knockout | Mode::Fuse => Map::Flipper,
+            Mode::Paint => Map::Jelly,
+            Mode::Team(_) => Map::Tin,
+            other => other.map(),
+        };
+        (self.music == Some(true)).then_some(map)
     }
 }
 

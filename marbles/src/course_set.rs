@@ -55,6 +55,7 @@ fn foot(toy: &Toy) -> Vec3 {
         Toy::Hammer { axle, .. } => axle,
         Toy::Sweeper { at, .. }
         | Toy::Flipper { at, .. }
+        | Toy::Seesaw { at, .. }
         | Toy::Crab { at, .. }
         | Toy::Bird { at, .. }
         | Toy::Glove { at, .. }

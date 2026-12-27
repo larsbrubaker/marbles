@@ -1,7 +1,7 @@
 //! A marble that follows a course's own line, for the tests that roll every course and level.
 
 use glam::Vec2;
-use marbles::course::{Course, Line, Toy};
+use marbles::course::{self, Course, Line, Toy};
 use marbles::sim::{Command, Event, Sim, HZ};
 
 /// Steers through `path` in turn, waiting for a platform it has to ride.
@@ -56,6 +56,28 @@ impl Bot {
     /// Where to go instead, waiting for a platform that lies on the way or riding on it.
     fn ride(&self, sim: &Sim, at: Vec2) -> Option<Vec2> {
         for (toy, now) in self.course.toys.iter().zip(sim.toys()) {
+            if let Toy::Seesaw {
+                at: hub, way, half, ..
+            } = *toy
+            {
+                // It gets on once the near end is down, and waits in the middle for the far one.
+                let off = at - hub.truncate();
+                let (on, side) = (off.dot(way), off.perp_dot(way).abs());
+                let low = |tick| (toy.pose(tick, None).turn * way.extend(0.0)).z;
+                let (now, soon) = (low(sim.state(0).tick), low(sim.state(0).tick + 60));
+                let down = course::TIP * 0.45;
+                if on.abs() < half.x && side < half.y {
+                    if now > -down && on > -0.4 {
+                        return Some(hub.truncate());
+                    }
+                } else if (-half.x - 1.6..0.0).contains(&on)
+                    && side < half.y
+                    && now.min(soon) < down
+                {
+                    return Some(hub.truncate() - way * (half.x + 1.2));
+                }
+                continue;
+            }
             let Toy::Shuttle { a, b, half, .. } = *toy else {
                 continue;
             };

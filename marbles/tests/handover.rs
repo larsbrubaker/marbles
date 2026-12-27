@@ -65,6 +65,19 @@ fn the_game_goes_on_where_it_was_for_everyone() {
 }
 
 #[test]
+fn whoever_goes_on_with_it_keeps_the_music_as_they_had_it() {
+    for music in [None, Some(false), Some(true)] {
+        let mut game = game(&[1, 2]);
+        game.friends[0].shown.music = music;
+        play(&mut game, Mode::default());
+        game.run(HZ * 4, wild);
+        game.go_on_with(1, 0);
+        until_it_goes_on(&mut game);
+        assert_eq!(game.host.music, music);
+    }
+}
+
+#[test]
 fn whoever_misses_the_end_of_the_count_plays_on() {
     let mut game = game(&[1, 2]);
     play(&mut game, Mode::default());

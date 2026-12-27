@@ -10,9 +10,9 @@ use box3d_rust::shape::{create_capsule_shape, create_hull_shape};
 use box3d_rust::types::{default_body_def, BodyType};
 use box3d_rust::world::World;
 use box3d_rust::{BodyId, Transform};
-use glam::{Quat, Vec2, Vec3};
+use glam::{Quat, Vec2, Vec2Swizzles, Vec3};
 
-use crate::course::{self, Toy, MARBLE_R};
+use crate::course::{self, Toy, MARBLE_R, TIP};
 use crate::physics::{bq, bv, wood};
 use crate::sim::{Pose, DT};
 use crate::windup;
@@ -36,6 +36,17 @@ pub(crate) fn yaw(angle: f32) -> Quat {
 pub(crate) fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// How far something that goes one way, waits, comes back and waits has got: a fifth of its beat
+/// at each end.
+fn to_and_fro(tick: u32, ticks: u32) -> f32 {
+    let t = (tick % ticks) as f32 / ticks as f32;
+    if t < 0.5 {
+        ease((t - 0.2) / 0.3)
+    } else {
+        1.0 - ease((t - 0.7) / 0.3)
+    }
 }
 
 impl Toy {
@@ -88,18 +99,17 @@ impl Toy {
                     turn: yaw(rest + swing * out),
                 }
             }
-            Toy::Shuttle { a, b, ticks, .. } => {
-                // A fifth of its beat at each end.
-                let t = (tick % ticks) as f32 / ticks as f32;
-                let across = if t < 0.5 {
-                    ease((t - 0.2) / 0.3)
-                } else {
-                    1.0 - ease((t - 0.7) / 0.3)
-                };
-                Pose {
-                    at: a.lerp(b, across),
-                    turn: Quat::IDENTITY,
-                }
+            Toy::Shuttle { a, b, ticks, .. } => Pose {
+                at: a.lerp(b, to_and_fro(tick, ticks)),
+                turn: Quat::IDENTITY,
+            },
+            Toy::Seesaw { at, way, ticks, .. } => {
+                // At an angle this small its sine is as good: an end that is down is within a
+                // centimetre of the road.
+                let half = compute_cos_sin(TIP * (to_and_fro(tick, ticks) - 0.5));
+                let axis = Vec3::Z.cross(way.extend(0.0)) * half.sine;
+                let turn = Quat::from_xyzw(axis.x, axis.y, axis.z, half.cosine).normalize();
+                Pose { at, turn }
             }
             Toy::Crab {
                 at,
@@ -172,12 +182,19 @@ impl Toy {
                 bar(-end, end, BAR_R);
             }
             Toy::Flipper { long, .. } => bar(Vec3::ZERO, Vec3::X * (long - BAR_R), BAR_R),
-            Toy::Shuttle { a, b, half, .. } => {
+            Toy::Shuttle { .. } | Toy::Seesaw { .. } => {
+                let (along, half) = match *self {
+                    // Its breadth is across its way, whichever that is.
+                    Toy::Seesaw { way, half, .. } if way.x == 0.0 => (way, half.yx()),
+                    Toy::Seesaw { way, half, .. } => (way, half),
+                    Toy::Shuttle { a, b, half, .. } => ((b - a).truncate(), half),
+                    _ => return body,
+                };
                 let floor = Vec3::NEG_Z * (SHUTTLE_THICK / 2.0);
                 let slab = make_offset_box_hull(half.x, half.y, SHUTTLE_THICK / 2.0, bv(floor));
                 create_hull_shape(world, body, &wood(), &slab.base);
                 // Lips along the way it goes, so only its ends are open.
-                let along = (b - a).truncate().abs();
+                let along = along.abs();
                 let flat = along.x > along.y;
                 for side in [-1.0f32, 1.0] {
                     let (at, size) = match flat {

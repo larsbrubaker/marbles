@@ -592,6 +592,7 @@ fn buttons(
             }
             Action::Measure
             | Action::Timing
+            | Action::Music
             | Action::Go
             | Action::Mode(_)
             | Action::Levels

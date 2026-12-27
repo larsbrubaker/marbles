@@ -73,19 +73,19 @@ pegs 7 0.6
 hammer 7 0.6
 rest
 
-name The Woodpile
+name Seesaw Yard
 world timber
 road 5 0.4
 steps 2
 road 6 0.3
-hammer 8 0.6
+seesaw 8
 west
 bridge 8 0.3
 pegs 7 0.8
 down
 hammer 8 0.6
 steps 2
-bridge 9 0.3
+seesaw 9
 west
 road 6 0.7
 pegs 11 0.8
@@ -95,6 +95,7 @@ pegs 11 0.8
 bridge 10 0.3
 east
 road 5 0.5
+seesaw 8
 hammer 8 0.6
 down
 bridge 9 0.3
@@ -197,7 +198,7 @@ steps 4
 down
 cut 9 0.6
 bridge 10 0.3
-gap
+seesaw 10
 east
 road 8 0.7
 pegs 7 0.8
@@ -237,6 +238,7 @@ road 6 0.3
 west
 hammer 9 0.6
 steps 2
+seesaw 8
 down
 road 4 0.5
 pegs 11 0.6

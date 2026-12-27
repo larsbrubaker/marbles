@@ -32,7 +32,9 @@ cargo run
 
 opens the desktop game. Pick **Stick** or **Swipe** and drag with the mouse, or steer with the
 arrow keys or a gamepad. Hold the red button to brake; let go once it is hot to burst away.
-Sound and tilt are only in the browser version.
+Sound, music and tilt are only in the browser version. Each world has its own tune, written as a few lines
+of text and played by the browser's oscillators, so there is nothing to download; "Music: on" at the foot of
+the opening screen turns it off, and the browser remembers.
 
 In Knockout a token comes up now and then. Roll over it and your marble is steel (heavy), rubber (its
 burst is a hop, even over a hole), a ghost (marbles pass through it) or a magnet (it drags the others)

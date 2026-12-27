@@ -299,6 +299,15 @@ pub enum Toy {
         half: Vec2,
         ticks: u32,
     },
+    /// A plank over a gap, `half` as long along `way` and as broad, that rocks about the middle of
+    /// its top, `at`: the near end is down for a while, then the far one. An end that is down is
+    /// level with the road there.
+    Seesaw {
+        at: Vec3,
+        way: Vec2,
+        half: Vec2,
+        ticks: u32,
+    },
     /// A crab that scuttles `reach` to each end of `side`, a unit vector, and nips there.
     Crab {
         at: Vec3,
@@ -325,6 +334,9 @@ pub enum Toy {
         phase: u32,
     },
 }
+
+/// How far a seesaw tips each way, as the sine of that angle.
+pub const TIP: f32 = 0.1;
 
 /// A hammer: how far below its axle the head hangs, and its size.
 pub const HAMMER_ARM: f32 = 2.35;

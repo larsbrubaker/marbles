@@ -322,6 +322,7 @@ impl Game for Session {
             meets: self.meets,
             phones: self.phones,
             sent: self.sent,
+            music: self.music,
             turned: self.turned,
             net: std::mem::take(&mut self.net),
             ..game

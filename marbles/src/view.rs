@@ -267,7 +267,11 @@ impl State {
                     self.online = None;
                     self.session.act(action);
                 }
-                Action::Together | Action::Friends | Action::Measure | Action::Timing => {}
+                Action::Together
+                | Action::Friends
+                | Action::Measure
+                | Action::Timing
+                | Action::Music => {}
             }
             return;
         }

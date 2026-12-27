@@ -31,6 +31,7 @@
 //!   they meet in (`online`), what they tell each other, and going on without the host. `ticking`: a session's frames and ticks.
 //! - `night`: party night, five rounds of different games; `night_look`: its big screen.
 //! - `level`: a long course written as a list of pieces; `levels`: all of them.
+//! - `music`: a tune for each world, as text.
 //! - `mode`: the games there are. `picker`: the board every game is picked from.
 //! - `look`: the 3D picture of a run. `signs`: the solid lettering and buttons over it. `hud`:
 //!   where the buttons are, and the small print. `pad`: a phone as the controller. `view`: the
@@ -65,6 +66,7 @@ pub mod levels;
 mod lobby;
 pub mod look;
 pub mod mode;
+pub mod music;
 pub mod net;
 pub mod night;
 mod night_look;

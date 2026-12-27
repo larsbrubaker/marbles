@@ -5,6 +5,8 @@
 //! sensor. `web/build.sh` builds this into `web/public/pkg`, which `web/src/main.js` loads.
 
 #[cfg(target_arch = "wasm32")]
+mod band;
+#[cfg(target_arch = "wasm32")]
 mod sound;
 
 #[cfg(target_arch = "wasm32")]
@@ -38,6 +40,8 @@ mod browser {
         saver: SettingsAutoSave<LocalStorageSettings>,
         /// The record as it was last read or written.
         kept: Record,
+        /// Whether there was music at the last frame.
+        music: Option<bool>,
     }
 
     impl WebShellHost for Host {
@@ -57,8 +61,21 @@ mod browser {
                 // Every knock from the big screen and eight phones would be a racket.
                 heard.hits.retain(|h| !matches!(h, Hit::Knock(_)));
             }
-            if let Some(speaker) = self.speaker.borrow().as_ref() {
-                speaker.play(&heard);
+            // The big screen has the music for everyone in the room.
+            let state = self.state.borrow();
+            let tune = (state.session.tune()).filter(|_| state.controller.is_none());
+            if let Some(on) = state
+                .session
+                .music
+                .filter(|_| state.session.music != self.music)
+            {
+                use agg_gui_web_shell::SettingsStore;
+                self.music = Some(on);
+                // With no room to keep it, it is as they left it until the page goes.
+                let _ = music().save(if on { "on" } else { "off" });
+            }
+            if let Some(speaker) = self.speaker.borrow_mut().as_mut() {
+                speaker.play(&heard, tune);
             }
         }
 
@@ -66,6 +83,11 @@ mod browser {
             self.state.borrow_mut().leave();
             self.save();
         }
+    }
+
+    /// Where it is kept whether they want the music.
+    fn music() -> LocalStorageSettings {
+        LocalStorageSettings::new("marbles.music")
     }
 
     /// Where a course's ghost is kept.
@@ -154,6 +176,11 @@ mod browser {
         let (saver, kept) = SettingsAutoSave::new(LocalStorageSettings::new("marbles.record"));
         let record = kept.map_or(Record::default(), |k| Record::read(&k));
         state.borrow_mut().session.record = record.clone();
+        let quiet = {
+            use agg_gui_web_shell::SettingsStore;
+            music().load().as_deref() == Some("off")
+        };
+        state.borrow_mut().session.music = Some(!quiet);
         let speaker = Rc::new(RefCell::new(None));
 
         let (in_tap, wanted) = (Rc::clone(&speaker), Rc::clone(&state));
@@ -186,6 +213,7 @@ mod browser {
             app.focus_first();
             let host = Host {
                 kept: record,
+                music: Some(!quiet),
                 state,
                 speaker,
                 last: None,
