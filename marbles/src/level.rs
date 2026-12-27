@@ -16,6 +16,7 @@
 //! hammer 7 -1        ...
 //! ```
 
+use box3d_rust::math_functions::atan2;
 use glam::{Vec2, Vec3};
 
 use crate::course::*;
@@ -80,7 +81,10 @@ struct Maker {
     at: Vec3,
     way: Way,
     /// The deck whose way out is still to be cut in its fence, and the side it was come in by.
-    open: Option<(Road, Option<Side>)>,
+    open: Option<(Road, Option<(Side, f32)>)>,
+    /// How wide the last road was, where no deck is open, and how it fell for each metre.
+    wide: f32,
+    slope: f32,
     toys: u32,
 }
 
@@ -105,6 +109,8 @@ impl Maker {
             at: p(0.0, -3.0, high),
             way: Way::Down,
             open: Some((start, None)),
+            wide: WIDE,
+            slope: 0.0,
             toys: 0,
         }
     }
@@ -121,9 +127,22 @@ impl Maker {
         self.line.push((to.x, to.y, speed));
     }
 
-    /// Fences the last deck, now that what leaves it is known to be `wide`.
+    /// Fences the last deck, now that what leaves it is known to be `wide`; or where one road runs
+    /// into another of a different width, has rails lead in to the narrower.
     fn leave(&mut self, wide: f32) {
         let Some((deck, came)) = self.open.take() else {
+            // Coming to a narrower one they slant in; the wider one's corners are only closed.
+            let back = if wide < self.wide { 0.9 } else { 0.0 };
+            let up = self.slope * back;
+            let half = [self.wide, wide].map(|w| w / 2.0 - 0.05);
+            if (wide - std::mem::replace(&mut self.wide, wide)).abs() > 0.1 {
+                for s in [-1.0, 1.0] {
+                    self.course.rails.push(Rail {
+                        a: self.ahead(-back, s * half[0], -up),
+                        b: self.ahead(0.0, s * half[1], 0.0),
+                    });
+                }
+            }
             return;
         };
         let cut = |side: Side, wide: f32| {
@@ -135,7 +154,7 @@ impl Maker {
             (side, along, wide)
         };
         let mut gaps = vec![cut(self.way.out(), wide)];
-        gaps.extend(came.map(|side| cut(side, WIDE)));
+        gaps.extend(came.map(|(side, wide)| cut(side, wide)));
         self.course.rails.extend(fence(&deck, &gaps));
     }
 
@@ -146,6 +165,7 @@ impl Maker {
         let road = ramp(self.at, to, wide, kind).on(surface);
         self.course.roads.push(road);
         self.at = to;
+        (self.wide, self.slope) = (wide, drop / long);
         road
     }
 
@@ -158,7 +178,11 @@ impl Maker {
     /// A deck at the open end, left the way the marble is going unless a turn follows. Its fence
     /// waits for what leaves it. `came` is false for one that is jumped to.
     fn deck(&mut self, long: f32, wide: f32, came: bool) -> Road {
-        self.leave(WIDE);
+        let from = self.wide;
+        // A road's end is as wide as the way in that is cut for it.
+        if self.open.is_some() {
+            self.leave(WIDE);
+        }
         let middle = self.ahead(long / 2.0, 0.0, 0.0);
         let size = match self.way {
             Way::Down => Vec2::new(wide, long),
@@ -168,7 +192,8 @@ impl Maker {
         self.course.roads.push(road);
         self.aim(long / 2.0, 0.0, 3.0);
         self.at = self.ahead(long, 0.0, 0.0);
-        self.open = Some((road, came.then(|| self.way.into())));
+        self.open = Some((road, came.then(|| (self.way.into(), from))));
+        (self.wide, self.slope) = (WIDE, 0.0);
         road
     }
 
@@ -300,11 +325,14 @@ impl Maker {
             a: self.at,
             b: self.ahead(long, 0.0, drop),
             sag: long * 0.06,
+            roped: true,
         };
         self.aim(0.0, 0.0, 2.5);
         self.course.roads.extend(bridge.roads());
         self.course.bridges.push(bridge);
         self.at = bridge.b;
+        // Its end climbs a little out of the sag, which the next rails need not follow.
+        (self.wide, self.slope) = (BRIDGE_WIDE, 0.0);
         self.aim(0.0, 0.0, 3.0);
     }
 
@@ -321,11 +349,17 @@ impl Maker {
     /// A wide table of bumpers with a flipper at each side of its foot.
     fn table(&mut self, long: f32, drop: f32) {
         const TABLE: f32 = 7.0;
+        // Room for a marble between the last of a row and the rail, with some to spare.
+        const POST: f32 = 2.2;
         let rows = ((long - 3.5) / 2.4).floor().max(1.0) as u32;
         for i in 0..rows {
             let on = 1.8 + i as f32 * 2.4;
             let odd = i % 2 == 1;
-            let sides: &[f32] = if odd { &[-1.3, 1.3] } else { &[-2.4, 0.0, 2.4] };
+            let sides: &[f32] = if odd {
+                &[-1.3, 1.3]
+            } else {
+                &[-POST, 0.0, POST]
+            };
             for side in sides {
                 let peg = Peg::bumper(self.ahead(on, *side, drop * on / long));
                 self.course.pegs.push(peg);
@@ -337,7 +371,9 @@ impl Maker {
             let phase = self.phase();
             let f = self.way.vector();
             // It points in and down the table at rest, and bats across and back up it.
-            let rest = (f * 0.75 - f.perp() * side * 0.66).to_angle();
+            // Not the platform's own arctangent: they differ in the last bit.
+            let points = f * 0.75 - f.perp() * side * 0.66;
+            let rest = atan2(points.y, points.x);
             self.course.toys.push(Toy::Flipper {
                 at: self.ahead(on, side * 3.1, drop * on / long),
                 long: 1.6,
@@ -348,9 +384,13 @@ impl Maker {
             });
         }
         self.aim(long, 0.0, 3.5);
-        self.leave(TABLE);
+        if self.open.is_none() {
+            // It closes its own corners, below.
+            self.wide = TABLE;
+        }
         let road = self.road(long, drop, TABLE, Kind::Ramp, Surface::Grip);
         self.course.rails.extend(both_sides(&road));
+        self.wide = WIDE;
         // Its corners are closed at the head and the foot, but for the way in and out.
         let side = Vec3::Z.cross(road.b - road.a).normalize();
         for (end, open) in [(road.a, WIDE), (road.b, WIDE)] {
@@ -403,6 +443,7 @@ impl Maker {
             (Side::East, to.y - DECK / 2.0, WIDE),
         ];
         self.course.rails.extend(fence(&last, &gaps));
+        (self.wide, self.slope) = (WIDE, 0.0);
         Ok(())
     }
 
@@ -411,13 +452,14 @@ impl Maker {
             self.turn(Way::Down)?;
             self.railed(3.0, 0.2, Surface::Grip);
         }
+        let from = self.wide;
         let deck = self.deck(6.2, 6.4, true);
         let middle = (deck.a + deck.b) / 2.0;
         self.course.ring = middle + p(0.0, -0.9, RING_OVER);
         self.aim(-0.6, 0.0, 3.0);
         // Nothing leaves it.
         self.open = None;
-        let gaps = [(Side::North, middle.x, WIDE)];
+        let gaps = [(Side::North, middle.x, from)];
         self.course.rails.extend(fence(&deck, &gaps));
         Ok(())
     }

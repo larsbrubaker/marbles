@@ -20,7 +20,6 @@ use web_time::Instant;
 
 use crate::controller::Controller;
 use crate::hands::{Finger, Steer};
-use crate::mode::Mode;
 use crate::party::Party;
 use crate::run::{Action, Session, Sound, Stage};
 use crate::{hud, lobby, look, pad, picker};
@@ -185,6 +184,7 @@ impl State {
             }
             // The phones here now race, whoever they were last time.
             (Action::Go | Action::Restart, Some(party)) => return party.go(&mut self.session),
+            (Action::Next, Some(party)) => return party.next(&mut self.session),
             (Action::Menu, _) => self.party = None,
             _ => {}
         }
@@ -284,6 +284,9 @@ impl State {
         }
         if self.party.is_some() {
             match (key, self.session.stage) {
+                (Key::Enter, Stage::Done) if self.session.mode.next_level().is_some() => {
+                    self.act(Action::Next);
+                }
                 (Key::Char('r' | 'R'), _) | (Key::Enter, Stage::Lobby | Stage::Done) => {
                     self.act(Action::Go)
                 }
@@ -375,6 +378,8 @@ impl Widget for RollView {
         let (w, h) = (self.bounds.width, self.bounds.height);
         let mut state = self.state.borrow_mut();
         state.size = Vec2::new(w as f32, h as f32);
+        let size = state.size;
+        state.session.turn(size);
         let session = &state.session;
         {
             let mut renderer = self.renderer.borrow_mut();
@@ -385,8 +390,8 @@ impl Widget for RollView {
                 self.set.go_to(session, &mut renderer);
             }
         }
-        let shared = session.mode == Mode::Knockout;
-        // One picture is everyone's in Knockout, whichever screen is asked for.
+        let shared = !session.mode.is_race();
+        // One picture is everyone's in an arena, whichever screen is asked for.
         let seats = if shared { 1 } else { session.seats.len() };
         let places = state.screen.places(match state.screen {
             Screen::Pad(_) => session.seats.len(),

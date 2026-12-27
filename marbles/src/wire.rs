@@ -8,11 +8,12 @@ use crate::gremlin::Trick;
 use crate::mode::Mode;
 use crate::run::{Hit, Stage};
 
-/// Goes up whenever a message changes its meaning.
+/// Goes up whenever a message changes its meaning, and with every game or level added: a phone
+/// has to know them all by number.
 pub const VERSION: u8 = 6;
 
 /// The words that come up over a player's course, by their number on the wire.
-const WORDS: [&str; 13] = [
+const WORDS: [&str; 16] = [
     "3",
     "2",
     "1",
@@ -26,6 +27,9 @@ const WORDS: [&str; 13] = [
     "RUBBER!",
     "GHOST!",
     "MAGNET!",
+    "GOAL!",
+    "SAVED!",
+    "BRING IT HOME!",
 ];
 
 /// A phone to the game.
@@ -38,6 +42,8 @@ pub enum ToGame {
     Go,
     /// Play this one instead.
     Mode(Mode),
+    /// On to the level after this one.
+    Next,
 }
 
 /// The game to one phone.
@@ -106,6 +112,7 @@ impl ToGame {
                 vec![0, axis(push.x), axis(push.y), u8::from(button), run]
             }
             ToGame::Go => vec![1],
+            ToGame::Next => vec![3],
             ToGame::Mode(m) => {
                 let [low, high] = (m.number() as u16).to_le_bytes();
                 vec![2, low, high]
@@ -121,6 +128,7 @@ impl ToGame {
                 Some(ToGame::Hand(push, button == 1, run))
             }
             [1] => Some(ToGame::Go),
+            [3] => Some(ToGame::Next),
             [2, low, high] => Mode::of(u16::from_le_bytes([low, high]).into()).map(ToGame::Mode),
             _ => None,
         }
@@ -210,9 +218,16 @@ impl ToPad {
         }
     }
 
-    /// Whether this is a game of another version: its phones must load another page.
+    /// Whether this is a game of another version: its phones must load another page. One that
+    /// plays something this page has no such number for is, whatever it says.
     pub fn is_foreign(bytes: &[u8]) -> bool {
-        matches!(*bytes, [0, v, ..] if v != VERSION)
+        match *bytes {
+            [0, VERSION, _, _, _, _, _, _, _, low, high, ..] => {
+                Mode::of(u16::from_le_bytes([low, high]).into()).is_none()
+            }
+            [0, ..] => true,
+            _ => false,
+        }
     }
 }
 
@@ -238,7 +253,7 @@ mod tests {
         }
         let modes = Mode::ALL.map(ToGame::Mode);
         let last = ToGame::Mode(Mode::Level(39));
-        for word in modes.into_iter().chain([ToGame::Go, last]) {
+        for word in modes.into_iter().chain([ToGame::Go, ToGame::Next, last]) {
             assert_eq!(ToGame::read(&word.bytes()), Some(word));
         }
         // A phone cannot push harder than anyone else.
@@ -260,6 +275,12 @@ mod tests {
     }
 
     #[test]
+    fn a_game_or_level_more_is_another_version() {
+        let many = (0..).map_while(Mode::of).count();
+        assert_eq!((VERSION, many), (6, 48), "raise VERSION with what is added");
+    }
+
+    #[test]
     fn a_face_arrives_as_it_was_and_another_versions_does_not() {
         let face = Face {
             stage: Stage::Play,
@@ -278,6 +299,10 @@ mod tests {
         let mut bytes = ToPad::Face(face).bytes();
         assert_eq!(ToPad::read(&bytes), Some(ToPad::Face(face)));
         assert!(!ToPad::is_foreign(&bytes));
+        let mut newer = bytes.clone();
+        newer[9..11].copy_from_slice(&9999u16.to_le_bytes());
+        assert_eq!(ToPad::read(&newer), None);
+        assert!(ToPad::is_foreign(&newer));
         bytes[1] = VERSION + 1;
         assert_eq!(ToPad::read(&bytes), None);
         assert!(ToPad::is_foreign(&bytes));

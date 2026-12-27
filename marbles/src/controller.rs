@@ -160,6 +160,9 @@ impl Controller {
             Action::Go => {
                 self.pad.say(&ToGame::Go.bytes());
             }
+            Action::Next => {
+                self.pad.say(&ToGame::Next.bytes());
+            }
             Action::Games | Action::Levels | Action::Page(_) => {
                 let was = self.picking.map(|(board, _)| board);
                 self.picking = Board::after(was, action, self.face.mode, 0).map(|b| (b, 0.0));
@@ -215,6 +218,13 @@ impl Controller {
                 at: Vec2::new(size.x - small.x - 12.0 * u, y),
                 size: small,
                 action: Action::Go,
+            });
+        }
+        if self.face.stage == Stage::Done && self.face.mode.next_level().is_some() {
+            out.push(Button {
+                at: Vec2::new(size.x - small.x - 12.0 * u, y - small.y - 10.0 * u),
+                size: small,
+                action: Action::Next,
             });
         }
         if self.is_between() {
@@ -312,6 +322,7 @@ impl Controller {
                     ("AGAIN", signs::RED)
                 }
                 Action::Go if self.face.stage == Stage::Done => ("AGAIN", signs::GOLD),
+                Action::Next => ("NEXT", signs::TEAL),
                 Action::Games => ("GAMES", signs::CREAM),
                 Action::Go => ("START", signs::GOLD),
                 _ => (self.hands.steer.name(), signs::steer_tint(self.hands.steer)),

@@ -15,7 +15,6 @@ use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
 use crate::gremlin::Trick;
 use crate::look::{color, COLORS};
-use crate::mode::Mode;
 use crate::run::{time, Session, Stage, Word};
 use crate::signs::{self, Line, Signs, Stand, CREAM, GOLD, PLUM, RED};
 
@@ -56,7 +55,7 @@ pub fn of(session: &Session, who: usize) -> Shown<'_> {
         hand: seat.hand,
         word: seat.word.as_ref(),
         place: seat.place,
-        score: (session.mode == Mode::Knockout && session.stage == Stage::Play)
+        score: (!session.mode.is_race() && session.stage == Stage::Play)
             .then(|| session.bout.scores.get(who).copied())
             .flatten(),
         clock: (state.started.filter(|_| session.mode.is_race())).map(|_| state.clock()),

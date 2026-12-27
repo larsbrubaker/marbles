@@ -20,7 +20,6 @@ use crate::hands::{Hands, Steer};
 use crate::hud;
 use crate::knockout::NAMES;
 use crate::look::color;
-use crate::mode::Mode;
 use crate::run::{time, Action, Seat, Session, Stage, Word};
 
 const HIGH: f32 = 10.0;
@@ -474,7 +473,7 @@ pub fn over(session: &Session, signs: &Signs, who: usize, size: Vec2, alone: boo
         }
     };
 
-    if session.mode == Mode::Knockout {
+    if !session.mode.is_race() {
         crate::scoreboard::over(session, signs, &mut parts, size);
     } else if session.stage == Stage::Play || !alone {
         let u = f.unit() * hud::unit(size);
@@ -609,7 +608,7 @@ fn buttons(
         );
         return;
     }
-    if session.stage == Stage::Done && session.mode == Mode::Knockout {
+    if session.stage == Stage::Done && !session.mode.is_race() {
         return;
     }
     if session.stage == Stage::Done {

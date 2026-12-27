@@ -6,7 +6,6 @@ use gfg_pad::qr::QrCode;
 use gfg_pad::{Heard, Host, State, SEATS};
 use glam::Vec2;
 
-use crate::mode::Mode;
 use crate::run::{Action, Hit, Seat, Session, Stage, WIND_LAMPS};
 use crate::wire::{self, Face, ToGame, ToPad};
 
@@ -71,6 +70,7 @@ impl Party {
 
     /// Takes in what the phones said. `now` is any clock's seconds.
     pub fn listen(&mut self, session: &mut Session, now: f64) {
+        let mut next = false;
         let (mut go, mut mode) = (false, None);
         for news in self.host.poll(now) {
             match news {
@@ -92,7 +92,8 @@ impl Party {
                         go |= session.stage != Stage::Play || is_free(session, who);
                     }
                     Some(ToGame::Mode(m)) if session.stage != Stage::Play => mode = Some(m),
-                    Some(ToGame::Mode(_)) => {}
+                    Some(ToGame::Next) if session.stage == Stage::Done => next = true,
+                    Some(ToGame::Mode(_) | ToGame::Next) => {}
                     None => {}
                 },
             }
@@ -104,7 +105,9 @@ impl Party {
         if let Some(mode) = mode.filter(|m| again || *m != session.mode) {
             session.act(Action::Mode(mode));
         }
-        if go {
+        if next {
+            self.next(session);
+        } else if go {
             self.go(session);
         }
         for seat in session.seats.iter_mut().filter(|s| !s.bot) {
@@ -125,6 +128,18 @@ impl Party {
         if !here.is_empty() {
             session.seat(&here);
             session.act(Action::Go);
+        }
+    }
+
+    /// On to the next level with everyone here, if there is one.
+    pub fn next(&mut self, session: &mut Session) {
+        if let Some(next) = session
+            .mode
+            .next_level()
+            .filter(|_| !self.here().is_empty())
+        {
+            session.mode = next;
+            self.go(session);
         }
     }
 
@@ -193,7 +208,7 @@ fn face(session: &Session, who: Option<usize>) -> Face {
             ..Face::default()
         };
     };
-    let knockout = mode == Mode::Knockout;
+    let shared = !mode.is_race();
     let state = session.sim.state(who);
     Face {
         stage,
@@ -201,7 +216,7 @@ fn face(session: &Session, who: Option<usize>) -> Face {
         playing: true,
         free: is_free(session, Some(who)),
         run: session.run,
-        score: match (knockout, stage) {
+        score: match (shared, stage) {
             (true, Stage::Play) => session.bout.scores.get(who).copied(),
             _ => None,
         },
@@ -210,12 +225,12 @@ fn face(session: &Session, who: Option<usize>) -> Face {
         // A gremlin is in hand again.
         falling: state.falling() && state.gremlin.is_none(),
         trick: session.gremlin(who).map(|g| g.trick),
-        running: !knockout
+        running: !shared
             && stage != Stage::Lobby
             && state.started.is_some()
             && state.finished.is_none(),
         clock: match stage {
-            _ if knockout => 0,
+            _ if shared => 0,
             Stage::Lobby => 0,
             _ => state.clock(),
         },

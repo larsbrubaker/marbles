@@ -45,6 +45,23 @@ impl Record {
         (0..levels::many()).find(open).unwrap_or(0)
     }
 
+    /// What to keep when another tab may have written since: `kept` is what is there now, and
+    /// this has gone on from `was`. Its new runs are added and the better time of each stays.
+    pub fn onto(&self, kept: &Record, was: &Record) -> Record {
+        let mut out = kept.clone();
+        for (name, tallies) in &self.0 {
+            let before = was.0.get(name).copied().unwrap_or_default();
+            let there = out.0.entry(name.clone()).or_default();
+            for (way, now) in tallies.iter().enumerate() {
+                let t = &mut there[way];
+                t.runs += now.runs.saturating_sub(before[way].runs);
+                t.finishes += now.finishes.saturating_sub(before[way].finishes);
+                t.best = t.best.into_iter().chain(now.best).min();
+            }
+        }
+        out
+    }
+
     pub fn text(&self) -> String {
         let mut out = String::new();
         for (name, tallies) in &self.0 {
@@ -82,6 +99,29 @@ impl Record {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_tabs_keep_what_each_of_them_did() {
+        let play = |r: &mut Record, level: u16, best: u32| {
+            let t = r.tally_mut(Mode::Level(level), 0);
+            (t.runs, t.finishes) = (t.runs + 1, t.finishes + 1);
+            t.best = t.best.into_iter().chain([best]).min();
+        };
+        let mut was = Record::default();
+        play(&mut was, 0, 500);
+        let (mut one, mut two) = (was.clone(), was.clone());
+        play(&mut one, 1, 700);
+        play(&mut one, 0, 450);
+        play(&mut two, 0, 480);
+        play(&mut two, 2, 900);
+        let kept = one.onto(&was, &was);
+        let kept = two.onto(&kept, &was);
+        assert_eq!(kept.tally(Mode::Level(0), 0).runs, 3);
+        assert_eq!(kept.best(Mode::Level(0)), Some(450));
+        assert_eq!(kept.next_level(), 3);
+        // Nothing new counts for nothing.
+        assert_eq!(kept.onto(&kept, &kept), kept);
+    }
 
     #[test]
     fn a_record_reads_back_as_it_was() {

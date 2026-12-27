@@ -34,10 +34,15 @@ In Knockout a token comes up now and then. Roll over it and your marble is steel
 burst is a hop, even over a hole), a ghost (marbles pass through it) or a magnet (it drags the others)
 for eight seconds.
 
+In **Core Heist** two teams each have a golden core. Touch theirs and it hangs on you by a beam: drag
+it to your own ring for a point, first to three. A hard hit breaks the beam, and touching your own
+loose core sends it home. In **Football** the big ball goes in their net, and a burst is a shot. Both
+last three minutes, bots make up the teams, and the marble is your team's colour with a band in yours.
+
 Once you are out of a round of Knockout, steer your gremlin the same way; the button plays the trick
 it names whenever it is gold.
 
-**Knockout** on the menu (or M) changes the game, and **Race** changes it back.
+**Games** on the menu (or M) opens the board of every game.
 
 **Use phones** (or T) opens a room and shows a code, for one player or eight. Each points their
 phone's camera at it, picks tilt, swipe or stick, and rolls about until someone presses START. The

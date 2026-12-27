@@ -146,9 +146,12 @@ impl Sim {
     }
 
     /// Calls off what gremlins have begun, once a round is won: no more tiles go by their doing,
-    /// and the floor is dry.
+    /// and the floor is dry. On a pitch nothing more counts.
     pub fn settle(&mut self) {
         let tick = self.tick;
+        if let Some(pitch) = &mut self.pitch {
+            pitch.live = None;
+        }
         if let Some(floor) = &mut self.floor {
             floor.mischief.patches.clear();
             floor.tokens.now = None;

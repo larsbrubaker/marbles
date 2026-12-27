@@ -7,9 +7,11 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 
 use crate::hud;
 use crate::knockout::NAMES;
-use crate::look::COLORS;
-use crate::run::{Session, Stage};
+use crate::look::COLORS as COLORS_OF;
+use crate::pitch::end;
+use crate::run::{Session, Stage, HZ};
 use crate::signs::{self, arrive, words, Frame, Line, Signs, Stand, CREAM, GOLD, PLUM, RED, TEAL};
+use crate::teams::COLORS;
 
 pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2) {
     let f = Frame { size };
@@ -21,17 +23,20 @@ pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2)
             // Under the buttons on an upright phone, between them on anything wider.
             let z = top - if small { 74.0 } else { 27.0 } * u;
             let room = f.wide() - if small { 12.0 } else { 200.0 } * u;
-            row(session, signs, parts, room, z, 0.86f32.min(30.0 * u));
+            tally(session, signs, parts, room, z, 0.86f32.min(30.0 * u));
             if let Some(word) = &session.bout.shout {
                 words(signs, parts, word, &f, 0);
             }
         }
         Stage::Done => {
             let age = session.stage_age;
-            let Some(best) = session.bout.champion() else {
+            let color = match session.mode.contest() {
+                Some(_) => session.bout.clock.winner.map(|t| COLORS[t]),
+                None => session.bout.champion().map(|i| session.seats[i].color % 8),
+            };
+            let Some(color) = color else {
                 return;
             };
-            let color = session.seats[best].color % 8;
             let text = format!("{} WINS", NAMES[color]);
             let big = 2.1f32.min(f.wide() * 0.86 / signs.wide(&text));
             let z = f.at(Vec2::new(0.0, hud::cards_top(size, Stage::Done))).z;
@@ -40,16 +45,44 @@ pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2)
                 at,
                 size: big,
                 turn: upright(),
-                face: srgb(COLORS[color]),
+                face: srgb(COLORS_OF[color]),
                 back: srgb(PLUM),
             };
             signs.write(parts, &text, &line, |i| arrive(i, age, 1e9));
-            let tints = [GOLD, RED, TEAL, CREAM, COLORS[color]];
+            let tints = [GOLD, RED, TEAL, CREAM, COLORS_OF[color]];
             let wide = f.wide() * 0.5;
             signs::stars(signs, parts, at, wide, age - 0.2, upright(), &tints);
-            row(session, signs, parts, f.wide() * 0.94, z + 1.25, 1.0);
+            tally(session, signs, parts, f.wide() * 0.94, z + 1.25, 1.0);
         }
         _ => {}
+    }
+}
+
+/// The points: everyone's, or two teams' with the clock between them.
+fn tally(session: &Session, signs: &Signs, parts: &mut Vec<Part>, room: f32, z: f32, big: f32) {
+    if session.mode.contest().is_none() {
+        return row(session, signs, parts, room, z, big);
+    }
+    let goals = session.sim.goals();
+    let left = session.bout.clock.left;
+    let clock = format!("{}:{:02}", left / HZ / 60, left / HZ % 60);
+    let mut write = |text: &str, x: f32, face: Vec3, size: f32| {
+        let at = Vec3::new(x, 0.0, z - size * 0.33);
+        let line = Line {
+            at,
+            size,
+            turn: upright(),
+            face,
+            back: srgb(PLUM),
+        };
+        signs.write(parts, text, &line, |_| Stand::STILL);
+    };
+    let hurry = left < 10 * HZ && session.stage == Stage::Play;
+    write(&clock, 0.0, srgb(if hurry { RED } else { CREAM }), big);
+    let apart = (big * 2.7).min(room * 0.36);
+    for t in 0..2 {
+        let color = srgb(COLORS_OF[COLORS[t]]);
+        write(&goals[t].to_string(), end(t) * apart, color, big * 1.45);
     }
 }
 
@@ -72,7 +105,7 @@ fn row(session: &Session, signs: &Signs, parts: &mut Vec<Part>, room: f32, z: f3
             signs.knob,
             Mat4::from_scale_rotation_translation(Vec3::splat(ball), upright(), at),
         );
-        knob.tint = srgb(COLORS[seat.color % 8]) * if out { 0.45 } else { 1.0 };
+        knob.tint = srgb(COLORS_OF[seat.color % 8]) * if out { 0.45 } else { 1.0 };
         knob.glow = hop * 0.6;
         parts.push(knob);
         let text = session.bout.scores.get(i).copied().unwrap_or(0).to_string();

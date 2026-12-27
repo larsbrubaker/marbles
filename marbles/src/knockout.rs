@@ -5,15 +5,15 @@
 use crate::mode::Mode;
 use crate::run::{Hit, Session, Sound, Stage, Word, COUNT, HZ};
 use crate::sim::Sim;
+use crate::teams::Clock;
 
 /// The points that win a match, and what the last marble rolling is worth.
 pub const FIRST_TO: u32 = 10;
 pub const LAST: u32 = 2;
 /// Ticks between a round's end and the next one's count.
 const BETWEEN: u32 = HZ * 5 / 2;
-/// How many play when only one of them is a person, and the colours the rest take.
+/// How many play when only one of them is a person.
 const COMPANY: usize = 4;
-const BOTS: [usize; 4] = [1, 2, 3, 4];
 
 /// What each colour is called, in the order of `look::COLORS`.
 pub const NAMES: [&str; 8] = [
@@ -28,6 +28,8 @@ pub struct Bout {
     pub scores: Vec<u32>,
     /// What the whole room is told.
     pub shout: Option<Word>,
+    /// A match between teams.
+    pub clock: Clock,
     /// Ticks since the round was won.
     over: Option<u32>,
 }
@@ -35,7 +37,7 @@ pub struct Bout {
 impl Bout {
     /// Whether the round is won, and the next one near.
     pub fn is_over(&self) -> bool {
-        self.over.is_some()
+        self.over.is_some() || self.clock.winner.is_some()
     }
 
     /// Which place a seat has, from 0; those level share one.
@@ -57,17 +59,22 @@ impl Session {
     /// Starts a match for those in their seats, with bots if there is only one of them.
     pub(crate) fn start_match(&mut self) {
         if self.is_solo() {
-            let mut colors: Vec<usize> = self.seats.iter().map(|s| s.color).collect();
-            let free = BOTS.into_iter().filter(|c| !colors.contains(c));
-            let bots: Vec<usize> = free.take(COMPANY - 1).collect();
-            colors.extend(&bots);
-            self.seat(&colors);
-            for seat in &mut self.seats {
-                seat.bot = bots.contains(&seat.color);
-            }
+            self.fill(COMPANY);
         }
         self.bout.scores = vec![0; self.seats.len()];
         self.next_round();
+    }
+
+    /// Has bots, in colours nobody has, make it up to `many`.
+    pub(crate) fn fill(&mut self, many: usize) {
+        let mut colors: Vec<usize> = self.seats.iter().map(|s| s.color).collect();
+        let people = colors.len();
+        let free: Vec<usize> = (1..8).chain([0]).filter(|c| !colors.contains(c)).collect();
+        colors.extend(free.iter().take(many.saturating_sub(people)));
+        self.seat(&colors);
+        for seat in &mut self.seats[people..] {
+            seat.bot = true;
+        }
     }
 
     fn next_round(&mut self) {
@@ -93,8 +100,13 @@ impl Session {
 
     /// Ends the round when one marble or none is left, and the match when it is won.
     pub(crate) fn judge(&mut self, sound: &mut Sound) {
-        if self.mode != Mode::Knockout || self.stage != Stage::Play {
+        if self.stage != Stage::Play {
             return;
+        }
+        match self.mode {
+            Mode::Knockout => {}
+            Mode::Team(contest) => return self.time(contest, sound),
+            _ => return,
         }
         if let Some(over) = &mut self.bout.over {
             *over += 1;

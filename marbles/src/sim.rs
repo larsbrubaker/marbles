@@ -29,13 +29,16 @@ use glam::{Quat, Vec2, Vec3};
 use crate::arena::{self, Tile};
 use crate::course::{self, Course, Map, Peg, Surface, MARBLE_R};
 use crate::floor::Floor;
-use crate::gremlin::{Gremlin, Trick, GRIP};
+use crate::gremlin::GRIP;
 use crate::physics::{
     add_marble, add_post, bq, bv, empty_world, frame, gq, gv, wood, COURSE, MARBLE_KG,
 };
+use crate::pitch::{self, Contest, Pitch};
 use crate::power::{self, Power};
 use crate::roads;
 use crate::toys;
+
+pub use crate::state::{Command, Event, Pose, State};
 
 /// Ticks a second.
 pub const HZ: u32 = 60;
@@ -64,128 +67,15 @@ const BURST: (f32, f32) = (1.5, 6.0);
 /// Rolling, a solid ball's force moves 7/5 of its mass.
 const ROLLING: f32 = 1.4;
 /// Ticks from falling to being put back.
-const BACK_AFTER: u32 = 40;
+pub(crate) const BACK_AFTER: u32 = 40;
 
 /// In the arena marbles throw each other harder than glass would: this much of the speed they met
 /// at is added to each, and this much more to whoever is hit by a burst.
 const SHOVE: f32 = 0.55;
 const BURST_SHOVE: f32 = 0.6;
 /// Ticks a burst counts for, and that a touch counts as the reason for a fall.
-const BURSTING: u32 = 30;
+pub(crate) const BURSTING: u32 = 30;
 const BLAMED: u32 = 180;
-
-/// What a player's hands say in one tick: three bytes, so a run is small to record and to send.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Command {
-    /// The push along the world's x and y, -127 to 127; together no longer than 127.
-    pub push: [i8; 2],
-    pub button: bool,
-}
-
-impl Command {
-    /// A push in the world's axes, of length up to 1.
-    pub fn new(push: Vec2, button: bool) -> Command {
-        let v = if push.is_finite() {
-            push.clamp_length_max(1.0) * 127.0
-        } else {
-            Vec2::ZERO
-        };
-        Command {
-            push: [v.x as i8, v.y as i8],
-            button,
-        }
-    }
-
-    pub(crate) fn vector(self) -> Vec2 {
-        Vec2::new(f32::from(self.push[0]), f32::from(self.push[1])) / 127.0
-    }
-}
-
-/// Something worth a sound or a word on the screen.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Event {
-    /// The marble hit something at this speed, m/s.
-    Knock(f32),
-    /// A burst, 0 to 1 of a full one.
-    Burst(f32),
-    Fell,
-    /// Put back at a checkpoint.
-    Back,
-    Checkpoint(usize),
-    Finish,
-    /// A bumper threw it: where that stands.
-    Bumped(Vec3),
-    /// Jelly threw it up.
-    Bounced,
-    /// It met another marble in an arena: where, and at what speed.
-    Met(Vec3, f32),
-    /// Out of the round, and who knocked it off, if anyone had touched it lately.
-    Out(Option<usize>),
-    /// A player who is out played this trick, here.
-    Trick(Trick, Vec3),
-    /// It took a token, and is made of this now.
-    Took(Power),
-}
-
-/// What the game knows beyond the physics.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct State {
-    /// Ticks run.
-    pub tick: u32,
-    /// The tick of the first push, from which the run is timed.
-    pub started: Option<u32>,
-    pub finished: Option<u32>,
-    pub checkpoint: usize,
-    pub falls: u32,
-    /// Ticks the button has been held on the ground.
-    pub wind: u32,
-    pub grounded: bool,
-    /// The tick the marble fell, while it is off.
-    fell_at: Option<u32>,
-    /// Out of an arena's round, for good.
-    pub out: bool,
-    /// Who touched it last in an arena, and when; and when it last burst.
-    touched: Option<(usize, u32)>,
-    burst: Option<u32>,
-    /// What it is made of in place of glass, and until which tick (`power`).
-    pub(crate) power: Option<(Power, u32)>,
-    /// What its player steers once it is out of sight.
-    pub(crate) gremlin: Option<Gremlin>,
-}
-
-impl State {
-    /// Ticks on the run's clock.
-    pub fn clock(&self) -> u32 {
-        self.started
-            .map_or(0, |s| self.finished.unwrap_or(self.tick) - s)
-    }
-
-    pub fn falling(&self) -> bool {
-        self.fell_at.is_some()
-    }
-
-    /// Out, and fallen out of sight.
-    pub fn gone(&self) -> bool {
-        self.out && self.fell_at.is_some_and(|at| self.tick - at >= BACK_AFTER)
-    }
-}
-
-/// A place and a turn.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pose {
-    pub at: Vec3,
-    pub turn: Quat,
-}
-
-impl Pose {
-    /// `t` of the way (0 to 1) from this pose to `to`.
-    pub fn toward(self, to: Pose, t: f32) -> Pose {
-        Pose {
-            at: self.at.lerp(to.at, t),
-            turn: self.turn.slerp(to.turn, t),
-        }
-    }
-}
 
 /// The whole simulation at one tick.
 pub struct Saved {
@@ -194,6 +84,7 @@ pub struct Saved {
     course: Option<&'static Course>,
     states: Vec<State>,
     floor: Option<Floor>,
+    pitch: Option<Pitch>,
     world: Vec<u8>,
     shapes: GeometryRegistry,
 }
@@ -205,7 +96,7 @@ impl Saved {
 }
 
 pub(crate) struct Marble {
-    body: BodyId,
+    pub(crate) body: BodyId,
     pub(crate) shape: ShapeId,
     pub(crate) state: State,
 }
@@ -219,6 +110,8 @@ pub struct Sim {
     toys: Vec<BodyId>,
     bumpers: Vec<(ShapeId, Peg)>,
     pub(crate) floor: Option<Floor>,
+    /// Where teams play (`pitch`).
+    pub(crate) pitch: Option<Pitch>,
     pub(crate) tick: u32,
     /// Whose event it is, and what happened.
     pub(crate) events: Vec<(usize, Event)>,
@@ -264,7 +157,8 @@ impl Sim {
         let ground = create_body(&mut world, &default_body_def());
         let mesh = create_mesh(&roads::mesh(course), None).expect("the roads make a mesh");
         create_mesh_shape(&mut world, ground, &wood(), &mesh, bv(Vec3::ONE));
-        for r in &course.rails {
+        let ropes = course.bridges.iter().flat_map(|b| b.ropes());
+        for r in course.rails.iter().copied().chain(ropes) {
             let along = r.b - r.a;
             let mut d = default_body_def();
             d.position = bv((r.a + r.b) / 2.0 + Vec3::Z * (course::RAIL_HIGH / 2.0));
@@ -289,6 +183,7 @@ impl Sim {
             toys,
             bumpers,
             floor: None,
+            pitch: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -308,6 +203,26 @@ impl Sim {
             toys: Vec::new(),
             bumpers: Vec::new(),
             floor: Some(floor),
+            pitch: None,
+            tick: 0,
+            events: Vec::new(),
+        }
+    }
+
+    /// `players` marbles in two teams on this contest's pitch. Nothing counts until `go`.
+    pub fn pitch(contest: Contest, players: usize) -> Sim {
+        let mut world = empty_world();
+        let pitch = Pitch::new(&mut world, contest);
+        let players = players.max(1);
+        let starts = (0..players).map(|i| contest.start(i, players));
+        Sim {
+            marbles: add_marbles(&mut world, starts),
+            world,
+            course: None,
+            toys: Vec::new(),
+            bumpers: Vec::new(),
+            floor: None,
+            pitch: Some(pitch),
             tick: 0,
             events: Vec::new(),
         }
@@ -315,14 +230,15 @@ impl Sim {
 
     /// Where marble `i` of `players` starts here.
     pub fn start(&self, i: usize, players: usize) -> Vec3 {
-        match self.course {
-            None => arena::start(i, players).extend(arena::TOP + MARBLE_R),
-            Some(course) => course.start(i, players),
+        match (self.course, &self.pitch) {
+            (Some(course), _) => course.start(i, players),
+            (_, Some(pitch)) => pitch.contest.start(i, players),
+            _ => arena::start(i, players).extend(arena::TOP + MARBLE_R),
         }
     }
 
     pub fn is_arena(&self) -> bool {
-        self.floor.is_some()
+        self.floor.is_some() || self.pitch.is_some()
     }
 
     /// Ticks until this tile falls, counted below nothing once it has; far off while none does.
@@ -353,7 +269,7 @@ impl Sim {
         self.toys.iter().map(|t| self.pose(*t)).collect()
     }
 
-    fn pose(&self, body: BodyId) -> Pose {
+    pub(crate) fn pose(&self, body: BodyId) -> Pose {
         let t = body_get_transform(&self.world, body);
         Pose {
             at: gv(t.p),
@@ -368,6 +284,9 @@ impl Sim {
         }
         if let Some(floor) = &mut self.floor {
             floor.go(self.tick);
+        }
+        if let Some(pitch) = &mut self.pitch {
+            pitch.live.get_or_insert(self.tick);
         }
     }
 
@@ -393,7 +312,7 @@ impl Sim {
 
     /// The same number wherever the same commands were run.
     pub fn hash(&self) -> u64 {
-        self.hash_powers(self.hash_mischief(hash_world_state(&self.world)))
+        self.hash_pitch(self.hash_powers(self.hash_mischief(hash_world_state(&self.world))))
     }
 
     /// Runs one tick; a marble with no command is left alone.
@@ -408,6 +327,7 @@ impl Sim {
         }
         self.crumble();
         self.empower();
+        self.contest();
         for who in 0..self.marbles.len() {
             let command = commands.get(who).copied().unwrap_or_default();
             let s = &mut self.marbles[who].state;
@@ -561,7 +481,10 @@ impl Sim {
         for (i, way) in [(0, -way), (1, way)] {
             let (who, by) = (pair[i], pair[1 - i]);
             let extra = if bursting[1 - i] { BURST_SHOVE } else { 0.0 };
-            let share = power::shove(self.power(by), self.power(who));
+            let mut share = power::shove(self.power(by), self.power(who));
+            if self.pitch.is_some() && pitch::team(by) == pitch::team(who) {
+                share *= pitch::FRIENDLY;
+            }
             self.kick(who, way * speed * (SHOVE + extra) * share);
             self.blame(who, by);
         }
@@ -582,6 +505,8 @@ impl Sim {
     fn knocks(&mut self) {
         let mut hardest = vec![0.0f32; self.marbles.len()];
         let mut met = Vec::new();
+        let mut balls = Vec::new();
+        let ball = self.pitch.as_ref().and_then(|p| p.ball_shape());
         let mut kicked: Vec<(usize, Peg)> = Vec::new();
         for h in world_get_contact_events(&self.world).hit_events.iter() {
             let pair = [h.shape_id_a, h.shape_id_b].map(|shape| {
@@ -595,6 +520,12 @@ impl Sim {
                     .find(|(s, _)| [h.shape_id_a, h.shape_id_b].contains(s));
                 kicked.extend(peg.map(|(_, peg)| (who, *peg)));
             }
+            if let (Some(who), true) = (
+                pair.into_iter().flatten().next(),
+                ball.is_some_and(|b| [h.shape_id_a, h.shape_id_b].contains(&b)),
+            ) {
+                balls.push((who, h.approach_speed));
+            }
             for who in pair.into_iter().flatten() {
                 hardest[who] = hardest[who].max(h.approach_speed);
             }
@@ -605,7 +536,11 @@ impl Sim {
         if self.is_arena() {
             for (pair, way, speed) in met {
                 self.shove(pair, way, speed);
+                self.jolt(pair, speed);
             }
+        }
+        for (who, speed) in balls {
+            self.strike(who, speed);
         }
         for (who, peg) in kicked {
             let way = (self.marble(who).at - peg.at)
@@ -696,9 +631,9 @@ impl Sim {
     }
 
     /// Back to the last checkpoint, or beside it if another marble stands there.
-    fn put_back(&mut self, who: usize) {
+    pub(crate) fn put_back(&mut self, who: usize) {
         let home = match self.course {
-            None => arena::start(who, self.marbles.len()).extend(arena::TOP),
+            None => self.start(who, self.marbles.len()) - Vec3::Z * MARBLE_R,
             Some(course) => course.checkpoints[self.marbles[who].state.checkpoint].at,
         };
         let free = |at: Vec3| {
@@ -730,6 +665,7 @@ impl Sim {
             course: self.course,
             states: self.marbles.iter().map(|m| m.state).collect(),
             floor: self.floor.clone(),
+            pitch: self.pitch.clone(),
             world: buffer.data,
             shapes,
         }
@@ -749,6 +685,7 @@ impl Sim {
         self.world = world;
         self.tick = saved.tick;
         self.floor.clone_from(&saved.floor);
+        self.pitch.clone_from(&saved.pitch);
         for (marble, state) in self.marbles.iter_mut().zip(&saved.states) {
             marble.state = *state;
         }

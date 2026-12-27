@@ -14,7 +14,8 @@ use crate::course_set::CourseSet;
 use crate::hud;
 use crate::mode::Mode;
 use crate::pad::Pad;
-use crate::run::Session;
+use crate::pitch_look::{self, PitchSet};
+use crate::run::{Session, Stage};
 use crate::signs::{self, Signs};
 
 /// From what the camera looks at toward its eye.
@@ -91,6 +92,7 @@ pub struct Set {
 enum Place {
     Course(CourseSet),
     Arena(ArenaSet),
+    Pitch(PitchSet),
 }
 
 impl Set {
@@ -104,8 +106,9 @@ impl Set {
         let near = || {
             let seats = session.seats.iter().map(|s| s.focus);
             let eye = session.eye.map(|e| e.target);
-            // An empty lobby looks at the start.
-            let start = session.seats.is_empty().then(|| session.sim.start(0, 1));
+            // A lobby looks at the start, wherever people have rolled to.
+            let lobby = session.stage == Stage::Lobby;
+            let start = lobby.then(|| session.sim.start(0, 1));
             seats.chain(eye).chain(start)
         };
         let here = match (&mut self.place, session.mode.course()) {
@@ -113,7 +116,8 @@ impl Set {
                 c.stream(near(), renderer);
                 true
             }
-            (Some(Place::Arena(_)), None) => true,
+            (Some(Place::Arena(_)), None) => session.mode == Mode::Knockout,
+            (Some(Place::Pitch(p)), None) => session.mode.contest() == Some(p.contest),
             _ => false,
         };
         if here {
@@ -122,6 +126,7 @@ impl Set {
         let old = match self.place.take() {
             Some(Place::Course(c)) => c.meshes(),
             Some(Place::Arena(a)) => a.meshes(),
+            Some(Place::Pitch(p)) => p.meshes(),
             None => Vec::new(),
         };
         old.into_iter().for_each(|m| renderer.remove(m));
@@ -131,8 +136,19 @@ impl Set {
                 set.stream(near(), renderer);
                 Place::Course(set)
             }
-            None => Place::Arena(ArenaSet::new(renderer)),
+            None => match session.mode.contest() {
+                Some(contest) => Place::Pitch(PitchSet::new(contest, renderer)),
+                None => Place::Arena(ArenaSet::new(renderer)),
+            },
         });
+    }
+
+    /// The pitch, while that is the place.
+    pub(crate) fn pitch(&self) -> Option<&PitchSet> {
+        match &self.place {
+            Some(Place::Pitch(p)) => Some(p),
+            _ => None,
+        }
     }
 
     /// The arena, while that is the place.
@@ -159,11 +175,20 @@ pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) ->
     let dim = 1.0 - hud::dim(session) * f32::from(alone);
     let mut toy = match session.mode {
         Mode::Race(_) | Mode::Level(_) => scene(session, set, session.seats[who].focus, size, dim),
-        Mode::Knockout => arena_look::toy(session, set, size, Vec2::ZERO, dim),
+        _ => shared(session, set, size, Vec2::ZERO, dim),
     };
     toy.overlay =
         (session.eye.is_none()).then(|| signs::over(session, &set.signs, who, size, alone));
     toy
+}
+
+/// The one picture of a game everyone shares: its floor moved `aside` on the screen, in shares of
+/// its own reach.
+pub fn shared(session: &Session, set: &Set, size: Vec2, aside: Vec2, dim: f32) -> Toy {
+    match session.mode {
+        Mode::Team(_) => pitch_look::toy(session, set, size, aside, dim),
+        _ => arena_look::toy(session, set, size, aside, dim),
+    }
 }
 
 /// The whole course at once, and everyone on it, or of a long level what is round whoever leads:
@@ -206,7 +231,6 @@ pub fn scene(session: &Session, set: &Set, focus: Vec3, size: Vec2, dim: f32) ->
         }
         _ => Vec::new(),
     };
-    let balls = (0..session.seats.len()).map(|i| ball(session, i)).collect();
     let camera = session.eye.unwrap_or_else(|| camera(focus, aspect));
     let wide =
         (camera.eye.distance(camera.target) * (camera.fov_y / 2.0).tan() * aspect.max(1.0) * 1.9)
@@ -214,6 +238,9 @@ pub fn scene(session: &Session, set: &Set, focus: Vec3, size: Vec2, dim: f32) ->
     // A long level starts high over the floor it ends on. The floor comes up to be seen under it,
     // as far down as a short course's is, and sinks with the marble.
     let floor = FLOOR.max(camera.target.z - DEEP);
+    let balls = (0..session.seats.len())
+        .map(|i| ball_over(session, i, floor))
+        .collect();
     Toy {
         camera,
         focus: camera.target,
@@ -247,6 +274,11 @@ pub(crate) fn light(dim: f32) -> Toy {
 
 /// A player's marble.
 pub(crate) fn ball(session: &Session, i: usize) -> Ball {
+    ball_over(session, i, FLOOR)
+}
+
+/// The same where the floor is at this height.
+fn ball_over(session: &Session, i: usize, floor: f32) -> Ball {
     let pose = session.marble(i);
     // Over a drop, what is under the glass is the floor.
     let ground = session.sim.below(pose.at);
@@ -258,7 +290,7 @@ pub(crate) fn ball(session: &Session, i: usize) -> Ball {
         color: color(session.seats[i].color),
         glow: wound * wound * 0.8,
         pattern: (session.seats[i].color % 4) as f32,
-        ground: ground.unwrap_or((pose.at.with_z(FLOOR), Vec3::Z)),
+        ground: ground.unwrap_or((pose.at.with_z(floor), Vec3::Z)),
     }
 }
 

@@ -329,10 +329,7 @@ impl Game {
                 let want = left.normalize_or_zero() * speed.min(left.length() * 3.0);
                 // Cancels the drag, then closes on the wanted speed; turned to the screen's axes.
                 let push = (want * 1.2 + (want - v) * 6.0) / 9.0;
-                let (right, up) = (
-                    marbles::look::to_world(Vec2::X),
-                    marbles::look::to_world(Vec2::Y),
-                );
+                let (right, up) = (session.way(Vec2::X), session.way(Vec2::Y));
                 self.held[player].0 =
                     Vec2::new(push.dot(right), push.dot(up)).clamp_length_max(1.0);
             }

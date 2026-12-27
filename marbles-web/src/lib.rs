@@ -34,6 +34,8 @@ mod browser {
         speaker: Rc<RefCell<Option<Speaker>>>,
         last: Option<Instant>,
         saver: SettingsAutoSave<LocalStorageSettings>,
+        /// The record as it was last read or written.
+        kept: Record,
     }
 
     impl WebShellHost for Host {
@@ -65,8 +67,14 @@ mod browser {
     impl Host {
         /// Keeps the levels finished and the best times for the next visit.
         fn save(&mut self) {
-            let state = self.state.borrow();
-            self.saver.flush(|| state.session.record.text());
+            use agg_gui_web_shell::SettingsStore;
+            let mut state = self.state.borrow_mut();
+            // Another tab may have written since this one last did.
+            let kept = self.saver.store().load().unwrap_or_default();
+            let all = state.session.record.onto(&Record::read(&kept), &self.kept);
+            self.saver.flush(|| all.text());
+            state.session.record = all.clone();
+            self.kept = all;
         }
     }
 
@@ -155,9 +163,8 @@ mod browser {
         let state = State::share();
         settle(&state, &window)?;
         let (saver, kept) = SettingsAutoSave::new(LocalStorageSettings::new("marbles.record"));
-        if let Some(kept) = kept {
-            state.borrow_mut().session.record = Record::read(&kept);
-        }
+        let record = kept.map_or(Record::default(), |k| Record::read(&k));
+        state.borrow_mut().session.record = record.clone();
         let speaker = Rc::new(RefCell::new(None));
 
         let (in_tap, wanted) = (Rc::clone(&speaker), Rc::clone(&state));
@@ -188,6 +195,7 @@ mod browser {
             let mut app = App::new(Box::new(RollView::new(state.clone())));
             app.focus_first();
             let host = Host {
+                kept: record,
                 state,
                 speaker,
                 last: None,

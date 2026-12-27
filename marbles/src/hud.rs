@@ -8,8 +8,10 @@ use glam::Vec2;
 use crate::hands::Steer;
 use crate::knockout::{FIRST_TO, NAMES};
 use crate::mode::Mode;
+use crate::pitch::{team, Contest};
 use crate::power::{Power, LASTS};
 use crate::run::{time, Action, Session, Stage, HZ};
+use crate::teams::COLORS;
 
 pub(crate) const INK: Color = Color::rgba(0.07, 0.09, 0.15, 1.0);
 pub(crate) const PAPER: Color = Color::rgba(0.97, 0.98, 1.0, 1.0);
@@ -198,7 +200,7 @@ fn card_print(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
         let alpha = shown(session.stage_age, 0.7 + i as f32 * 0.09);
         let (cx, middle) = (b.at.x + b.size.x / 2.0, b.at.y + b.size.y / 2.0);
         let t = session.tally(steer);
-        if session.mode == Mode::Knockout {
+        if !session.mode.is_race() {
             text(
                 ctx,
                 steer.how(),
@@ -247,7 +249,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             for b in buttons(session, size) {
                 let how = match b.action {
                     Action::Together => "Steer with your phone, alone or together",
-                    Action::Games => "Long levels, races and Knockout",
+                    Action::Games => "Long levels, races, Knockout and teams",
                     _ => "",
                 };
                 let (x, y) = (b.at.x + b.size.x / 2.0, b.at.y - 15.0 * u);
@@ -277,7 +279,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             card_print(ctx, session, size);
             let top = cards_top(size, Stage::Done);
             let falls = match session.sim.state(0).falls {
-                _ if session.mode == Mode::Knockout => String::new(),
+                _ if !session.mode.is_race() => String::new(),
                 0 => "no falls".to_string(),
                 1 => "1 fall".to_string(),
                 n => format!("{n} falls"),
@@ -317,7 +319,20 @@ pub fn dim(session: &Session) -> f32 {
 fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
     let u = unit(size);
     let cx = size.x / 2.0;
-    if session.mode == Mode::Knockout {
+    if let Some(contest) = session.mode.contest() {
+        // Whose side they are on, and what to do, while they find their marble.
+        if session.is_solo() && session.sim.state(0).clock() < 240 {
+            let side = NAMES[COLORS[team(0)]];
+            let how = match contest {
+                Contest::Heist => "Touch their gold core, drag it to your ring. First to 3",
+                Contest::Football => "Knock the big ball into the other net. Burst to shoot",
+            };
+            let y = size.y * if size.x > size.y { 0.13 } else { 0.80 };
+            banner(ctx, &format!("You are {side}"), cx, y, 19.0 * u, GOLD);
+            let fit = (size.x / 32.0).min(12.0 * u);
+            banner(ctx, how, cx, y - 20.0 * u, fit, PAPER);
+        }
+    } else if session.mode == Mode::Knockout {
         if !session.party && session.gremlin(0).is_some() {
             let y = size.y * if size.x > size.y { 0.10 } else { 0.80 };
             let how = "Steer your gremlin, press for its trick";

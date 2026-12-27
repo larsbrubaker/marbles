@@ -2,6 +2,7 @@
 
 use crate::course::{Course, Map};
 use crate::levels;
+use crate::pitch::Contest;
 
 /// What is being played.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,6 +13,8 @@ pub enum Mode {
     Level(u16),
     /// Shoving each other off an arena that falls away (`knockout`).
     Knockout,
+    /// Two teams on a pitch (`teams`).
+    Team(Contest),
 }
 
 impl Default for Mode {
@@ -23,9 +26,11 @@ impl Default for Mode {
 impl Mode {
     /// Every one but the levels, in the order they are offered: also what a mode's number means
     /// on the wire, where the levels follow.
-    pub const ALL: [Mode; 6] = [
+    pub const ALL: [Mode; 8] = [
         Mode::Race(Map::Timber),
         Mode::Knockout,
+        Mode::Team(Contest::Heist),
+        Mode::Team(Contest::Football),
         Mode::Race(Map::Tin),
         Mode::Race(Map::Flipper),
         Mode::Race(Map::Glass),
@@ -37,6 +42,8 @@ impl Mode {
             Mode::Race(map) => map.name(),
             Mode::Level(n) => &levels::get(n.into()).name,
             Mode::Knockout => "KNOCKOUT",
+            Mode::Team(Contest::Heist) => "CORE HEIST",
+            Mode::Team(Contest::Football) => "FOOTBALL",
         }
     }
 
@@ -45,6 +52,8 @@ impl Mode {
         match self {
             Mode::Race(_) | Mode::Level(_) => self.map().rule(),
             Mode::Knockout => "Shove everyone else off",
+            Mode::Team(Contest::Heist) => "Teams: drag their core home",
+            Mode::Team(Contest::Football) => "Teams: the big ball in their net",
         }
     }
 
@@ -53,6 +62,8 @@ impl Mode {
         match self {
             Mode::Race(_) | Mode::Level(_) => self.map().course_tint(),
             Mode::Knockout => 0xD9302B,
+            Mode::Team(Contest::Heist) => 0xE08A12,
+            Mode::Team(Contest::Football) => 0x35A544,
         }
     }
 
@@ -81,7 +92,15 @@ impl Mode {
     }
 
     pub fn is_race(self) -> bool {
-        self != Mode::Knockout
+        matches!(self, Mode::Race(_) | Mode::Level(_))
+    }
+
+    /// What two teams play in it, if they do.
+    pub fn contest(self) -> Option<Contest> {
+        match self {
+            Mode::Team(contest) => Some(contest),
+            _ => None,
+        }
     }
 
     /// The course it is on, unless it is in an arena.
@@ -89,7 +108,7 @@ impl Mode {
         match self {
             Mode::Race(map) => Some(map.course()),
             Mode::Level(n) => Some(&levels::get(n.into()).course),
-            Mode::Knockout => None,
+            Mode::Knockout | Mode::Team(_) => None,
         }
     }
 
@@ -98,7 +117,7 @@ impl Mode {
         match self {
             Mode::Race(map) => map,
             Mode::Level(n) => levels::get(n.into()).course.map,
-            Mode::Knockout => Map::Timber,
+            Mode::Knockout | Mode::Team(_) => Map::Timber,
         }
     }
 }

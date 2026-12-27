@@ -10,13 +10,16 @@
 //! - `arena`: the Knockout floor, as data; `floor`: the same in the physics; `arena_look`: drawn.
 //! - `knockout`: a match, round by round. `bot`: who one player alone plays it with.
 //!   `scoreboard`: the points and words over it.
+//! - `pitch`: where two teams play, as data and in the physics; `pitch_rules`: Core Heist and
+//!   Marble Football on it; `pitch_look`: drawn. `teams`: a match of either. `team_bot`: who fills
+//!   the teams up.
 //! - `gremlin`: what a player who is out steers, and its tricks.
 //! - `power`: the tokens that make a marble steel, rubber, ghost or magnet for a while;
 //!   `power_look`: drawn.
 //! - `bench`: what saving, restoring and replaying the simulation costs on this device.
 //! - `hands`: tilt, stick, swipe, keys and gamepad, each turned into the same push and button.
 //! - `run`: the session around the simulation: choosing, playing, finishing; a seat for
-//!   each player. `record`: how often each game was played here, and the best times.
+//!   each player. `told`: what it makes of each thing that happens. `record`: how often each game was played here, and the best times.
 //! - `party`: phones as controllers, the big screen's end; `controller`: the phone's; `wire`: what
 //!   they say to each other. `lobby`: the big screen while they gather.
 //! - `level`: a long course written as a list of pieces; `levels`: all of them.
@@ -48,6 +51,9 @@ pub mod pad;
 pub mod party;
 mod physics;
 pub mod picker;
+pub mod pitch;
+mod pitch_look;
+mod pitch_rules;
 pub mod power;
 mod power_look;
 pub mod record;
@@ -56,6 +62,10 @@ pub mod run;
 mod scoreboard;
 pub mod signs;
 pub mod sim;
+pub mod state;
+mod team_bot;
+pub mod teams;
+mod told;
 mod toys;
 pub mod view;
 pub mod wire;

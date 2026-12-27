@@ -30,6 +30,7 @@ pub fn course() -> Course {
         a: p(-6.2, 11.8, 2.3),
         b: p(-6.2, 4.6, 2.0),
         sag: 0.5,
+        roped: false,
     };
     roads.extend(bridge.roads());
     let mut rails = Vec::new();

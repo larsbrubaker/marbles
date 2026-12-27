@@ -290,6 +290,32 @@ fn one_phone_plays_alone_and_may_start_over_or_change_the_game() {
     act(&table, 0, Action::Mode(Mode::default()));
     table.until("the lobby again", |t| stage(t) == Stage::Lobby);
 
+    // A level, and from its finish on to the next one without going round by the menu.
+    act(&table, 0, Action::Mode(Mode::Level(0)));
+    table.until("the level", |t| {
+        t.tv.borrow().session.mode == Mode::Level(0)
+    });
+    act(&table, 0, Action::Go);
+    table.until("the level begun", |t| stage(t) == Stage::Play);
+    let ring = Mode::Level(0).course().unwrap().ring;
+    tv.borrow_mut().session.place(0, ring - v * 0.3, v);
+    table.until("a way on", |t| {
+        let p = t.phones[0].borrow();
+        let buttons = p
+            .controller
+            .as_ref()
+            .unwrap()
+            .buttons(glam::Vec2::new(390.0, 780.0));
+        buttons.iter().any(|b| b.action == Action::Next)
+    });
+    act(&table, 0, Action::Next);
+    table.until("the next level", |t| {
+        t.tv.borrow().session.mode == Mode::Level(1) && stage(t) == Stage::Play
+    });
+    let ring = Mode::Level(1).course().unwrap().ring;
+    tv.borrow_mut().session.place(0, ring - v * 0.3, v);
+    table.until("its finish", |t| stage(t) == Stage::Done);
+
     // The other game, from the phone; alone it has bots, and the phone shows the points.
     act(&table, 0, Action::Mode(Mode::Knockout));
     table.until("the other game", |t| {

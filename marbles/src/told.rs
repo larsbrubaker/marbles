@@ -1,0 +1,124 @@
+//! What each thing that happens in the simulation is to the people playing: a sound, a word, a
+//! spark, and for a finish the record. `run` hands over the events of each tick.
+
+use crate::gremlin::Trick;
+use crate::run::{Hit, Session, Sound, Spark, Stage, Word, HARD, WORD};
+use crate::sim::Event;
+
+impl Session {
+    pub(crate) fn on_event(&mut self, who: usize, event: Event, sound: &mut Sound) {
+        // An empty lobby still has a marble in its world, that nobody sees. And a lobby is not a
+        // race: rolling through a checkpoint there means nothing.
+        let race = matches!(event, Event::Checkpoint(_) | Event::Finish);
+        if who >= self.seats.len() || (race && self.stage == Stage::Lobby) {
+            return;
+        }
+        if let Event::Out(by) = event {
+            return self.knocked_out(by, sound);
+        }
+        if event == Event::Goal {
+            return self.scored(who, sound);
+        }
+        let before = sound.hits.len();
+        self.happened(who, event, sound);
+        self.seats[who].hits.extend(&sound.hits[before..]);
+    }
+
+    fn happened(&mut self, who: usize, event: Event, sound: &mut Sound) {
+        match event {
+            Event::Knock(speed) => {
+                // The road itself knocks a little at every landing; below this it is not heard.
+                let hard = ((speed - 1.2) / 7.0).clamp(0.0, 1.0);
+                if hard > 0.0 {
+                    sound.hits.push(Hit::Knock(hard));
+                }
+            }
+            Event::Burst(share) => sound.hits.push(Hit::Burst(share)),
+            Event::Fell => {
+                sound.hits.push(Hit::Fell);
+                self.seats[who].word = Word::new("OFF!", 0.9);
+                self.seats[who].fall_age = 0.0;
+            }
+            Event::Back => {
+                // It moved in one step: nothing is drawn in between.
+                let m = &mut self.seats[who].marble;
+                m[0] = m[1];
+                if who == 0 {
+                    self.hands.level();
+                }
+            }
+            Event::Checkpoint(_) => {
+                sound.hits.push(Hit::Checkpoint);
+                self.seats[who].word = Word::new("CHECKPOINT", WORD);
+            }
+            // `on_event` has had it.
+            Event::Out(_) | Event::Goal => {}
+            Event::Grabbed => {
+                sound.hits.push(Hit::Checkpoint);
+                self.seats[who].word = Word::new("BRING IT HOME!", 1.4);
+            }
+            Event::Returned => {
+                sound.hits.push(Hit::Checkpoint);
+                self.seats[who].word = Word::new("SAVED!", 1.0);
+            }
+            Event::Snapped(at) => {
+                sound.hits.push(Hit::Knock(1.0));
+                let (speed, age) = (8.0, 0.0);
+                self.sparks.push(Spark { at, speed, age });
+            }
+            Event::Trick(trick, at) => {
+                sound.hits.push(match trick {
+                    Trick::Bump => Hit::Burst(1.0),
+                    Trick::Grease => Hit::Burst(0.0),
+                    Trick::Drop => Hit::Knock(0.4),
+                });
+                if trick == Trick::Bump {
+                    let (speed, age) = (8.0, 0.0);
+                    self.sparks.push(Spark { at, speed, age });
+                }
+            }
+            Event::Met(at, speed) => {
+                if speed > HARD {
+                    self.sparks.push(Spark {
+                        at,
+                        speed,
+                        age: 0.0,
+                    });
+                }
+            }
+            Event::Took(power) => {
+                sound.hits.push(Hit::Checkpoint);
+                self.seats[who].word = Word::new(power.name(), 1.2);
+                let (at, speed, age) = (self.sim.marble(who).at, 6.0, 0.0);
+                self.sparks.push(Spark { at, speed, age });
+            }
+            Event::Bumped(at) => {
+                sound.hits.push(Hit::Knock(0.9));
+                let (speed, age) = (5.0, 0.0);
+                self.sparks.push(Spark { at, speed, age });
+            }
+            Event::Bounced => sound.hits.push(Hit::Burst(0.4)),
+            Event::Finish => {
+                sound.hits.push(Hit::Finish);
+                if self.seats.len() > 1 {
+                    let place = self.seats.iter().filter(|s| s.place.is_some()).count();
+                    self.seats[who].place = Some(place);
+                    self.seats[who].word = Word::new("FINISH!", 1.6);
+                    self.end_if_all_in();
+                    return;
+                }
+                let time = self.sim.state(0).clock();
+                let steering = self.steering();
+                let t = self.record.tally_mut(self.mode, steering);
+                t.finishes += 1;
+                self.best_yet = t.best.is_none_or(|b| time < b);
+                if self.best_yet {
+                    t.best = Some(time);
+                }
+                self.stage = Stage::Done;
+                self.stage_age = 0.0;
+                self.seats[0].word = None;
+            }
+        }
+    }
+}

@@ -123,6 +123,8 @@ pub struct Bridge {
     pub a: Vec3,
     pub b: Vec3,
     pub sag: f32,
+    /// Its ropes hold a marble in; they are drawn either way.
+    pub roped: bool,
 }
 
 impl Bridge {
@@ -136,6 +138,12 @@ impl Bridge {
         const PIECES: u32 = 15;
         let at = |i: u32| self.at(i as f32 / PIECES as f32);
         (0..PIECES).map(move |i| ramp(at(i), at(i + 1), BRIDGE_WIDE, Kind::Bridge))
+    }
+
+    /// What its ropes stop a marble with, if they do.
+    pub fn ropes(&self) -> impl Iterator<Item = Rail> + '_ {
+        let roads = self.roads().filter(|_| self.roped);
+        roads.flat_map(|r| both_sides(&r))
     }
 }
 

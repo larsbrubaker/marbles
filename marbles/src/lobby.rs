@@ -6,7 +6,6 @@ use gfg_scene::srgb;
 use gfg_toy::{upright, Overlay, Toy};
 use glam::{Quat, Vec2};
 
-use crate::arena_look;
 use crate::hud::{self, unit, Button, INK, PAPER};
 use crate::look;
 use crate::mode::Mode;
@@ -75,13 +74,13 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
         Mode::Race(_) | Mode::Level(_) => {
             look::scene(session, set, focus, size, 1.0 - hud::dim(session))
         }
-        Mode::Knockout => {
+        _ => {
             let aside = if size.x > size.y {
                 Vec2::new(-0.95, 0.0)
             } else {
                 Vec2::new(0.0, -0.9)
             };
-            arena_look::toy(session, set, size, aside, 1.0 - hud::dim(session))
+            look::shared(session, set, size, aside, 1.0 - hud::dim(session))
         }
     };
     let f = Frame { size };
@@ -226,7 +225,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
         1 => (
             match session.mode {
                 Mode::Race(_) | Mode::Level(_) => "1 player in. START to race the clock",
-                Mode::Knockout => "1 player in. START to play three bots",
+                _ => "1 player in. START to play with three bots",
             }
             .to_string(),
             size.y * 0.05,
