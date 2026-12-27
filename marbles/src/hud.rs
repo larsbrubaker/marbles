@@ -159,7 +159,7 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
         Stage::Play => {
             let mut out = vec![corner(10.0 * u, Action::Menu)];
             // A game with friends is the host's to start over.
-            if (session.online.is_none() || session.told) && session.night.is_none() {
+            if (session.net.online.is_none() || session.net.told) && session.night.is_none() {
                 out.push(corner(size.x - small.x - 10.0 * u, Action::Restart));
             }
             out
@@ -354,7 +354,7 @@ pub fn dim(session: &Session) -> f32 {
 fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
     let u = unit(size);
     let cx = size.x / 2.0;
-    if session.watching {
+    if session.net.watching {
         let y = size.y * 0.10;
         banner(ctx, "You play from the next game on", cx, y, 17.0 * u, GOLD);
         let who = NAMES[session.seats[session.me].color % 8];

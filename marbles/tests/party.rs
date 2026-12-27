@@ -1,12 +1,11 @@
 //! A big screen and its phones, through a relay: the real `State` at both ends and gfg-pad's real
 //! sockets.
 
-mod relay;
-
 use std::thread;
 use std::time::{Duration, Instant};
 
 use agg_gui::event::Key;
+use gfg_net::kit::relay;
 use marbles::controller::Controller;
 use marbles::course::Map;
 use marbles::hands::Steer;
@@ -14,7 +13,6 @@ use marbles::mode::Mode;
 use marbles::night::Part;
 use marbles::run::{Action, Session, Stage};
 use marbles::view::{Shared, Site, State};
-use relay::relay;
 
 struct Table {
     tv: Shared,

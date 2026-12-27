@@ -1,12 +1,11 @@
 //! Friends on their own screens, through a relay: the real `State` at every end and gfg-pad's real
 //! sockets. What a slow connection does to the game itself is `friends.rs`.
 
-mod relay;
-
 use std::thread;
 use std::time::{Duration, Instant};
 
 use agg_gui::event::Key;
+use gfg_net::kit::relay;
 use marbles::controller::Controller;
 use marbles::hands::Steer;
 use marbles::mode::Mode;
@@ -14,7 +13,6 @@ use marbles::night::Part;
 use marbles::online;
 use marbles::run::{Action, Stage};
 use marbles::view::{Shared, Site, State};
-use relay::relay;
 
 fn screen(site: &str) -> Shared {
     let s = State::share();
@@ -199,7 +197,7 @@ fn a_host_who_leaves_hands_the_race_on_and_may_come_back() {
     let all = [&host, &one, &two, &late];
     until(&all, "someone late looking on", || {
         let late = late.borrow();
-        late.session.watching && late.session.sim.state(0).tick > 60
+        late.session.net.watching && late.session.sim.state(0).tick > 60
     });
     assert_eq!(colors(&late), [0, 1, 2]);
 }

@@ -45,7 +45,7 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
         action: Action::Games,
     });
     let is_wide = size.x > size.y;
-    if session.online.is_some() {
+    if session.net.online.is_some() {
         let small = Vec2::new(92.0, 34.0) * u;
         // Beside the others, clear of the words over the code, or in the other corner.
         let x = if is_wide {
@@ -98,7 +98,7 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
 
 /// Whether there is a link here to send to friends who are somewhere else.
 fn has_link(session: &Session) -> bool {
-    session.online.is_some() || session.party && session.meets
+    session.net.online.is_some() || session.party && session.meets
 }
 
 pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
@@ -273,7 +273,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, door: &Door, size: Vec2) 
         size.x / 2.0
     };
     let (what, y) = match session.seats.len() {
-        n if session.online.is_some() => (
+        n if session.net.online.is_some() => (
             match (session.sent, n) {
                 (true, _) => "Link copied. Send it to your friends".to_string(),
                 (_, 0 | 1) => "Friends scan this, or send them the link".to_string(),
@@ -309,7 +309,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, door: &Door, size: Vec2) 
         hud::banner(ctx, &what, side_x, y, big, PAPER);
     } else {
         // With friends, SEND THE LINK has the foot: this goes above START.
-        let y = match session.online {
+        let y = match session.net.online {
             Some(_) => size.y * 0.80,
             None if session.sent => size.y * 0.80,
             None => below - 24.0 * u,

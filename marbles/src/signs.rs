@@ -667,7 +667,7 @@ fn buttons(
         return;
     }
 
-    if session.party || session.watching {
+    if session.party || session.net.watching {
         return;
     }
     // The button: a red dome in a brass collar that sinks under the thumb and heats up.

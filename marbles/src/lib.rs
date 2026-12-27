@@ -26,14 +26,16 @@
 //!   they say to each other. `lobby`: the big screen while they gather.
 //! - `hill`: what The Big One is pushed up; `climb`: the ball, its bridges and what rolls down at it;
 //!   `climb_look` draws them.
-//! - `hosting` and `friends`: a game with friends, each on their own screen: the host's end and a friend's;
-//!   `online`: the room they meet in; `turns`: what they tell each other. `ticking`: a session's frames and ticks.
+//! - `net`: a game with friends, each on their own screen, as gfg-net has it: that has the room
+//!   they meet in (`online`), what they tell each other, and going on without the host. `ticking`: a session's frames and ticks.
 //! - `night`: party night, five rounds of different games; `night_look`: its big screen.
 //! - `level`: a long course written as a list of pieces; `levels`: all of them.
 //! - `mode`: the games there are. `picker`: the board every game is picked from.
 //! - `look`: the 3D picture of a run. `signs`: the solid lettering and buttons over it. `hud`:
 //!   where the buttons are, and the small print. `pad`: a phone as the controller. `view`: the
 //!   widget, and which of these a screen shows.
+
+pub use gfg_net::online;
 
 pub mod arena;
 mod arena_look;
@@ -47,14 +49,12 @@ mod course_look;
 mod course_set;
 pub mod courses;
 mod floor;
-pub mod friends;
 pub mod fuse;
 mod fuse_bot;
 pub mod ghost;
 pub mod gremlin;
 pub mod hands;
 pub mod hill;
-pub mod hosting;
 mod hud;
 pub mod knockout;
 mod knocks;
@@ -63,9 +63,9 @@ pub mod levels;
 mod lobby;
 pub mod look;
 pub mod mode;
+pub mod net;
 pub mod night;
 mod night_look;
-pub mod online;
 pub mod pad;
 pub mod paint;
 mod painting;
@@ -95,7 +95,6 @@ mod ticking;
 mod together;
 mod told;
 mod toys;
-pub mod turns;
 pub mod view;
 pub(crate) mod windup;
 mod windup_look;

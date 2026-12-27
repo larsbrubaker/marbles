@@ -390,7 +390,7 @@ impl Game {
             for (seat, held) in session.seats.iter_mut().zip(&self.held) {
                 seat.hand = *held;
             }
-        } else if session.online.is_some() {
+        } else if session.net.online.is_some() {
             hold(session, self.held[0]);
         }
         state.step();
@@ -539,7 +539,7 @@ impl Game {
 /// What the player of this screen does in a game with friends, if they have a marble in it.
 fn hold(session: &mut Session, held: (Vec2, bool)) {
     let own = session.me;
-    let color = session.online;
+    let color = session.net.online;
     if let Some(seat) = session.seats.get_mut(own) {
         if Some(seat.color) == color {
             seat.hand = held;

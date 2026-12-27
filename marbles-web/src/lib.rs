@@ -118,22 +118,7 @@ mod browser {
             Hit::Finish => 300.0,
         };
         let longest = hits.iter().map(long).fold(0.0, f32::max);
-        if longest > 0.0 {
-            if let Some(window) = web_sys::window() {
-                window.navigator().vibrate_with_duration(longest as u32);
-            }
-        }
-    }
-
-    /// Whether this is a phone: fingers only, on a screen too small to share.
-    fn is_phone(window: &web_sys::Window) -> bool {
-        let touch = window.match_media("(hover: none) and (pointer: coarse)");
-        let touch = touch.ok().flatten().is_some_and(|m| m.matches());
-        let small = window.screen().is_ok_and(|s| {
-            let side = |v: Result<i32, JsValue>| v.unwrap_or(i32::MAX);
-            side(s.width()).min(side(s.height())) < 600
-        });
-        touch && small
+        gfg_page::buzz(longest as u32);
     }
 
     /// The phone's end of a game if the address asks for one, or a friend's game, or else where
@@ -150,7 +135,7 @@ mod browser {
         let path = at.pathname()?.trim_end_matches("index.html").to_string();
         let site = Site { origin, path };
         // A phone cannot scan its own screen, nor be the one everybody watches.
-        if is_phone(window) {
+        if gfg_page::is_phone(window) {
             state.meet(site);
         } else {
             state.invite(site);
@@ -159,78 +144,6 @@ mod browser {
             state.join(&room);
         }
         Ok(())
-    }
-
-    /// Hands `page` to whatever this device sends things with, or puts it on the clipboard: true if
-    /// it did that. Browsers allow both only inside a finished tap.
-    fn send(window: &web_sys::Window, page: &str) -> bool {
-        let navigator = window.navigator();
-        let get = |on: &JsValue, name: &str| js_sys::Reflect::get(on, &name.into()).ok();
-        let share = get(&navigator, "share").and_then(|f| f.dyn_into::<js_sys::Function>().ok());
-        if let (true, Some(share)) = (is_phone(window), share) {
-            let what = js_sys::Object::new();
-            for (name, text) in [
-                ("title", "Marbles"),
-                ("text", "Play Marbles with me"),
-                ("url", page),
-            ] {
-                let _ = js_sys::Reflect::set(&what, &name.into(), &text.into());
-            }
-            settled(share.call1(&navigator, &what).ok());
-            return false;
-        }
-        let board = get(&navigator, "clipboard").filter(|b| b.is_object());
-        let write = board.as_ref().and_then(|b| get(b, "writeText"));
-        let write = write.and_then(|f| f.dyn_into::<js_sys::Function>().ok());
-        match (board, write) {
-            (Some(board), Some(write)) => {
-                settled(write.call1(&board, &page.into()).ok());
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Lets a promise end as it will: someone who shares nothing after all is not an error.
-    fn settled(promise: Option<JsValue>) {
-        if let Some(p) = promise.and_then(|p| p.dyn_into::<js_sys::Promise>().ok()) {
-            wasm_bindgen_futures::spawn_local(async move {
-                let _ = wasm_bindgen_futures::JsFuture::from(p).await;
-            });
-        }
-    }
-
-    /// iOS gives the motion sensor only to a page that asks for it inside a finished tap. The
-    /// web shell asks as the finger comes down, which iOS may refuse; asking again as it lifts
-    /// costs nothing, and once allowed the shell's own request succeeds without a prompt.
-    fn ask_for_tilt() {
-        if agg_gui::tilt::is_enabled() {
-            return;
-        }
-        let get = |on: &JsValue, name: &str| js_sys::Reflect::get(on, &name.into()).ok();
-        let Some(class) = get(&js_sys::global(), "DeviceOrientationEvent") else {
-            return;
-        };
-        let Some(ask) =
-            get(&class, "requestPermission").and_then(|f| f.dyn_into::<js_sys::Function>().ok())
-        else {
-            return;
-        };
-        let Some(answer) = ask
-            .call0(&class)
-            .ok()
-            .and_then(|p| p.dyn_into::<js_sys::Promise>().ok())
-        else {
-            return;
-        };
-        wasm_bindgen_futures::spawn_local(async move {
-            let granted = wasm_bindgen_futures::JsFuture::from(answer)
-                .await
-                .is_ok_and(|v| v.as_string().as_deref() == Some("granted"));
-            if granted && !agg_gui::tilt::is_enabled() {
-                agg_gui::tilt::request_enable();
-            }
-        });
     }
 
     #[wasm_bindgen(start)]
@@ -244,7 +157,7 @@ mod browser {
         let speaker = Rc::new(RefCell::new(None));
 
         let (in_tap, wanted) = (Rc::clone(&speaker), Rc::clone(&state));
-        let tapped = Closure::<dyn FnMut()>::new(move || {
+        gfg_page::on_tap(&window, move || {
             let mut speaker = in_tap.borrow_mut();
             if speaker.is_none() {
                 *speaker = Speaker::new().ok();
@@ -254,18 +167,14 @@ mod browser {
             }
             let page = wanted.borrow_mut().to_send.take();
             if let (Some(page), Some(window)) = (page, web_sys::window()) {
-                let copied = send(&window, &page);
+                let copied = gfg_page::send(&window, "Marbles", "Play Marbles with me", &page);
                 wanted.borrow_mut().session.sent = copied;
             }
             // Only for someone who chose tilt, or it asks everyone for a sensor they won't use.
             if wanted.borrow().wants_tilt() {
-                ask_for_tilt();
+                gfg_page::ask_for_tilt();
             }
-        });
-        for event in ["touchend", "click", "keydown"] {
-            window.add_event_listener_with_callback(event, tapped.as_ref().unchecked_ref())?;
-        }
-        tapped.forget();
+        })?;
 
         let config = WebShellConfig::new(CANVAS_ID)
             .with_app_name("Marbles".to_string())

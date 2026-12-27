@@ -12,12 +12,18 @@ gfg-scene = { workspace = true }
 gfg-toy = { workspace = true }
 gfg-drive = { workspace = true }
 gfg-pad = { workspace = true }
+gfg-net = { workspace = true }
+gfg-stamp = { workspace = true }
 agg-gui = { workspace = true }
 glam = { workspace = true }
 web-time = { workspace = true }
 
+[build-dependencies]
+gfg-stamp = { workspace = true }
+
 [dev-dependencies]
-tungstenite = "0.30"
+# Friends' devices and a relay on this machine.
+gfg-net = { workspace = true, features = ["kit"] }
 
 [[example]]
 name = "fingerprint"

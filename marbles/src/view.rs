@@ -13,6 +13,7 @@ use agg_gui::geometry::{Point, Rect};
 use agg_gui::text::Font;
 use agg_gui::widget::Widget;
 use agg_gui::{Color, Size};
+use gfg_net::online::Online;
 use gfg_toy::{paint_toys, ToyRenderer, View};
 use glam::Vec2;
 
@@ -20,7 +21,6 @@ use web_time::Instant;
 
 use crate::controller::Controller;
 use crate::hands::{Finger, Steer};
-use crate::online::Online;
 use crate::party::Party;
 use crate::run::{Action, Session, Sound, Stage};
 use crate::{hud, lobby, look, night_look, pad, picker};
@@ -88,7 +88,7 @@ pub struct State {
     /// The friends' game they are on their way to, once they have picked how to steer.
     bound: Option<Bound>,
     /// A game with friends on their own screens.
-    online: Option<Online>,
+    online: Option<Online<Session>>,
     /// An address the player wants to send someone: the shell knows how.
     pub to_send: Option<String>,
     /// This is a phone that joined someone else's game, and only a controller for it.
@@ -220,6 +220,7 @@ impl State {
             return;
         };
         self.session.hands.use_steer(steer);
+        self.session.picking = None;
         self.online = match bound {
             Bound::Open => Online::open(&mut self.session, origin, path),
             Bound::Join(room) => Online::join(&mut self.session, origin, path, room),
@@ -228,7 +229,7 @@ impl State {
     }
 
     /// The game with friends, while there is one.
-    pub fn online(&self) -> Option<&Online> {
+    pub fn online(&self) -> Option<&Online<Session>> {
         self.online.as_ref()
     }
 
@@ -248,14 +249,14 @@ impl State {
             match action {
                 Action::Pick(steer) => {
                     self.session.hands.use_steer(steer);
-                    online.act(&mut self.session, Action::Go, now);
+                    online.ask(&mut self.session, Action::Go, now);
                 }
                 Action::Go | Action::Restart | Action::Next | Action::Night => {
-                    online.act(&mut self.session, action, now);
+                    online.ask(&mut self.session, action, now);
                 }
                 Action::Mode(_) => {
                     self.session.picking = None;
-                    online.act(&mut self.session, action, now);
+                    online.ask(&mut self.session, action, now);
                 }
                 Action::Invite => self.to_send = Some(online.invitation.page.clone()),
                 Action::Games | Action::Levels | Action::Page(_) | Action::Steer => {
@@ -473,7 +474,7 @@ impl State {
             return;
         }
         if self.online.is_some() {
-            let host = self.session.told;
+            let host = self.session.net.told;
             match (key, self.session.stage) {
                 (Key::Enter, Stage::Done) if self.session.mode.next_level().is_some() => {
                     self.act(Action::Next);

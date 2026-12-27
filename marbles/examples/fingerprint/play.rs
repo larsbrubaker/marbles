@@ -13,7 +13,7 @@ pub fn all() -> String {
     let more = more.into_iter().chain([Mode::Tether(1)]);
     for mode in Mode::ALL.into_iter().chain(more).chain(hills) {
         let mut session = Session::with(3);
-        session.online = Some(0);
+        session.net.online = Some(0);
         session.act(Action::Mode(mode));
         session.act(Action::Go);
         let mut all = Vec::new();

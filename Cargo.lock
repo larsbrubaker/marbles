@@ -1480,6 +1480,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gfg-net"
+version = "0.1.0"
+dependencies = [
+ "gfg-pad",
+ "gfg-stamp",
+ "tungstenite",
+ "web-time",
+]
+
+[[package]]
 name = "gfg-pad"
 version = "0.1.0"
 dependencies = [
@@ -1488,6 +1498,17 @@ dependencies = [
  "qrcodegen",
  "tungstenite",
  "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
+name = "gfg-page"
+version = "0.1.0"
+dependencies = [
+ "agg-gui",
+ "js-sys",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -1506,6 +1527,10 @@ dependencies = [
  "wgpu",
  "zune-jpeg",
 ]
+
+[[package]]
+name = "gfg-stamp"
+version = "0.1.0"
 
 [[package]]
 name = "gfg-toy"
@@ -2119,11 +2144,12 @@ dependencies = [
  "agg-gui",
  "box3d-rust",
  "gfg-drive",
+ "gfg-net",
  "gfg-pad",
  "gfg-scene",
+ "gfg-stamp",
  "gfg-toy",
  "glam",
- "tungstenite",
  "web-time",
 ]
 
@@ -2158,10 +2184,9 @@ dependencies = [
  "agg-gui-web-shell",
  "agg-gui-wgpu",
  "gfg-pad",
- "js-sys",
+ "gfg-page",
  "marbles",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
  "web-time",
 ]

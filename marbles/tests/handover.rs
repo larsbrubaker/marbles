@@ -2,8 +2,8 @@
 
 mod devices;
 
-use devices::{still, wild, Game};
-use marbles::friends::Standing;
+use devices::{game, play, still, wild, Game};
+use gfg_net::friend::Standing;
 use marbles::mode::Mode;
 use marbles::night::Part;
 use marbles::run::{Action, Session, Stage, HZ};
@@ -32,8 +32,8 @@ fn the_game_goes_on_where_it_was_for_everyone() {
         Mode::Big(0),
     ];
     for (i, mode) in Mode::ALL.into_iter().chain(more).enumerate() {
-        let mut game = Game::new(&[1, 4, 6]);
-        game.play(mode);
+        let mut game = game(&[1, 4, 6]);
+        play(&mut game, mode);
         game.run(HZ * 7, wild);
         let before = tick(&game.host);
         let scores = game.host.bout.scores.clone();
@@ -66,8 +66,8 @@ fn the_game_goes_on_where_it_was_for_everyone() {
 
 #[test]
 fn what_somebody_else_knew_of_it_is_not_lost() {
-    let mut game = Game::new(&[1, 2, 3]);
-    game.play(Mode::Knockout);
+    let mut game = game(&[1, 2, 3]);
+    play(&mut game, Mode::Knockout);
     game.run(HZ * 5, wild);
     // The next host has missed most of a second that the others have.
     game.friends[0].down.dead = true;
@@ -87,8 +87,8 @@ fn what_somebody_else_knew_of_it_is_not_lost() {
 
 #[test]
 fn the_first_host_comes_back_as_a_friend_with_their_own_marble() {
-    let mut game = Game::new(&[1, 2]);
-    game.play(Mode::default());
+    let mut game = game(&[1, 2]);
+    play(&mut game, Mode::default());
     game.run(HZ * 5, wild);
     game.go_on_with(2, 5);
     until_it_goes_on(&mut game);
@@ -105,7 +105,7 @@ fn the_first_host_comes_back_as_a_friend_with_their_own_marble() {
     until_it_goes_on(&mut game);
     game.run(HZ * 3, wild);
     assert!(game.all_along());
-    game.play(Mode::Paint);
+    play(&mut game, Mode::Paint);
     game.run(HZ * 5, wild);
     assert!(game.all_along());
     assert_eq!(game.host.seats.iter().filter(|s| !s.bot).count(), 2);
@@ -113,8 +113,8 @@ fn the_first_host_comes_back_as_a_friend_with_their_own_marble() {
 
 #[test]
 fn whoever_looks_on_can_go_on_with_it_too() {
-    let mut game = Game::new(&[1, 2]);
-    game.play(Mode::Paint);
+    let mut game = game(&[1, 2]);
+    play(&mut game, Mode::Paint);
     game.run(HZ * 3, wild);
     game.join(5);
     game.run(HZ * 3, wild);
@@ -122,15 +122,15 @@ fn whoever_looks_on_can_go_on_with_it_too() {
     game.go_on_with(5, 5);
     until_it_goes_on(&mut game);
     game.run(HZ * 3, wild);
-    assert!(game.all_along() && game.host.watching);
-    game.play(Mode::Knockout);
+    assert!(game.all_along() && game.host.net.watching);
+    play(&mut game, Mode::Knockout);
     game.run(HZ * 4, wild);
-    assert!(game.all_along() && !game.host.watching);
+    assert!(game.all_along() && !game.host.net.watching);
 }
 
 #[test]
 fn between_games_it_is_only_another_host() {
-    let mut game = Game::new(&[1, 2]);
+    let mut game = game(&[1, 2]);
     // In the lobby.
     game.go_on_with(1, 5);
     game.run(HZ * 3, |_, _| still());
@@ -138,7 +138,7 @@ fn between_games_it_is_only_another_host() {
     assert_eq!(game.host.seats.len(), 2);
     // And behind a result, which stays up.
     game.join(0);
-    game.play(Mode::Paint);
+    play(&mut game, Mode::Paint);
     while game.host.stage != Stage::Done {
         game.run(10, wild);
     }
@@ -147,14 +147,14 @@ fn between_games_it_is_only_another_host() {
     game.run(HZ * 3, |_, _| still());
     assert_eq!(game.host.stage, Stage::Done);
     assert!(game.friends.iter().all(|d| d.shown.stage == Stage::Done));
-    game.play(Mode::Knockout);
+    play(&mut game, Mode::Knockout);
     game.run(HZ * 4, wild);
     assert!(game.all_along());
 }
 
 #[test]
 fn a_party_night_is_the_same_for_everyone_and_outlives_its_host() {
-    let mut game = Game::new(&[1, 2]);
+    let mut game = game(&[1, 2]);
     game.host.start_night(&[0, 1, 2], 5);
     let mut rounds = 0;
     let mut changed = false;

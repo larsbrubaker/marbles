@@ -34,10 +34,10 @@ fn tiles(size: Vec2, offer: [Mode; 3]) -> [Button; 3] {
 pub(crate) fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
     let mut out = vec![hud::menu(size)];
     match session.night.as_ref().map(|n| n.part) {
-        Some(Part::Pick(who, offer)) if session.online == Some(who) => {
+        Some(Part::Pick(who, offer)) if session.net.online == Some(who) => {
             out.extend(tiles(size, offer));
         }
-        Some(Part::Over) if session.online.is_some() => {
+        Some(Part::Over) if session.net.online.is_some() => {
             let big = Vec2::new(200.0, 54.0) * unit(size);
             out.push(Button {
                 at: Vec2::new((size.x - big.x) / 2.0, size.y * 0.05),
@@ -251,7 +251,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, night: &Night, size: Vec2
             hud::banner(ctx, rule, cx, size.y * 0.36, big, PAPER);
         }
         Part::Pick(who, offer) => {
-            let what = match session.online == Some(who) {
+            let what = match session.net.online == Some(who) {
                 true => "You are last: pick the next round".to_string(),
                 false => format!("{} is last, and picks the next round", NAMES[who % 8]),
             };
@@ -264,7 +264,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, night: &Night, size: Vec2
             }
         }
         Part::Over => {
-            let what = match session.online {
+            let what = match session.net.online {
                 Some(_) => "Another night, or any game you like",
                 None => "Another night, or any game you like: it is on your phones",
             };

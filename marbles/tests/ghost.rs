@@ -135,6 +135,6 @@ fn a_run_given_up_is_no_part_of_the_next() {
 fn there_is_none_with_others_or_off_the_courses() {
     assert_eq!(begin(Mode::Knockout).wants_ghost(), None);
     let mut s = begin(Mode::Level(1));
-    s.online = Some(0);
+    s.net.online = Some(0);
     assert_eq!(s.wants_ghost(), None);
 }

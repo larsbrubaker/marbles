@@ -3,23 +3,23 @@
 
 mod devices;
 
-use devices::{still, wild, Game};
+use devices::{game, play, still, wild, Game};
+use gfg_net::friend::Standing;
+use gfg_net::words::{Has, ToFriend};
 use glam::Vec2;
-use marbles::friends::{Has, Standing};
 use marbles::hill;
 use marbles::mode::Mode;
 use marbles::pitch::Contest;
 use marbles::run::{Action, Session, Stage, HZ};
-use marbles::turns::ToFriend;
 
 #[test]
 fn every_device_plays_the_same_game_whatever_it_is() {
-    let mut game = Game::new(&[1, 4]);
+    let mut game = game(&[1, 4]);
     let hills = (0..hill::many()).map(|n| Mode::Big(n as u16));
     let more = [0, 14, 39, 47].map(Mode::Level);
     let more = more.into_iter().chain([Mode::Tether(1)]);
     for mode in Mode::ALL.into_iter().chain(more).chain(hills) {
-        game.play(mode);
+        play(&mut game, mode);
         for _ in 0..12 {
             game.run(100, wild);
             // Each second the host's world is checked against theirs: one that differed waits.
@@ -36,8 +36,8 @@ fn every_device_plays_the_same_game_whatever_it_is() {
 
 #[test]
 fn a_friends_marble_answers_at_once_and_goes_where_it_was_shown_to() {
-    let mut game = Game::new(&[1]);
-    game.play(Mode::default());
+    let mut game = game(&[1]);
+    play(&mut game, Mode::default());
     game.run(200, |_, _| still());
     let at = |s: &Session, color: usize| {
         let who = s.seats.iter().position(|s| s.color == color).unwrap();
@@ -77,8 +77,8 @@ fn seat(s: &Session, color: usize) -> usize {
 
 #[test]
 fn whoever_goes_is_not_waited_for_and_comes_back_into_the_same_game() {
-    let mut game = Game::new(&[1, 2]);
-    game.play(Mode::default());
+    let mut game = game(&[1, 2]);
+    play(&mut game, Mode::default());
     game.run(300, wild);
     game.hosting.went(2);
     let gone = game.friends.remove(1);
@@ -99,9 +99,9 @@ fn whoever_goes_is_not_waited_for_and_comes_back_into_the_same_game() {
     game.run(200, wild);
     let late = &game.friends[2];
     assert_eq!(late.friend.standing, Standing::Watching);
-    assert!(late.shown.watching && tick(&late.shown).abs_diff(tick(&game.host)) < 40);
+    assert!(late.shown.net.watching && tick(&late.shown).abs_diff(tick(&game.host)) < 40);
     assert_eq!(game.hosting.colors(), [0, 1, 2, 5]);
-    game.play(Mode::Paint);
+    play(&mut game, Mode::Paint);
     game.run(300, wild);
     assert!(game.all_along());
     for d in &game.friends {
@@ -111,8 +111,8 @@ fn whoever_goes_is_not_waited_for_and_comes_back_into_the_same_game() {
 
 #[test]
 fn a_silent_host_stops_the_picture() {
-    let mut game = Game::new(&[1]);
-    game.play(Mode::default());
+    let mut game = game(&[1]);
+    play(&mut game, Mode::default());
     game.run(250, |_, _| still());
     let d = &mut game.friends[0];
     for _ in 0..100 {
@@ -128,9 +128,9 @@ fn everyone_sees_how_a_match_ended_and_goes_on_seeing_it() {
     let modes = [Mode::Knockout, Mode::Fuse, Mode::Paint];
     for mode in modes.into_iter().chain(teams) {
         for idle in 0..3 {
-            let mut game = Game::new(&[1, 3]);
+            let mut game = game(&[1, 3]);
             game.run(idle, wild);
-            game.play(mode);
+            play(&mut game, mode);
             let mut ticks = 0;
             while game.host.stage != Stage::Done {
                 game.run(1, wild);
@@ -149,8 +149,8 @@ fn everyone_sees_how_a_match_ended_and_goes_on_seeing_it() {
 
 #[test]
 fn what_is_lost_on_the_way_is_only_late() {
-    let mut game = Game::new(&[1, 2]);
-    game.play(Mode::Knockout);
+    let mut game = game(&[1, 2]);
+    play(&mut game, Mode::Knockout);
     game.run(200, wild);
     for (down, up) in [(true, false), (false, true), (true, true)] {
         for ticks in [2, 30, 200] {
@@ -171,8 +171,8 @@ fn what_is_lost_on_the_way_is_only_late() {
 
 #[test]
 fn a_host_who_was_away_goes_on_with_the_same_game() {
-    let mut game = Game::new(&[1, 2]);
-    game.play(Mode::default());
+    let mut game = game(&[1, 2]);
+    play(&mut game, Mode::default());
     game.run(300, wild);
     // Its connection went, and is back: the relay says nothing of it to the friends.
     game.hosting.went(1);
@@ -186,8 +186,8 @@ fn a_host_who_was_away_goes_on_with_the_same_game() {
 
 #[test]
 fn a_locked_phone_lets_go_and_nobody_waits_for_it() {
-    let mut game = Game::new(&[1, 2]);
-    game.play(Mode::default());
+    let mut game = game(&[1, 2]);
+    play(&mut game, Mode::default());
     game.run(250, |_, _| still());
     let push = |c: usize, _| (Vec2::new(0.3 * f32::from(c == 1), 0.0), false);
     game.run(30, push);
@@ -211,8 +211,8 @@ fn a_locked_phone_lets_go_and_nobody_waits_for_it() {
 
 #[test]
 fn a_race_is_not_held_up_by_whoever_stands_still() {
-    let mut game = Game::new(&[1, 2]);
-    game.play(Mode::default());
+    let mut game = game(&[1, 2]);
+    play(&mut game, Mode::default());
     game.run(250, |_, _| still());
     let ring = Mode::default().course().unwrap().ring;
     let (host, me) = (&mut game.host, 0);
@@ -234,8 +234,8 @@ fn a_race_is_not_held_up_by_whoever_stands_still() {
 
 #[test]
 fn a_device_that_makes_something_else_of_it_says_so_and_plays_the_next() {
-    let mut game = Game::new(&[1, 2]);
-    game.play(Mode::Knockout);
+    let mut game = game(&[1, 2]);
+    play(&mut game, Mode::Knockout);
     game.run(200, wild);
     let d = &mut game.friends[0];
     // Until one falls where this device has a sum of its own to set against it.
@@ -247,15 +247,15 @@ fn a_device_that_makes_something_else_of_it_says_so_and_plays_the_next() {
     let who = seat(&game.host, 1);
     assert!(game.host.seats[who].away);
     assert_eq!(game.friends[0].friend.standing, Standing::Waiting);
-    game.play(Mode::Fuse);
+    play(&mut game, Mode::Fuse);
     game.run(200, wild);
     assert!(game.all_along() && !game.host.seats[who].away);
 }
 
 #[test]
 fn a_sum_of_a_game_whose_start_was_lost_is_not_held_against_the_one_before() {
-    let mut game = Game::new(&[1]);
-    game.play(Mode::Knockout);
+    let mut game = game(&[1]);
+    play(&mut game, Mode::Knockout);
     game.run(200, wild);
     let d = &mut game.friends[0];
     let run = game.host.run.wrapping_add(1);
@@ -276,8 +276,8 @@ fn a_sum_of_a_game_whose_start_was_lost_is_not_held_against_the_one_before() {
 /// The relay lets 300 messages a second by from the host, and 100 at once.
 #[test]
 fn eight_players_stay_well_under_what_the_relay_lets_by() {
-    let mut game = Game::new(&[1, 2, 3, 4, 5, 6, 7]);
-    game.play(Mode::Knockout);
+    let mut game = game(&[1, 2, 3, 4, 5, 6, 7]);
+    play(&mut game, Mode::Knockout);
     game.run(HZ, wild);
     let before = game.told;
     game.run(HZ * 10, wild);
@@ -307,8 +307,8 @@ fn eight_players_stay_well_under_what_the_relay_lets_by() {
 
 #[test]
 fn a_connection_that_blinks_between_games_costs_nobody_the_next() {
-    let mut game = Game::new(&[1, 2]);
-    game.play(Mode::Paint);
+    let mut game = game(&[1, 2]);
+    play(&mut game, Mode::Paint);
     game.join(5);
     while game.host.stage != Stage::Done {
         game.run(10, wild);
@@ -337,8 +337,8 @@ fn a_connection_that_blinks_between_games_costs_nobody_the_next() {
 
 #[test]
 fn whoever_catches_up_holds_up_nobody() {
-    let mut game = Game::new(&[1, 2, 3, 4, 5, 6, 7]);
-    game.play(Mode::Knockout);
+    let mut game = game(&[1, 2, 3, 4, 5, 6, 7]);
+    play(&mut game, Mode::Knockout);
     game.run(HZ * 2, wild);
     let dead = |game: &mut Game, n: usize, dead: bool| {
         for d in &mut game.friends[..n] {

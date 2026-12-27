@@ -4,9 +4,8 @@
 //! or gather in the lobby, where everyone can already roll about, and race. `record` keeps how it
 //! all went.
 
-use std::collections::VecDeque;
-
 use gfg_drive::ticks::FixedTicks;
+use gfg_net::Role;
 use glam::{Vec2, Vec3};
 
 use crate::bench::{self, Cost};
@@ -16,6 +15,7 @@ use crate::gremlin::{Gremlin, REST};
 use crate::hands::{Hands, Steer};
 use crate::knockout::Bout;
 use crate::mode::Mode;
+use crate::net::Start;
 use crate::night::Night;
 use crate::picker::Board;
 use crate::pitch::Contest;
@@ -23,7 +23,6 @@ use crate::record::{Record, Tally};
 pub use crate::sim::HZ;
 use crate::sim::{Command, Pose, Saved, Sim, WIND_UP};
 use crate::teams::Clock;
-use crate::turns::{Begin, Note};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -175,19 +174,11 @@ pub struct Session {
     pub seats: Vec<Seat>,
     /// Whether phones play, rather than this device's own hands.
     pub party: bool,
-    /// Online, the colour of the player on this device; everyone else's hands come from theirs.
-    pub online: Option<usize>,
-    /// Whether friends' devices are told what happens here: this one is a game's host.
-    pub told: bool,
-    /// A bit for each colour whose hands come from a friend's device.
-    pub remote: u8,
-    /// Whether the player here came too late for this game, and looks on.
-    pub watching: bool,
+    /// What this device is in a game with friends, if it is in one.
+    pub net: Role<Command, Start>,
     pub(crate) hurry: Hurry,
     /// The tick the first was in at.
     pub(crate) first_in: Option<u32>,
-    /// Everything a friend's device needs to run the same game, since it was last sent.
-    pub(crate) notes: Vec<Note>,
     /// The seat of this device's own player.
     pub me: usize,
     /// What to show in place of the game while a friend's is not to be seen (`online`).
@@ -242,12 +233,6 @@ pub struct Seat {
     pub hits: Vec<Hit>,
     /// Online, where the marble is drawn from where it is: a correction, fading (`friends`).
     pub(crate) off: Vec3,
-    /// What a friend's device has sent for the ticks to come, and how many of those are used up.
-    pub(crate) queue: VecDeque<(u8, Command)>,
-    /// Ticks since they were heard.
-    pub(crate) quiet: u32,
-    pub(crate) last: Command,
-    pub(crate) used: u8,
 }
 
 impl Seat {
@@ -264,10 +249,6 @@ impl Seat {
             away: false,
             hits: Vec::new(),
             off: Vec3::ZERO,
-            queue: VecDeque::new(),
-            quiet: 0,
-            last: Command::default(),
-            used: 0,
         }
     }
 }
@@ -304,13 +285,9 @@ impl Session {
                 .collect(),
             party: false,
             rung: 0.0,
-            online: None,
-            told: false,
-            remote: 0,
-            watching: false,
+            net: Role::default(),
             hurry: Hurry::default(),
             first_in: None,
-            notes: Vec::new(),
             me: 0,
             notice: None,
             meets: false,
@@ -341,9 +318,7 @@ impl Session {
             Action::Menu => {
                 self.night = None;
                 self.party = false;
-                self.online = None;
-                self.follow_host();
-                self.watching = false;
+                self.net.leave();
                 self.hurry = Hurry::Never;
                 self.notice = None;
                 self.sent = false;
@@ -354,8 +329,8 @@ impl Session {
             Action::Together => {
                 self.night = None;
                 self.party = true;
-                self.told = true;
-                self.remote = 0;
+                self.net.told = true;
+                self.net.remote = 0;
                 self.seat(&[]);
                 self.begin(Stage::Lobby);
             }
@@ -397,7 +372,7 @@ impl Session {
 
     /// Whether others play too, by phone or on their own screens.
     pub fn is_many(&self) -> bool {
-        self.party || self.online.is_some()
+        self.party || self.net.online.is_some()
     }
 
     pub(crate) fn begin(&mut self, stage: Stage) {
@@ -416,23 +391,20 @@ impl Session {
         let people = self.seats.iter().filter(|s| !s.bot);
         let colors: Vec<usize> = people.map(|s| s.color).collect();
         self.first_in = None;
-        if self.told {
+        if self.net.told {
             let night = self.night.as_ref().is_some_and(Night::is_on);
-            self.hurry = match (night, self.remote) {
+            self.hurry = match (night, self.net.remote) {
                 (true, _) => Hurry::Night,
                 (_, 0) => Hurry::Never,
                 _ => Hurry::Friends,
             };
-            self.watching = false;
-            self.notes.push(Note::Begin(Begin {
-                id: 0,
+            let start = Start {
                 stage,
                 mode: self.mode,
-                run: self.run,
                 round: self.bout.round,
                 hurry: self.hurry,
-                colors: colors.clone(),
-            }));
+            };
+            self.net.begins(self.run, start, &colors);
         }
         self.seat(&colors);
         self.toys = [self.sim.toys(), self.sim.toys()];
@@ -468,7 +440,7 @@ impl Session {
         self.seats = (colors.iter().enumerate())
             .map(|(i, c)| Seat::new(*c, self.sim.marble(i)))
             .collect();
-        let own = |c: &usize| Some(*c) == self.online;
+        let own = |c: &usize| Some(*c) == self.net.online;
         self.me = colors.iter().position(own).unwrap_or(0);
         self.things_off.clear();
     }
@@ -494,13 +466,13 @@ impl Session {
 
     /// Whether this screen is one player's own: alone, or with friends who have theirs.
     pub fn is_own(&self) -> bool {
-        !self.watching && (self.is_solo() || self.online.is_some())
+        !self.net.watching && (self.is_solo() || self.net.online.is_some())
     }
 
     /// The seats of those who look at this screen when it is everyone's: all of them, but for
     /// friends who play along on their own.
     pub fn near(&self) -> Vec<usize> {
-        let near = |i: &usize| self.remote >> self.seats[*i].color & 1 == 0;
+        let near = |i: &usize| self.net.remote >> self.seats[*i].color & 1 == 0;
         let near: Vec<usize> = (0..self.seats.len()).filter(near).collect();
         match near.is_empty() {
             true => (0..self.seats.len()).collect(),

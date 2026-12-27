@@ -18,12 +18,11 @@ crate-type = ["cdylib", "rlib"]
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 marbles = { workspace = true }
 gfg-pad = { workspace = true }
+gfg-page = { workspace = true }
 agg-gui = { workspace = true }
 agg-gui-web-shell = { workspace = true, features = ["webgpu", "webgl"] }
 agg-gui-wgpu = { workspace = true, features = ["webgl"] }
 wasm-bindgen = { workspace = true }
-wasm-bindgen-futures = "0.4"
-js-sys = "0.3"
 web-time = { workspace = true }
 web-sys = { version = "0.3", features = [
     "AudioBuffer",
@@ -35,15 +34,10 @@ web-sys = { version = "0.3", features = [
     "AudioParam",
     "BiquadFilterNode",
     "BiquadFilterType",
-    "Document",
-    "EventTarget",
     "GainNode",
     "Location",
-    "MediaQueryList",
-    "Navigator",
     "OscillatorNode",
     "OscillatorType",
-    "Screen",
     "Window",
 ] }
 

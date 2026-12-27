@@ -3,20 +3,20 @@
 //! each phone how its own marble is doing. The phone's end is `controller`.
 //!
 //! Friends who are somewhere else can be in it too, each on their own screen: this one is then a
-//! game's host with no hands of its own (`hosting`), and everyone has the colour of their seat in
+//! game's host with no hands of its own (gfg-net's `hosting`), and everyone has the colour of their seat in
 //! the room.
 
+use gfg_net::friend::{ForFriend, ForHost};
+use gfg_net::hosting::Hosting;
+use gfg_net::online::{self, Invitation};
+use gfg_net::words::Has;
 use gfg_pad::qr::QrCode;
 use gfg_pad::{Heard, Host, State, SEATS};
 use glam::Vec2;
 
-use crate::friends::Has;
-use crate::hosting::Hosting;
 use crate::night::{self, Night, Part};
-use crate::online::{self, Invitation};
 use crate::pitch::team;
 use crate::run::{Action, Hit, Seat, Session, Stage, HZ, WIND_LAMPS};
-use crate::turns::{ToFriend, ToHost};
 use crate::wire::{self, Face, ToGame, ToPad, Tonight};
 
 /// Seconds without a word from a phone before its hand counts as open: phones say something
@@ -40,11 +40,10 @@ pub struct Party {
     pub page: String,
     /// What a friend somewhere else opens to be in it.
     pub invitation: Invitation,
-    hosting: Hosting,
+    hosting: Hosting<Session>,
     /// When it last told friends anything.
     told: f64,
-    /// Whether the room has ever been open, and where it is.
-    opened: bool,
+    /// Where the room is.
     site: String,
     path: String,
 }
@@ -78,7 +77,6 @@ impl Party {
             invitation: Invitation::to(site, path, host.room())?,
             hosting: Hosting::new(online::id(), None),
             told: 0.0,
-            opened: false,
             site: site.to_string(),
             path: path.to_string(),
             host,
@@ -115,10 +113,9 @@ impl Party {
         // While a night is on, what comes next is not for just anyone to say.
         let on = session.night.as_ref().is_some_and(Night::is_on);
         let news = self.host.poll(now);
-        self.opened |= self.host.is_ours();
-        if self.host.state() == State::Taken && !self.opened {
+        if self.host.state() == State::Taken {
             // The room this tab once had is somebody else's by now.
-            let new = Host::open_another(&self.site);
+            let new = self.host.another();
             if let Some(new) = new.and_then(|h| Party::on(h, &self.site, &self.path)) {
                 *self = new;
             }
@@ -149,20 +146,26 @@ impl Party {
                     Some(ToGame::Mode(m)) if session.stage != Stage::Play => mode = Some(m),
                     Some(ToGame::Next) if session.stage == Stage::Done => next = true,
                     Some(ToGame::Mode(_) | ToGame::Next) => {}
-                    None => match ToHost::read(&bytes) {
-                        Some(ToHost::Hi(build, had, has)) if build == crate::turns::build() => {
+                    None => match ForHost::<Session>::read(&bytes) {
+                        Some(ForHost::<Session>::Hi(build, had, has))
+                            if build == gfg_net::build::<Session>() =>
+                        {
                             self.phones[i].friend = true;
                             // What they have may be of a game they were another colour in.
                             let has = if had == Some(i) { has } else { Has::Nothing };
                             self.hosting.came(session, i, has);
                         }
-                        Some(ToHost::Hi(..)) => {
+                        Some(ForHost::<Session>::Hi(..)) => {
                             self.phones[i].friend = true;
-                            self.host.say(i, &ToFriend::Foreign.bytes());
+                            self.host.say(i, &ForFriend::<Session>::Foreign.bytes());
                         }
-                        Some(ToHost::Hands(hands)) => self.hosting.heard(session, i, &hands),
-                        Some(ToHost::Ask(Action::Mode(m))) if on => picks.push((i, m)),
-                        Some(ToHost::Ask(what)) if !on && session.stage != Stage::Play => {
+                        Some(ForHost::<Session>::Hands(hands)) => {
+                            self.hosting.heard(session, i, &hands)
+                        }
+                        Some(ForHost::<Session>::Ask(Action::Mode(m))) if on => picks.push((i, m)),
+                        Some(ForHost::<Session>::Ask(what))
+                            if !on && session.stage != Stage::Play =>
+                        {
                             match what {
                                 Action::Mode(m) => mode = Some(m),
                                 Action::Night => night = true,
@@ -177,7 +180,7 @@ impl Party {
         }
         self.hosting.with_phones(&self.phones());
         let friends = (0..SEATS).filter(|i| self.phones[*i].friend);
-        session.remote = friends.fold(0, |bits, i| bits | 1 << i);
+        session.net.remote = friends.fold(0, |bits, i| bits | 1 << i);
         self.hosting.gather(session);
         let here = self.here();
         // Between games even the one just played is worth picking: it goes back to the lobby.

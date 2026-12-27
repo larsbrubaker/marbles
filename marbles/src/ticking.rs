@@ -1,7 +1,8 @@
 //! A session's frames and ticks: a frame reads this device's hands and says how many ticks are
 //! due; a tick asks what each player says (`said`) and runs on from that alone (`run_tick`), so
-//! that friends' devices told the same run the same game (`friends`).
+//! that friends' devices told the same run the same game (`net`).
 
+use gfg_net::{Game, Player};
 use glam::Vec2;
 
 use crate::arena;
@@ -13,7 +14,6 @@ use crate::mode::Mode;
 use crate::run::{Hit, Session, Sound, Stage, Word, COUNT, HZ, SPARK};
 use crate::sim::Command;
 use crate::team_bot;
-use crate::turns::Note;
 
 /// How fast a correction fades, per second.
 const FADE: f32 = 12.0;
@@ -48,7 +48,7 @@ impl Session {
         self.frame += (dt.min(1.0) - self.frame) * 0.05;
         let dt = dt.clamp(0.0, 0.1);
         self.turn(size);
-        if !self.party && !self.watching {
+        if !self.party && !self.net.watching {
             let hand = self.hands.read(fingers, tilt, size, dt);
             if let Some(own) = self.seats.get_mut(self.me) {
                 own.hand = hand;
@@ -83,33 +83,24 @@ impl Session {
             return self.rest_marbles();
         }
         let said = self.said();
-        if self.told {
-            let away = self.seats.iter().map(|s| s.away).collect();
-            let used = self.seats.iter().map(|s| s.used).collect();
-            self.notes.push(Note::Tick {
-                said: said.clone(),
-                away,
-                used,
-            });
-        }
+        self.net.ticks(&said, &self.players());
         self.run_tick(&said, sound);
-        if self.told && self.sim.tick.is_multiple_of(HZ) {
-            self.notes.push(Note::Check(self.sim.hash() as u32));
-        }
+        self.net.ticked(self.sum());
     }
 
     /// What each player's hands say this tick; nothing for a bot, which every device works out.
     fn said(&mut self) -> Vec<Command> {
         let mut said = Vec::with_capacity(self.seats.len());
         for i in 0..self.seats.len() {
-            let push = self.way(self.seats[i].hand.0);
-            let s = &mut self.seats[i];
-            said.push(if s.bot {
-                Command::default()
-            } else if self.remote >> s.color & 1 == 1 {
-                s.take()
-            } else {
-                Command::new(push, s.hand.1)
+            let s = &self.seats[i];
+            let player = Player {
+                color: s.color,
+                away: s.away,
+            };
+            said.push(match (s.bot, self.net.hand(player)) {
+                (true, _) => Command::default(),
+                (_, Some(theirs)) => theirs,
+                (_, None) => Command::new(self.way(s.hand.0), s.hand.1),
             });
         }
         said
@@ -173,7 +164,7 @@ impl Session {
         }
         self.beat(sound);
         self.judge(sound);
-        if self.told || self.online.is_some() {
+        if self.net.told || self.net.online.is_some() {
             self.end_if_all_in();
             self.hurry_in();
         }

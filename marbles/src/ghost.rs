@@ -106,7 +106,7 @@ pub struct Ghost {
 
 impl Session {
     fn has_ghost(&self) -> bool {
-        self.mode.is_race() && self.is_solo() && self.online.is_none()
+        self.mode.is_race() && self.is_solo() && self.net.online.is_none()
     }
 
     /// The course whose ghost is wanted and has not been asked for: `give_ghost` answers.
