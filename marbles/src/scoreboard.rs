@@ -40,6 +40,10 @@ pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2)
                     let winner = session.bout.clock.winner;
                     winner.map(|i| session.seats[i].color % 8)
                 }
+                None if session.is_pack() => {
+                    let first = session.seats.iter().find(|s| s.place == Some(0));
+                    first.map(|s| s.color % 8)
+                }
                 None => session.bout.champion().map(|i| session.seats[i].color % 8),
             };
             // With nobody's name on it, it was a draw.
@@ -163,6 +167,9 @@ fn tally(session: &Session, signs: &Signs, parts: &mut Vec<Part>, room: f32, z: 
 /// A seat's points. A share of the floor gets its tenths at the end if it looks level with the
 /// best and is not.
 fn points(session: &Session, who: usize) -> String {
+    if session.is_pack() {
+        return session.standing(who).to_string();
+    }
     let scores = &session.bout.scores;
     let own = scores.get(who).copied().unwrap_or(0);
     let best = scores.iter().max().copied().unwrap_or(0);

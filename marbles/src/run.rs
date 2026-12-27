@@ -13,6 +13,7 @@ use crate::course::MARBLE_R;
 use crate::ghost::{Ghost, Trail};
 use crate::gremlin::{Gremlin, REST};
 use crate::hands::{Hands, Steer};
+pub use crate::heard::{Hit, Sound, Word};
 use crate::knockout::Bout;
 use crate::mode::Mode;
 use crate::net::Start;
@@ -23,6 +24,7 @@ use crate::record::{Record, Tally};
 pub use crate::sim::HZ;
 use crate::sim::{Command, Pose, Saved, Sim, WIND_UP};
 use crate::teams::Clock;
+use crate::timing::Timing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -100,28 +102,8 @@ pub enum Action {
     Invite,
     /// Steer the next way, without starting anything.
     Steer,
-}
-
-/// What should be heard this frame.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Sound {
-    /// How fast the marble is rolling on the ground, 0 to 1.
-    pub roll: f32,
-    pub hits: Vec<Hit>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Hit {
-    /// How hard, 0 to 1.
-    Knock(f32),
-    Burst(f32),
-    Fell,
-    /// The fuse's beat: how near its end is, 0 to 1.
-    Tick(f32),
-    Checkpoint,
-    Finish,
-    /// A gremlin's bell.
-    Bell,
+    /// See how late the TV is (`timing`).
+    Timing,
 }
 
 /// How long a word stays, seconds, and one number of the count before a race.
@@ -129,25 +111,6 @@ pub(crate) const WORD: f32 = 1.4;
 pub(crate) const COUNT: f32 = 0.75;
 /// The lamps round a controller's dome.
 pub const WIND_LAMPS: f32 = 12.0;
-
-/// A word over the course.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Word {
-    pub text: String,
-    /// Seconds it has been up, and will be.
-    pub age: f32,
-    pub life: f32,
-}
-
-impl Word {
-    pub(crate) fn new(text: &str, life: f32) -> Option<Word> {
-        Some(Word {
-            text: text.to_string(),
-            age: 0.0,
-            life,
-        })
-    }
-}
 
 pub struct Session {
     pub stage: Stage,
@@ -157,6 +120,8 @@ pub struct Session {
     pub night: Option<Night>,
     /// How much of the shaking a gremlin's bell gives the picture is still to come, 1 to 0.
     pub(crate) rung: f32,
+    /// The test of how late the TV is, while it is on (`timing`).
+    pub timing: Option<Timing>,
     /// Counts the times play or a menu has begun, round and round: a phone's hand is for one.
     pub run: u8,
     pub sparks: Vec<Spark>,
@@ -176,7 +141,7 @@ pub struct Session {
     pub party: bool,
     /// What this device is in a game with friends, if it is in one.
     pub net: Role<Command, Start>,
-    pub(crate) hurry: Hurry,
+    pub hurry: Hurry,
     /// The tick the first was in at.
     pub(crate) first_in: Option<u32>,
     /// The seat of this device's own player.
@@ -286,6 +251,7 @@ impl Session {
             party: false,
             rung: 0.0,
             net: Role::default(),
+            timing: None,
             hurry: Hurry::default(),
             first_in: None,
             me: 0,
@@ -361,6 +327,7 @@ impl Session {
                     self.begin(Stage::Play);
                 }
             }
+            Action::Timing => self.time_the_tv(),
             Action::Measure => self.cost = Some(bench::measure()),
         }
     }
@@ -377,6 +344,9 @@ impl Session {
 
     pub(crate) fn begin(&mut self, stage: Stage) {
         self.stage = stage;
+        if stage != Stage::Lobby {
+            self.timing = None;
+        }
         self.picking = None;
         self.run = self.run.wrapping_add(1);
         self.stage_age = 0.0;
@@ -391,6 +361,7 @@ impl Session {
         let people = self.seats.iter().filter(|s| !s.bot);
         let colors: Vec<usize> = people.map(|s| s.color).collect();
         self.first_in = None;
+        let pack = stage == Stage::Play && self.makes_a_pack(colors.len());
         if self.net.told {
             let night = self.night.as_ref().is_some_and(Night::is_on);
             self.hurry = match (night, self.net.remote) {
@@ -403,6 +374,7 @@ impl Session {
                 mode: self.mode,
                 round: self.bout.round,
                 hurry: self.hurry,
+                pack,
             };
             self.net.begins(self.run, start, &colors);
         }
@@ -410,6 +382,9 @@ impl Session {
         self.toys = [self.sim.toys(), self.sim.toys()];
         if stage != Stage::Play {
             return;
+        }
+        if pack {
+            self.sim.keep_together();
         }
         match self.mode {
             Mode::Knockout | Mode::Fuse => self.start_match(),
@@ -482,7 +457,7 @@ impl Session {
 
     /// Whether everyone is on one picture, rather than each having their own.
     pub fn is_shared(&self) -> bool {
-        !self.mode.is_race() || self.seats.len() <= 1
+        !self.mode.is_race() || self.seats.len() <= 1 || self.is_pack()
     }
 
     /// How the player alone here is doing, the way they steer.
@@ -542,7 +517,7 @@ impl Session {
         for seat in &mut self.seats {
             seat.word.clone_from(&word);
         }
-        if !self.mode.is_race() {
+        if self.is_shared() {
             self.bout.shout = word;
         }
     }
@@ -649,6 +624,9 @@ impl Session {
             if word.is_some() {
                 for seat in self.seats.iter_mut().filter(|s| s.place.is_none()) {
                     seat.word.clone_from(&word);
+                }
+                if self.is_pack() {
+                    self.bout.shout = word;
                 }
             }
         }

@@ -11,7 +11,9 @@ Glass marbles on toy-box courses, after Marble Madness. The games so far:
 - **Race**, alone against the clock or up to eight against each other, on six courses, each a
   world with one rule and with a safe and a bold way round: Timber Run (wood grips), Tin Works (the
   floor moves), Flipper Alley (everything bounces you), Glasshouse (glass slides), Jelly Pier
-  (jelly throws you) and Magnet Loop (steel holds you, up walls and round loops).
+  (jelly throws you) and Magnet Loop (steel holds you, up walls and round loops). On one big screen up
+  to four have a picture each; five or more share one, and a bubble carries whoever falls far behind
+  back to the pack.
 - **Knockout**, up to eight in one arena whose floor falls away: a point for each marble you knock
   off, two for being the last one rolling, first to ten. Whoever falls comes back as a gremlin over the arena, with a bump, a pot of grease, a wind-up crab, a tile to drop and a bell to ring, and
   still scores. Alone, you play three bots.
@@ -67,7 +69,8 @@ it names whenever it is gold.
 phone's camera at it, picks tilt, swipe or stick, and rolls about until someone presses START. The
 phones can change the game there too, and a player alone can start over from theirs at any time. On
 the big screen Enter starts too, R starts over, M changes the game and Escape leaves. The phones join through the
-relay on greatfriendsgames.com; `MARBLES_SITE=http://localhost:8787` names another, such as the
+relay on greatfriendsgames.com. If the marbles feel heavy there, press **Test the TV** in the room: everyone
+taps along with a lamp, and it says how late the picture is. `MARBLES_SITE=http://localhost:8787` names another relay, such as the
 site's own `wrangler dev`. `web/serve.py` has no relay, so there it stays at "Opening a room".
 
 **With friends** (or F) is for people who are not in the room: each plays on their own screen, from

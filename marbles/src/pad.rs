@@ -44,6 +44,8 @@ pub struct Shown<'a> {
     /// What the button plays for a player who is out, `wound` being how near ready it is.
     pub trick: Option<Trick>,
     pub fall_age: f32,
+    /// How bright a knock lights the tray up, 1 to 0: a phone that cannot buzz still tells.
+    pub flash: f32,
     pub seconds: f32,
     /// How the marble has been spun, when that is how it is steered.
     pub spin: Option<Quat>,
@@ -68,6 +70,7 @@ pub fn of(session: &Session, who: usize) -> Shown<'_> {
         falling: state.falling() && state.gremlin.is_none(),
         trick: session.gremlin(who).map(|g| g.trick),
         fall_age: seat.fall_age,
+        flash: 0.0,
         seconds: session.seconds,
         spin: None,
         asking: false,
@@ -224,6 +227,7 @@ impl Pad {
         };
         let mut tray = part(self.tray, Vec3::ZERO, 1.0);
         tray.tint = own * 0.60;
+        tray.glow = 0.9 * shown.flash;
         parts.push(tray);
         for y in [-1.0, 1.0] {
             parts.push(part(
@@ -292,8 +296,8 @@ impl Pad {
                 turn: roll,
                 r: size,
                 color: own,
-                glow: shown.wound * 0.35,
-                pattern: (shown.color % 4) as f32,
+                glow: shown.wound * 0.35 + 0.5 * shown.flash,
+                pattern: shown.color as f32,
                 ground: (Vec3::Z * 0.1, Vec3::Z),
             }],
             overlay: None,

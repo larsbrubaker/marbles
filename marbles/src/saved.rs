@@ -11,6 +11,7 @@ use crate::climb::Climb;
 use crate::course::Course;
 use crate::floor::Floor;
 use crate::fuse::Fuse;
+use crate::pack::Pack;
 use crate::paint::Paint;
 use crate::pitch::Pitch;
 use crate::sim::{Sim, State};
@@ -28,6 +29,7 @@ pub struct Saved {
     paint: Option<Paint>,
     tied: bool,
     climb: Option<Climb>,
+    pack: Option<Pack>,
     world: Vec<u8>,
     shapes: GeometryRegistry,
 }
@@ -42,7 +44,7 @@ impl Sim {
     /// The same number wherever the same commands were run.
     pub fn hash(&self) -> u64 {
         let hash = self.hash_windups(hash_world_state(&self.world));
-        let hash = self.hash_mischief(hash);
+        let hash = self.hash_pack(self.hash_mischief(hash));
         let hash = self.hash_pitch(self.hash_powers(hash));
         self.hash_climb(self.hash_paint(self.hash_fuse(hash)))
     }
@@ -63,6 +65,7 @@ impl Sim {
             paint: self.paint.clone(),
             tied: self.tied,
             climb: self.climb.clone(),
+            pack: self.pack.clone(),
             world: buffer.data,
             shapes,
         }
@@ -76,6 +79,7 @@ impl Sim {
             && place(saved.course) == place(self.course)
             && saved.floor.is_some() == self.floor.is_some()
             && saved.tied == self.tied
+            && saved.pack.is_some() == self.pack.is_some()
             && saved.climb.is_some() == self.climb.is_some()
             && saved.fuse.is_some() == self.fuse.is_some()
             && kind(&saved.pitch) == kind(&self.pitch);
@@ -95,6 +99,7 @@ impl Sim {
         self.fuse.clone_from(&saved.fuse);
         self.paint.clone_from(&saved.paint);
         self.climb.clone_from(&saved.climb);
+        self.pack.clone_from(&saved.pack);
         for (marble, state) in self.marbles.iter_mut().zip(&saved.states) {
             marble.state = *state;
         }

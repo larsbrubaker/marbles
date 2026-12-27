@@ -13,7 +13,7 @@ use crate::run::{Hit, Stage};
 pub const VERSION: u8 = 9;
 
 /// The words that come up over a player's course, by their number on the wire.
-const WORDS: [&str; 18] = [
+const WORDS: [&str; 20] = [
     "3",
     "2",
     "1",
@@ -32,6 +32,8 @@ const WORDS: [&str; 18] = [
     "BRING IT HOME!",
     "HOT!",
     "BOOM!",
+    "CATCH UP!",
+    "10 SECONDS",
 ];
 
 /// A phone to the game.

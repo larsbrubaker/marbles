@@ -32,11 +32,14 @@ pub struct Start {
     pub mode: Mode,
     pub round: u32,
     pub hurry: Hurry,
+    /// Whether whoever is left behind is brought up (`pack`).
+    pub pack: bool,
 }
 
 impl Say for Start {
     fn write(&self, out: &mut Vec<u8>) {
-        out.push(u8::from(self.stage != Stage::Lobby) | (self.hurry as u8) << 1);
+        let on = u8::from(self.stage != Stage::Lobby);
+        out.push(on | (self.hurry as u8) << 1 | u8::from(self.pack) << 3);
         out.extend((self.mode.number() as u16).to_le_bytes());
         out.extend(self.round.to_le_bytes());
     }
@@ -51,7 +54,8 @@ impl Say for Start {
             },
             mode: Mode::of(usize::from(u16::from_le_bytes([m0, m1])))?,
             round: u32::from_le_bytes([r0, r1, r2, r3]),
-            hurry: Hurry::ALL.get(usize::from(stage >> 1)).copied()?,
+            hurry: Hurry::ALL.get(usize::from(stage >> 1 & 3)).copied()?,
+            pack: stage >> 3 & 1 == 1,
         })
     }
 }
@@ -207,6 +211,9 @@ impl Game for Session {
         self.seat(&begin.colors);
         Session::begin(self, begin.start.stage);
         self.hurry = begin.start.hurry;
+        if begin.start.pack {
+            self.sim.keep_together();
+        }
     }
 
     fn play(&mut self, turn: &Turn<Command>, sound: &mut Sound) {
@@ -457,6 +464,7 @@ mod tests {
                 mode: Mode::Big(2),
                 round: 70_000,
                 hurry,
+                pack: true,
             };
             assert_eq!(Start::read(&bytes(&start)), Some(start));
         }

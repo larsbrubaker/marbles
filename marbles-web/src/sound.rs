@@ -3,10 +3,11 @@
 //! brighter. The rest are short: a knock is a thud and a click, by how hard it hit.
 
 use marbles::run::{Hit, Sound};
+use marbles::sim::Ground;
 use wasm_bindgen::JsValue;
 use web_sys::{
     AudioBuffer, AudioContext, AudioContextState, BiquadFilterNode, BiquadFilterType, GainNode,
-    OscillatorType,
+    OscillatorNode, OscillatorType,
 };
 
 pub struct Speaker {
@@ -15,6 +16,9 @@ pub struct Speaker {
     noise: AudioBuffer,
     roll: GainNode,
     tone: BiquadFilterNode,
+    /// One clear note, for glass.
+    sing: GainNode,
+    voice: OscillatorNode,
 }
 
 /// The shortest a faded sound's volume goes: an exponential fade cannot reach nothing.
@@ -57,12 +61,21 @@ impl Speaker {
         tone.connect_with_audio_node(&roll)?;
         roll.connect_with_audio_node(&out)?;
         source.start()?;
+        let sing = ctx.create_gain()?;
+        sing.gain().set_value(0.0);
+        let voice = ctx.create_oscillator()?;
+        voice.set_type(OscillatorType::Sine);
+        voice.connect_with_audio_node(&sing)?;
+        sing.connect_with_audio_node(&out)?;
+        voice.start()?;
         Ok(Speaker {
             ctx,
             out,
             noise,
             roll,
             tone,
+            sing,
+            voice,
         })
     }
 
@@ -78,14 +91,26 @@ impl Speaker {
         let now = self.ctx.current_time();
         let fast = sound.roll;
         // A sound that cannot be made is a sound not heard; the game goes on.
+        // Wood rumbles, tin rattles at a pitch of its own, and glass hardly does but sings.
+        let (low, high, ring, hiss, sing) = match sound.on {
+            Ground::Wood => (160.0, 1700.0, 0.7, 0.7, 0.0),
+            Ground::Tin => (620.0, 1500.0, 9.0, 0.42, 0.0),
+            Ground::Glass => (300.0, 900.0, 1.5, 0.3, 0.07),
+        };
         let _ = self
             .roll
             .gain()
-            .set_target_at_time(fast.powf(1.3) * 0.7, now, 0.04);
+            .set_target_at_time(fast.powf(1.3) * hiss, now, 0.04);
         let _ = self
             .tone
             .frequency()
-            .set_target_at_time(160.0 + 1700.0 * fast * fast, now, 0.05);
+            .set_target_at_time(low + high * fast * fast, now, 0.05);
+        let _ = self.tone.q().set_target_at_time(ring, now, 0.05);
+        let _ = self.sing.gain().set_target_at_time(fast * sing, now, 0.06);
+        let _ = self
+            .voice
+            .frequency()
+            .set_target_at_time(700.0 + 900.0 * fast, now, 0.08);
         for hit in &sound.hits {
             let _ = self.hit(*hit, now);
         }

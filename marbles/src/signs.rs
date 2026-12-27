@@ -477,7 +477,7 @@ pub fn over(session: &Session, signs: &Signs, who: usize, size: Vec2, alone: boo
         let big = 1.7f32.min(f.wide() * 0.86 / signs.wide(what));
         let at = Vec3::new(0.0, 0.0, f.at(size / 2.0).z + 0.3);
         signs.write(&mut parts, what, &line(at, big, GOLD), still);
-    } else if !session.mode.is_race() {
+    } else if session.is_shared() && session.seats.len() > 1 || !session.mode.is_race() {
         crate::scoreboard::over(session, signs, &mut parts, size);
     } else if session.stage == Stage::Play || !alone {
         let u = f.unit() * hud::unit(size);
@@ -591,6 +591,7 @@ fn buttons(
                 signs.write(parts, text, &line(at, big, tint, PLUM), still);
             }
             Action::Measure
+            | Action::Timing
             | Action::Go
             | Action::Mode(_)
             | Action::Levels
@@ -624,7 +625,7 @@ fn buttons(
         );
         return;
     }
-    if session.stage == Stage::Done && !session.mode.is_race() {
+    if session.stage == Stage::Done && (!session.mode.is_race() || session.is_pack()) {
         return;
     }
     if session.stage == Stage::Done {

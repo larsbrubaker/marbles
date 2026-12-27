@@ -25,6 +25,7 @@ use crate::course::{self, Course, Map, Peg, Surface, MARBLE_R};
 use crate::floor::Floor;
 use crate::fuse::Fuse;
 use crate::knocks::BLAMED;
+use crate::pack::Pack;
 use crate::paint::Paint;
 use crate::physics::{add_marble, add_post, bq, bv, empty_world, frame, gq, gv, wood, COURSE};
 use crate::pitch::{Contest, Pitch};
@@ -34,7 +35,7 @@ use crate::toys;
 
 pub use crate::rolling::WIND_UP;
 pub use crate::saved::Saved;
-pub use crate::state::{Command, Event, Pose, State};
+pub use crate::state::{Command, Event, Ground, Pose, State};
 
 /// Ticks a second.
 pub const HZ: u32 = 60;
@@ -73,6 +74,8 @@ pub struct Sim {
     pub(crate) tied: bool,
     /// The big ball and its hill, in The Big One (`climb`).
     pub(crate) climb: Option<Climb>,
+    /// Whether everyone is kept on one picture (`pack`).
+    pub(crate) pack: Option<Pack>,
     pub(crate) tick: u32,
     /// Whose event it is, and what happened.
     pub(crate) events: Vec<(usize, Event)>,
@@ -159,6 +162,7 @@ impl Sim {
             paint: None,
             tied: false,
             climb: None,
+            pack: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -184,6 +188,7 @@ impl Sim {
             paint: None,
             tied: false,
             climb: None,
+            pack: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -208,6 +213,7 @@ impl Sim {
             paint: None,
             tied: false,
             climb: None,
+            pack: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -299,6 +305,19 @@ impl Sim {
         self.course?.held(self.marble(who).at)
     }
 
+    /// What a marble rolls on, to the ear.
+    pub fn ground(&self, who: usize) -> Ground {
+        if self.held(who).is_some() {
+            return Ground::Tin;
+        }
+        let road = self.course.and_then(|c| c.under(self.marble(who).at));
+        match road.map(|r| r.surface) {
+            Some(Surface::Belt(_)) => Ground::Tin,
+            Some(Surface::Glass) => Ground::Glass,
+            _ => Ground::Wood,
+        }
+    }
+
     /// How the world lies for a marble: flat, unless steel holds it.
     pub(crate) fn lie(&self, who: usize) -> Lie {
         self.held(who).map_or(Lie::FLAT, |h| h.lie())
@@ -336,6 +355,7 @@ impl Sim {
         self.burn();
         self.haul();
         self.uphill();
+        self.keep_up();
         for who in 0..self.marbles.len() {
             let command = commands.get(who).copied().unwrap_or_default();
             let s = &mut self.marbles[who].state;
@@ -347,6 +367,10 @@ impl Sim {
                 self.bring_up(who);
             }
             let s = &mut self.marbles[who].state;
+            if s.bubble.is_some() {
+                self.float(who);
+                continue;
+            }
             if s.gone() {
                 self.haunt(who, command);
                 continue;
