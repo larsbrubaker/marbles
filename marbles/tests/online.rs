@@ -14,7 +14,7 @@ use marbles::night::Part;
 use marbles::online;
 use marbles::run::{Action, Stage};
 use marbles::view::{Shared, Site, State};
-use relay::relay;
+use relay::{relay, slow_relay};
 
 fn screen(site: &str) -> Shared {
     let s = State::share();
@@ -228,6 +228,19 @@ fn a_host_that_only_falls_silent_loses_the_room() {
     let before = tick(left[0]);
     until(&left, "a third host", || {
         left.iter().any(|s| hosts(s)) && left.iter().all(|s| tick(s) > before + 60)
+    });
+}
+
+/// The relay gives the room to somebody whose connection is so poor that they give up on it first.
+#[test]
+fn a_room_given_too_late_strands_nobody() {
+    let site = slow_relay(Duration::from_millis(4600));
+    let (host, [one, two], _) = race(&site);
+    let before = tick(&one);
+    drop(host);
+    let on = |s: &Shared| tick(s) > before + 120 && s.borrow().session.notice.is_none();
+    until(&[&one, &two], "both in the race going on", || {
+        hosts(&one) != hosts(&two) && on(&one) && on(&two)
     });
 }
 

@@ -178,6 +178,11 @@ impl Hosting {
             return;
         }
         self.here[color] = true;
+        if self.old.is_some() {
+            // They may have missed that the count is over, or that there is one.
+            let count = self.count().unwrap_or(0) as u8;
+            self.out.push((color, ToFriend::Count(count)));
+        }
         let run = session.run;
         let mut people = session.seats.iter_mut();
         let seat = people.find(|s| s.color == color && !s.bot);

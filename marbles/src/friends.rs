@@ -189,6 +189,9 @@ impl Friend {
             s.seat(&begin.colors);
             s.begin(begin.stage);
             s.hurry = begin.hurry;
+            if begin.pack {
+                s.sim.keep_together();
+            }
         }
         self.said = vec![Command::default(); begin.colors.len()];
         self.truth = Some(truth);

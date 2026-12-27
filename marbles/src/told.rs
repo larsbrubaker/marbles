@@ -2,6 +2,7 @@
 //! spark, and for a finish the record. `run` hands over the events of each tick.
 
 use crate::gremlin::Trick;
+use crate::knockout::NAMES;
 use crate::mode::Mode;
 use crate::run::{Hit, Session, Sound, Spark, Stage, Word, HARD, WORD};
 use crate::sim::Event;
@@ -117,6 +118,10 @@ impl Session {
             | Event::Cradled(_)
             | Event::Sent(_)
             | Event::Gone(_) => {}
+            Event::Lifted => {
+                sound.hits.push(Hit::Burst(0.0));
+                self.seats[who].word = Word::new("CATCH UP!", 1.2);
+            }
             Event::Lit => {
                 sound.hits.push(Hit::Burst(0.0));
                 self.seats[who].word = Word::new("HOT!", 0.8);
@@ -179,6 +184,10 @@ impl Session {
                     let place = self.seats.iter().filter(|s| s.place.is_some()).count();
                     self.seats[who].place = Some(place);
                     self.seats[who].word = Word::new("FINISH!", 1.6);
+                    if place == 0 && self.is_pack() {
+                        let name = NAMES[self.seats[who].color % NAMES.len()];
+                        self.tell_all(&format!("{name} WINS!"), 1.8);
+                    }
                     self.end_if_all_in();
                     return;
                 }

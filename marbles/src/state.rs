@@ -34,6 +34,17 @@ impl Command {
     }
 }
 
+/// What a marble rolls on, to the ear.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ground {
+    #[default]
+    Wood,
+    /// It rattles.
+    Tin,
+    /// It sings.
+    Glass,
+}
+
 /// Something worth a sound or a word on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
@@ -70,6 +81,8 @@ pub enum Event {
     Snapped(Vec3),
     /// It put its own team's core back.
     Returned,
+    /// It was left behind, and a bubble has it (`pack`).
+    Lifted,
     /// It rolled on the button here, and a drawbridge is coming down.
     Opened(Vec3),
     /// The big ball is on a rest, here, and will not roll back past it.
@@ -103,6 +116,8 @@ pub struct State {
     pub(crate) burst: Option<u32>,
     /// What it is made of in place of glass, and until which tick (`power`).
     pub(crate) power: Option<(Power, u32)>,
+    /// The tick a bubble took it, while it is in one.
+    pub(crate) bubble: Option<u32>,
     /// What its player steers once it is out of sight.
     pub(crate) gremlin: Option<Gremlin>,
 }
@@ -118,9 +133,10 @@ impl State {
         self.fell_at.is_some()
     }
 
-    /// Out, and fallen out of sight.
+    /// Out and fallen out of sight, or in a bubble: nothing touches it.
     pub fn gone(&self) -> bool {
-        self.out && self.fell_at.is_some_and(|at| self.tick - at >= BACK_AFTER)
+        self.bubble.is_some()
+            || self.out && self.fell_at.is_some_and(|at| self.tick - at >= BACK_AFTER)
     }
 }
 

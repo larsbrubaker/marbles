@@ -38,10 +38,15 @@ enum Out {
 
 /// Starts the relay and gives its address.
 pub fn relay() -> String {
+    slow_relay(Duration::ZERO)
+}
+
+/// One whose first word to whoever takes a room over is this long on its way.
+pub fn slow_relay(late: Duration) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let site = format!("http://{}", listener.local_addr().unwrap());
     let (tell, told) = channel();
-    thread::spawn(move || rooms(&told));
+    thread::spawn(move || rooms(&told, late));
     thread::spawn(move || {
         for (number, stream) in listener.incoming().flatten().enumerate() {
             let mut address = String::new();
@@ -74,6 +79,8 @@ type Socket = (usize, Sender<Out>);
 struct Room {
     owner: Option<String>,
     heirs: bool,
+    /// How late the first to take it over hears that it is theirs.
+    late: Duration,
     /// The game's socket, and when it last spoke.
     host: Option<(usize, Sender<Out>, Instant)>,
     /// Whose each seat is, and their socket if they are here.
@@ -126,7 +133,20 @@ impl Room {
                 let _ = end.send(Out::Close(4004));
             }
         }
-        let _ = end.send(Out::Frame(vec![3]));
+        let late = match self.heirs {
+            true => std::mem::take(&mut self.late),
+            false => Duration::ZERO,
+        };
+        let first = end.clone();
+        let say = move || first.send(Out::Frame(vec![3]));
+        if late.is_zero() {
+            let _ = say();
+        } else {
+            thread::spawn(move || {
+                thread::sleep(late);
+                let _ = say();
+            });
+        }
         for (seat, (_, there)) in self.seats.iter().enumerate() {
             if there.is_some() {
                 let _ = end.send(Out::Frame(vec![1, seat as u8]));
@@ -169,7 +189,7 @@ impl Room {
     }
 }
 
-fn rooms(told: &Receiver<To>) {
+fn rooms(told: &Receiver<To>, late: Duration) {
     let mut rooms: HashMap<String, Room> = HashMap::new();
     let mut at: HashMap<usize, String> = HashMap::new();
     for news in told {
@@ -180,7 +200,10 @@ fn rooms(told: &Receiver<To>) {
             }
             To::Frame(number, _) | To::Left(number) => *number,
         };
-        let room = rooms.entry(at[&number].clone()).or_default();
+        let room = rooms.entry(at[&number].clone()).or_insert_with(|| Room {
+            late,
+            ..Room::default()
+        });
         match news {
             To::Came(who, end) => room.came(who, end),
             To::Frame(number, f) => room.frame(number, &f),

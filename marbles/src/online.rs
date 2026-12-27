@@ -71,6 +71,9 @@ struct Joins {
     /// Asking for the room, the host being gone, since when; and not to be asked again before.
     claim: Option<(Host, f64)>,
     patient: f64,
+    /// Whether it asked and did not get the room. The relay may have given it all the same, too
+    /// late or only until the next asked, and then this seat is gone.
+    missed: bool,
 }
 
 impl Joins {
@@ -82,7 +85,14 @@ impl Joins {
             heard: f64::NAN,
             claim: None,
             patient: f64::NEG_INFINITY,
+            missed: false,
         }
+    }
+
+    /// Has a seat again, with what it knew of the game.
+    fn back_in(&mut self, pad: Pad) {
+        (self.pad, self.missed) = (pad, false);
+        (self.greeted, self.heard) = (f64::NEG_INFINITY, f64::NAN);
     }
 
     /// Whether it is this device's turn to go on in the host's place.
@@ -109,6 +119,7 @@ impl Joins {
                 return Some((host, news));
             }
             if host.state() == State::Taken || now - since > ANSWER {
+                self.missed = true;
                 self.patient = now + REFUSED;
             } else {
                 self.claim = Some((host, since));
@@ -216,12 +227,15 @@ impl Colors {
     }
 
     /// The colour of whoever is in this seat: their own, or the one they `had`, or a free one, or
-    /// else one whose player is gone; and whether it is what they were before.
+    /// else one whose player is gone; and whether it is what they were before. Whoever had none
+    /// is not given one that `plays` in the game now on while there is another: a new host knows
+    /// nobody yet, and its player may still be on the way.
     fn give(
         &mut self,
         seat: usize,
         had: Option<usize>,
         is_here: impl Fn(usize) -> bool,
+        plays: impl Fn(usize) -> bool,
     ) -> Option<(usize, bool)> {
         if let Some(color) = self.of[seat] {
             return Some((color, true));
@@ -233,6 +247,7 @@ impl Colors {
         let mut each = (1..MOST).chain([0]);
         let color = had
             .filter(|c| free(c) || gone(c))
+            .or_else(|| each.clone().find(|c| free(c) && !plays(*c)))
             .or_else(|| each.clone().find(free))
             .or_else(|| each.find(gone))?;
         if let Some(gone) = self.seat(color) {
@@ -306,7 +321,12 @@ impl Hosts {
         }
         for (seat, greeting) in greeted.into_iter().enumerate() {
             let Some((had, has)) = greeting else { continue };
-            match colors.give(seat, had, |s| host.is_here(s)) {
+            let plays = |c: usize| {
+                let mut people = session.seats.iter().filter(|s| !s.bot);
+                session.stage != Stage::Lobby && people.any(|s| s.color == c)
+            };
+            let given = colors.give(seat, had, |s| host.is_here(s), plays);
+            match given {
                 Some((color, true)) => hosting.came(session, color, has),
                 // What they have is of a game they were another colour in.
                 Some((color, false)) => hosting.came(session, color, Has::Nothing),
@@ -360,15 +380,14 @@ impl Online {
     /// Opens a room on the site at `site`, where this game's page is at `path`, and has `session`
     /// wait in its lobby.
     pub fn open(session: &mut Session, site: &str, path: &str) -> Option<Online> {
-        let online = Online::hosting(Host::open(site)?, site, path)?;
+        let online = Online::hosting(Host::open_to_all(site)?, site, path)?;
         session.become_host(0);
         session.notes.clear();
         session.wait_in_lobby();
         Some(online)
     }
 
-    fn hosting(mut host: Host, site: &str, path: &str) -> Option<Online> {
-        host.let_others_in();
+    fn hosting(host: Host, site: &str, path: &str) -> Option<Online> {
         let room = host.room().to_string();
         Some(Online {
             invitation: Invitation::to(site, path, &room)?,
@@ -433,7 +452,7 @@ impl Online {
                 if hosts.had {
                     // This page was away, and the game went on without it.
                     self.step_back(session);
-                } else if let Some(host) = Host::open_another(&self.site) {
+                } else if let Some(host) = Host::open_another_to_all(&self.site) {
                     // The room this tab once had is somebody else's.
                     if let Some(new) = Online::hosting(host, &self.site, &self.path) {
                         *self = new;
@@ -443,6 +462,10 @@ impl Online {
             }
             End::Friend(joins) => {
                 let Some((host, news)) = joins.claims(now) else {
+                    let lost = joins.missed && joins.pad.state() == State::LetGo;
+                    if let Some(pad) = lost.then(|| Pad::join(&self.site, &self.room)).flatten() {
+                        joins.back_in(pad);
+                    }
                     return Vec::new();
                 };
                 let own = joins.friend.color().unwrap_or(0);
@@ -543,22 +566,44 @@ mod tests {
         let mut colors = Colors::default();
         // One friend, by eight links one after another.
         for seat in 0..SEATS {
-            assert!(colors.give(seat, None, |s| s == seat).is_some(), "{seat}");
+            let given = colors.give(seat, None, |s| s == seat, |_| false);
+            assert!(given.is_some(), "{seat}");
         }
         // Seven who stay fill it, and each keeps their own.
         let mut colors = Colors::default();
-        let given: Vec<_> = (0..7).map(|s| colors.give(s, None, |_| true)).collect();
+        let given: Vec<_> = (0..7)
+            .map(|s| colors.give(s, None, |_| true, |_| false))
+            .collect();
         assert_eq!(given, (1..8).map(|c| Some((c, false))).collect::<Vec<_>>());
-        assert_eq!(colors.give(7, None, |_| true), None);
-        assert_eq!(colors.give(3, None, |_| true), Some((4, true)));
+        assert_eq!(colors.give(7, None, |_| true, |_| false), None);
+        assert_eq!(colors.give(3, None, |_| true, |_| false), Some((4, true)));
         assert_eq!((colors.seat(4), colors.seat(0)), (Some(3), None));
         // The third player is the host by now: everyone keeps the colour they had, the first host
         // too, and what somebody here has is nobody else's.
         let mut colors = Colors::new(3);
-        assert_eq!(colors.give(5, Some(6), |_| true), Some((6, true)));
-        assert_eq!(colors.give(1, Some(6), |_| true), Some((1, false)));
-        assert_eq!(colors.give(2, Some(3), |_| true), Some((2, false)));
-        assert_eq!(colors.give(0, Some(0), |_| true), Some((0, true)));
+        assert_eq!(
+            colors.give(5, Some(6), |_| true, |_| false),
+            Some((6, true))
+        );
+        assert_eq!(
+            colors.give(1, Some(6), |_| true, |_| false),
+            Some((1, false))
+        );
+        assert_eq!(
+            colors.give(2, Some(3), |_| true, |_| false),
+            Some((2, false))
+        );
+        assert_eq!(
+            colors.give(0, Some(0), |_| true, |_| false),
+            Some((0, true))
+        );
+        // Someone new comes to it before a player it has not heard from yet.
+        let mut colors = Colors::new(1);
+        let plays = |c: usize| c < 3;
+        assert_eq!(colors.give(0, None, |_| true, plays), Some((3, false)));
+        assert_eq!(colors.give(1, Some(2), |_| true, plays), Some((2, true)));
+        // With every other colour taken there is nothing else for them.
+        assert_eq!(colors.give(2, None, |_| true, |_| true), Some((4, false)));
     }
 
     #[test]

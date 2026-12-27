@@ -208,11 +208,15 @@ impl Session {
         self.stage_age += dt;
         self.haunt();
         self.rung = (self.rung - dt).max(0.0);
+        self.keep_time(dt);
         for i in 0..self.seats.len() {
             // Only the fastest is heard: the rest would be a drone.
             let state = self.sim.state(i);
             if state.grounded && !state.falling() && !self.is_over() {
-                sound.roll = sound.roll.max(self.sim.velocity(i).length() / 9.0).min(1.0);
+                let roll = (self.sim.velocity(i).length() / 9.0).min(1.0);
+                if roll > sound.roll {
+                    (sound.roll, sound.on) = (roll, self.sim.ground(i));
+                }
             }
             // Off the edge, the camera watches the marble go rather than going with it.
             if !self.sim.state(i).falling() {

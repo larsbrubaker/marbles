@@ -59,6 +59,14 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
             action: Action::Steer,
         });
     }
+    if session.party && !session.seats.is_empty() && is_wide {
+        let small = Vec2::new(100.0, 34.0) * u;
+        out.push(Button {
+            at: out[1].at - Vec2::X * (small.x + 8.0 * u),
+            size: small,
+            action: Action::Timing,
+        });
+    }
     // Side by side over START, or at the foot of an upright screen.
     let can_party = session.is_many() && session.seats.len() >= crate::night::FEWEST;
     let more = [
@@ -197,6 +205,8 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
                 let steer = session.hands.steer;
                 (steer.name(), signs::steer_tint(steer))
             }
+            Action::Timing if session.timing.is_some() => ("STOP", signs::TEAL),
+            Action::Timing => ("TEST THE TV", signs::TEAL),
             _ => ("MENU", signs::TEAL),
         };
         let beat = 1.0 + f32::from(go) * 0.03 * (now * 4.0).sin();
@@ -206,6 +216,10 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
         let back = if go { signs::PLUM } else { signs::CREAM };
         let l = line(text, middle, high, b.size.x * 0.84, tint, back);
         set.signs.write(&mut parts, text, &l, |_| Stand::STILL);
+    }
+    if let Some(t) = &session.timing {
+        let at = Vec2::new(size.x * 0.73, size.y * 0.46);
+        crate::timing::over(t, &set.signs, &mut parts, &f, at, size.x * 0.44);
     }
     toy.overlay = Some(Overlay { camera, parts });
     toy
@@ -267,6 +281,11 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, door: &Door, size: Vec2) 
     let address = door.page.trim_start_matches("https://");
     let fit = (size.x * 0.45 / (address.len() as f32 * 0.6)).min(12.0 * u);
     hud::banner(ctx, address, middle.x, below, fit, PAPER);
+    if let Some(t) = &session.timing {
+        let (_, why) = t.says();
+        let big = hud::fit(ctx, &why, 14.0 * u, size.x * 0.44);
+        hud::banner(ctx, &why, size.x * 0.73, size.y * 0.42, big, PAPER);
+    }
     let side_x = if size.x > size.y {
         size.x * 0.73
     } else {

@@ -14,6 +14,7 @@ use crate::course::{Map, MARBLE_R};
 use crate::course_set::CourseSet;
 use crate::hud;
 use crate::mode::Mode;
+use crate::pack;
 use crate::pad::Pad;
 use crate::pitch_look::{self, PitchSet};
 use crate::run::{Session, Stage};
@@ -183,6 +184,7 @@ pub fn build(renderer: &mut ToyRenderer, font: &Font) -> Set {
 pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) -> Toy {
     let dim = 1.0 - hud::dim(session) * f32::from(alone);
     let mut toy = match session.mode {
+        _ if session.is_pack() => pack::toy(session, set, size, Vec2::ZERO, dim),
         Mode::Race(_) | Mode::Level(_) => scene(session, set, session.seats[who].focus, size, dim),
         _ => shared(session, set, size, Vec2::ZERO, dim),
     };
@@ -305,7 +307,7 @@ fn ball_over(session: &Session, i: usize, floor: f32) -> Ball {
         r: MARBLE_R,
         color: color(session.seats[i].color),
         glow: wound * wound * 0.8,
-        pattern: (session.seats[i].color % 4) as f32,
+        pattern: session.seats[i].color as f32,
         ground: ground.unwrap_or((pose.at.with_z(floor), Vec3::Z)),
     }
 }

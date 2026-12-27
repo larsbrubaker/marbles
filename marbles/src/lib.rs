@@ -20,10 +20,11 @@
 //! - `bench`: what saving, restoring and replaying the simulation costs on this device.
 //! - `hands`: tilt, stick, swipe, keys and gamepad, each turned into the same push and button.
 //! - `run`: the session around the simulation: choosing, playing, finishing; a seat for
-//!   each player. `told`: what it makes of each thing that happens. `record`: how often each game was played here, and the best times.
+//!   each player. `told`: what it makes of each thing that happens, for `heard`: the ear and the hand. `record`: how often each game was played here, and the best times.
 //! - `ghost`: a lone player's best run of a course, to race against.
 //! - `party`: phones as controllers, the big screen's end; `controller`: the phone's; `wire`: what
-//!   they say to each other. `lobby`: the big screen while they gather.
+//!   they say to each other. `lobby`: the big screen while they gather; `timing`: how late it is.
+//! - `pack`: a race of five or more on one picture, which leaves nobody behind.
 //! - `hill`: what The Big One is pushed up; `climb`: the ball, its bridges and what rolls down at it;
 //!   `climb_look` draws them.
 //! - `hosting` and `friends`: a game with friends, each on their own screen: the host's end and a friend's;
@@ -53,6 +54,7 @@ mod fuse_bot;
 pub mod ghost;
 pub mod gremlin;
 pub mod hands;
+pub mod heard;
 pub mod hill;
 pub mod hosting;
 mod hud;
@@ -66,6 +68,7 @@ pub mod mode;
 pub mod night;
 mod night_look;
 pub mod online;
+pub mod pack;
 pub mod pad;
 pub mod paint;
 mod painting;
@@ -92,6 +95,7 @@ mod team_bot;
 pub mod teams;
 pub mod tether;
 mod ticking;
+pub mod timing;
 mod together;
 mod told;
 mod toys;

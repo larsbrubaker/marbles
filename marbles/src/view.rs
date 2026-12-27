@@ -266,7 +266,7 @@ impl State {
                     self.online = None;
                     self.session.act(action);
                 }
-                Action::Together | Action::Friends | Action::Measure => {}
+                Action::Together | Action::Friends | Action::Measure | Action::Timing => {}
             }
             return;
         }
@@ -362,11 +362,7 @@ impl State {
         // One picture is everyone's in an arena. Friends elsewhere have a screen of their own, so
         // this one is for the rest.
         let near = session.near();
-        let many = if session.mode.is_race() {
-            near.len()
-        } else {
-            1
-        };
+        let many = if !session.is_shared() { near.len() } else { 1 };
         let places = screen.places(many).into_iter();
         places
             .map(|(i, place)| (near.get(i).copied().unwrap_or(0), place))

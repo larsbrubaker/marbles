@@ -43,8 +43,7 @@ pub struct Party {
     hosting: Hosting,
     /// When it last told friends anything.
     told: f64,
-    /// Whether the room has ever been open, and where it is.
-    opened: bool,
+    /// Where the room is.
     site: String,
     path: String,
 }
@@ -78,7 +77,6 @@ impl Party {
             invitation: Invitation::to(site, path, host.room())?,
             hosting: Hosting::new(online::id(), None),
             told: 0.0,
-            opened: false,
             site: site.to_string(),
             path: path.to_string(),
             host,
@@ -115,8 +113,7 @@ impl Party {
         // While a night is on, what comes next is not for just anyone to say.
         let on = session.night.as_ref().is_some_and(Night::is_on);
         let news = self.host.poll(now);
-        self.opened |= self.host.is_ours();
-        if self.host.state() == State::Taken && !self.opened {
+        if self.host.state() == State::Taken {
             // The room this tab once had is somebody else's by now.
             let new = Host::open_another(&self.site);
             if let Some(new) = new.and_then(|h| Party::on(h, &self.site, &self.path)) {

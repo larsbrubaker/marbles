@@ -312,7 +312,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
                     1 => "1 fall".to_string(),
                     n => format!("{n} falls"),
                 },
-                _ if !session.mode.is_race() => String::new(),
+                _ if !session.mode.is_race() || session.is_pack() => String::new(),
                 0 => "no falls".to_string(),
                 1 => "1 fall".to_string(),
                 n => format!("{n} falls"),
@@ -448,7 +448,7 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             );
         }
     } else if session.party {
-        if session.sim.state(0).started.is_none() {
+        if session.sim.state(0).started.is_none() && session.seats.len() == 1 {
             banner(
                 ctx,
                 "Roll when you are ready",

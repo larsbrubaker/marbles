@@ -65,6 +65,34 @@ fn the_game_goes_on_where_it_was_for_everyone() {
 }
 
 #[test]
+fn whoever_misses_the_end_of_the_count_plays_on() {
+    let mut game = Game::new(&[1, 2]);
+    game.play(Mode::default());
+    game.run(HZ * 4, wild);
+    game.go_on_with(1, 5);
+    while game.hosting.count() != Some(1) {
+        game.run(1, wild);
+    }
+    // Their connection drops as it ends, and comes back.
+    game.run(20, wild);
+    let two = |game: &mut Game, dead| {
+        game.friends[0].down.dead = dead;
+        game.friends[0].up.dead = dead;
+        if dead {
+            game.hosting.went(2);
+        }
+    };
+    two(&mut game, true);
+    game.run(HZ, wild);
+    assert!(game.hosting.count().is_none());
+    two(&mut game, false);
+    game.run(HZ * 4, wild);
+    assert_eq!(game.friends[0].friend.count(), None);
+    assert!(game.host.seats.iter().all(|s| s.away == (s.color == 0)));
+    assert!(tick(&game.friends[0].shown).abs_diff(tick(&game.host)) < 40);
+}
+
+#[test]
 fn what_somebody_else_knew_of_it_is_not_lost() {
     let mut game = Game::new(&[1, 2, 3]);
     game.play(Mode::Knockout);

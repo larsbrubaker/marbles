@@ -43,6 +43,8 @@ pub struct Controller {
     face_age: f32,
     fall_age: f32,
     ask_age: f32,
+    /// What is left of the light a knock gave, 1 to 0.
+    flash: f32,
     /// The marble in the dish, as swiping has spun it.
     spin: Quat,
     foreign: bool,
@@ -69,6 +71,7 @@ impl Controller {
             face_age: 0.0,
             fall_age: 1e6,
             ask_age: 0.0,
+            flash: 0.0,
             spin: Quat::IDENTITY,
             foreign: false,
             picking: None,
@@ -95,6 +98,7 @@ impl Controller {
         self.face_age += dt;
         self.fall_age += dt;
         self.ask_age += dt;
+        self.flash = (self.flash - 3.5 * dt).max(0.0);
         // The game began without this phone: its board is no use now.
         self.picking = self
             .picking
@@ -131,7 +135,10 @@ impl Controller {
                     self.face_age = 0.0;
                 }
                 Some(ToPad::Word(w)) => self.word = Word::new(w, 1.2),
-                Some(ToPad::Hit(h)) => sound.hits.push(h),
+                Some(ToPad::Hit(h)) => {
+                    self.flash = self.flash.max(h.hard());
+                    sound.hits.push(h);
+                }
                 None => {}
             }
         }
@@ -329,6 +336,7 @@ impl Controller {
             falling: self.face.falling,
             trick: self.face.trick,
             fall_age: self.fall_age,
+            flash: self.flash,
             seconds: self.seconds,
             spin: (self.hands.steer == Steer::Swipe).then_some(self.spin),
             asking: !self.picked,

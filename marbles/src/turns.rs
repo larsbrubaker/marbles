@@ -50,6 +50,8 @@ pub struct Begin {
     pub run: u8,
     pub round: u32,
     pub hurry: Hurry,
+    /// Whether whoever is left behind is brought up (`pack`).
+    pub pack: bool,
     pub colors: Vec<usize>,
 }
 
@@ -324,9 +326,11 @@ impl ToFriend {
                 run,
                 round,
                 hurry,
+                pack,
                 colors,
             }) => {
-                let stage = u8::from(*stage != Stage::Lobby) | (*hurry as u8) << 1;
+                let stage =
+                    u8::from(*stage != Stage::Lobby) | (*hurry as u8) << 1 | u8::from(*pack) << 3;
                 let mut out = vec![BEGIN, stage, *run];
                 out.extend(id.to_le_bytes());
                 out.extend((mode.number() as u16).to_le_bytes());
@@ -378,7 +382,8 @@ impl ToFriend {
                     mode: mode.filter(|_| fine)?,
                     run: *run,
                     round: u32::from_le_bytes([*r0, *r1, *r2, *r3]),
-                    hurry: Hurry::ALL.get(usize::from(stage >> 1)).copied()?,
+                    hurry: Hurry::ALL.get(usize::from(stage >> 1 & 3)).copied()?,
+                    pack: stage >> 3 & 1 == 1,
                     colors: colors.iter().map(|c| usize::from(*c)).collect(),
                 }))
             }
@@ -485,6 +490,7 @@ mod tests {
                 run: 200,
                 round: 70_000,
                 hurry: Hurry::Night,
+                pack: true,
                 colors: (0..8).collect(),
             }),
             ToFriend::Ticks {
