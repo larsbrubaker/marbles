@@ -1,11 +1,16 @@
 //! A game with friends, each on their own screen. One device is the host: its `Session` is the
-//! game, and it tells the others (`turns`) which game begins and what every player's hands said in
-//! every tick. A friend's device runs the same ticks from that, a moment late (`Friend::truth`),
-//! and shows a copy of it run on ahead with what this player's own hands have said since: so their
-//! marble answers at once, and is put right gently when the others turn out to have done
-//! something else. Nobody waits for a slow connection: a player who is not heard goes on as they
-//! were for a moment, and then lets go. The host keeps the game's log, so a friend who missed some of
-//! it says how much they have and is sent the rest.
+//! game (`hosting`), and it tells the others (`turns`) which game begins and what every player's
+//! hands said in every tick. Here is a friend's end. It runs the same ticks from that, a moment
+//! late (`Friend::truth`), and shows a copy of it run on ahead with what this player's own hands
+//! have said since: so their marble answers at once, and is put right gently when the others turn
+//! out to have done something else. Nobody waits for a slow connection: a player who is not heard
+//! goes on as they were for a moment, and then lets go.
+//!
+//! Someone who came late, and has no marble in the game now on, looks on: they see it as the
+//! host has told it, a moment behind so that it runs evenly.
+//!
+//! Every device keeps the game's log, so that any of them can go on with it when the host has
+//! gone (`Friend::take_over`).
 //!
 //! Here is what happens at both ends; how the messages travel is `online`.
 
@@ -13,55 +18,22 @@ use std::collections::VecDeque;
 
 use glam::Vec3;
 
-use crate::run::{Seat, Session, Sound, Stage, HZ};
+use crate::hosting::{Hosting, KEPT};
+use crate::run::{Session, Sound, HZ};
 use crate::sim::Command;
-use crate::turns::{turns_that_fit, HandsSaid, Note, ToFriend, Turn, HANDS_EACH};
+use crate::turns::{turns_that_fit, Begin, HandsSaid, ToFriend, ToHost, Turn, HANDS_EACH};
 
 /// How many can play: the host and one for each other colour.
 pub const MOST: usize = 8;
-/// What a friend has sent may pile up by this much when it comes in bursts. More is skipped, or
-/// they would play that far behind.
-const PILE: usize = 6;
-/// More than any friend has to say at once.
-const HOARD: usize = 64;
-/// Ticks a friend is not heard for before their hand is let go, and before nobody waits for them:
-/// their phone is locked, or the page behind another.
-const SILENT: u32 = HZ * 3 / 4;
-const GONE: u32 = HZ * 6;
 /// How far a friend's device runs ahead of the host with nothing heard: then it stops and waits.
 const AHEAD: usize = 45;
 /// A correction longer than this is a jump, not a slide.
 const JUMP: f32 = 1.5;
-/// Ticks of a game kept, for whoever missed some: five minutes.
-const KEPT: usize = (HZ * 300) as usize;
-/// Messages the host may send for each tick, and at once. The relay lets 300 a second by, and 100
-/// at once; a connection that hiccups delivers more than was sent.
-const RATE: f32 = 4.4;
-const BURST: f32 = 30.0;
-/// Ticks behind the host that a friend is still all but level.
-const LEVEL: u32 = 12;
-
-impl Seat {
-    /// What a friend's hands say this tick.
-    pub(crate) fn take(&mut self) -> Command {
-        self.quiet = self.quiet.saturating_add(1);
-        if self.away {
-            self.queue.clear();
-            self.last = Command::default();
-            return self.last;
-        }
-        while self.queue.len() > PILE {
-            self.queue.pop_front();
-        }
-        if let Some((n, next)) = self.queue.pop_front() {
-            self.last = next;
-            self.used = n.wrapping_add(1);
-        } else if self.quiet > SILENT {
-            self.last = Command::default();
-        }
-        self.last
-    }
-}
+/// Ticks someone looking on stays behind, and how far behind they catch up from; and the most of
+/// them run in a frame.
+const BEHIND: usize = 6;
+const LATE: usize = 15;
+const HASTE: usize = 40;
 
 /// How far each friend is with the game now on, as they said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,241 +48,6 @@ pub enum Has {
     Lost,
 }
 
-/// The host's end: a friend's colour is 1 to 7, the host's own being 0. It keeps a log of the game,
-/// and sends each friend what comes after what they have: so whatever was lost on the way, or
-/// missed while a phone was locked, is only late.
-#[derive(Default)]
-pub struct Hosting {
-    /// Which host this is: a room can outlive the page that opened it.
-    id: u16,
-    /// Who is in the room, by colour, and who of them follows the game now on.
-    here: [bool; MOST],
-    along: [bool; MOST],
-    /// How the game began, and the ticks since, without the first `before`; what `Sim::hash` was
-    /// after some of them.
-    began: Option<ToFriend>,
-    log: VecDeque<(Turn, Vec<u8>)>,
-    before: u32,
-    checks: VecDeque<(u32, u32)>,
-    /// How many ticks each friend has been sent.
-    sent: [u32; MOST],
-    /// Messages that may still go, and who of those far behind is served first.
-    room: f32,
-    first: usize,
-    out: Vec<(usize, ToFriend)>,
-}
-
-impl Hosting {
-    pub fn new(id: u16) -> Hosting {
-        Hosting {
-            id,
-            ..Hosting::default()
-        }
-    }
-
-    /// A friend is here, or back, or has missed something.
-    pub fn came(&mut self, session: &mut Session, color: usize, has: Has) {
-        if color == 0 || color >= MOST {
-            return;
-        }
-        self.here[color] = true;
-        let run = session.run;
-        let mut people = session.seats.iter_mut();
-        let seat = people.find(|s| s.color == color && !s.bot);
-        match has {
-            Has::Ticks { id, run: r, ticks }
-                if seat.is_some()
-                    && (id, r) == (self.id, run)
-                    && (self.before..=self.end()).contains(&ticks) =>
-            {
-                self.along[color] = true;
-                self.sent[color] = ticks;
-                if let Some(seat) = seat {
-                    seat.quiet = 0;
-                }
-            }
-            Has::Lost => self.along[color] = false,
-            Has::Here => {}
-            _ => {
-                self.out.push((color, ToFriend::Hello(color)));
-                // A lobby begins anew for them (`gather`). A game they were in they can catch up
-                // with, if all of it is still here.
-                let all = self.before == 0 && session.stage != Stage::Lobby;
-                self.along[color] = false;
-                if let (Some(seat), Some(began), true) = (seat, &self.began, all) {
-                    self.out.push((color, began.clone()));
-                    self.along[color] = true;
-                    self.sent[color] = 0;
-                    seat.queue.clear();
-                    (seat.used, seat.quiet) = (0, 0);
-                }
-            }
-        }
-    }
-
-    pub fn went(&mut self, color: usize) {
-        if color < MOST {
-            self.here[color] = false;
-            self.along[color] = false;
-        }
-    }
-
-    /// Takes in what a friend's hands said.
-    pub fn heard(&mut self, session: &mut Session, color: usize, hands: &HandsSaid) {
-        if hands.run != session.run || self.along.get(color) != Some(&true) {
-            return;
-        }
-        let mut people = session.seats.iter_mut();
-        if let Some(seat) = people.find(|s| s.color == color && !s.bot) {
-            seat.quiet = 0;
-            let numbers = (0..=255u8).map(|i| hands.from.wrapping_add(i));
-            seat.queue.extend(numbers.zip(hands.said.iter().copied()));
-            let over = seat.queue.len().saturating_sub(HOARD);
-            seat.queue.drain(..over);
-        }
-    }
-
-    /// Everyone who could play now, the host first.
-    pub fn colors(&self) -> Vec<usize> {
-        (0..MOST).filter(|c| *c == 0 || self.here[*c]).collect()
-    }
-
-    /// Before a frame's ticks: a lobby begins anew when someone comes or goes, and a game does not
-    /// wait for whoever has gone or is not heard.
-    pub fn gather(&mut self, session: &mut Session) {
-        let colors = self.colors();
-        let news = !session.seats.iter().map(|s| &s.color).eq(&colors)
-            || colors.iter().any(|c| *c != 0 && !self.along[*c]);
-        if session.stage == Stage::Lobby && news {
-            // Whoever is choosing a game meanwhile goes on choosing.
-            let picking = session.picking;
-            session.seat(&colors);
-            session.wait_in_lobby();
-            session.picking = picking;
-            // Whoever is new is told when this is sent; nobody is new twice.
-            self.write(session);
-        }
-        for seat in session.seats.iter_mut().filter(|s| !s.bot) {
-            seat.away = seat.color != 0 && (!self.along[seat.color] || seat.quiet > GONE);
-        }
-    }
-
-    /// Ticks the game has had.
-    fn end(&self) -> u32 {
-        self.before + self.log.len() as u32
-    }
-
-    /// After a frame's `ticks`: what to send, and to which colour.
-    pub fn tell(&mut self, session: &mut Session, ticks: u32) -> Vec<(usize, ToFriend)> {
-        self.write(session);
-        self.room = (self.room + RATE * ticks as f32).min(BURST);
-        let friends = self.along.iter().filter(|a| **a).count();
-        // Many friends are told a little less often. Nothing is held back once a game is over.
-        let least = match friends {
-            _ if session.is_over() => 1,
-            0..=4 => 2,
-            _ => 3,
-        };
-        let players = self.log.front().map_or(0, |(t, _)| t.said.len());
-        let most = turns_that_fit(players) as u32;
-        let end = self.end();
-        // A message each in turn: first those who are level, so that nobody is held up by whoever
-        // catches up, and then the rest, each frame another of them first.
-        self.first = (self.first + 1) % MOST;
-        let mut order: Vec<usize> = (1..MOST).filter(|c| self.along[*c]).collect();
-        order.sort_by_key(|c| {
-            let far = end.saturating_sub(self.sent[*c]) > LEVEL;
-            (far, if far { (c + self.first) % MOST } else { *c })
-        });
-        loop {
-            let mut any = false;
-            for &color in &order {
-                let from = self.sent[color].max(self.before);
-                if end - from < least || self.room < 1.0 {
-                    continue;
-                }
-                any = true;
-                self.room -= 1.0;
-                let to = end.min(from + most);
-                let who = session.seats.iter().position(|s| s.color == color);
-                let part = (from - self.before) as usize..(to - self.before) as usize;
-                let turns: Vec<Turn> = self.log.range(part.clone()).map(|l| l.0.clone()).collect();
-                let used = self.log.range(part).next_back().map(|l| &l.1);
-                let used = who.and_then(|w| used?.get(w)).copied().unwrap_or(0);
-                let run = session.run;
-                self.out.push((
-                    color,
-                    ToFriend::Ticks {
-                        run,
-                        from,
-                        used,
-                        turns,
-                    },
-                ));
-                let due = self
-                    .checks
-                    .iter()
-                    .filter(|(at, _)| (from + 1..=to).contains(at));
-                self.out
-                    .extend(due.map(|(at, hash)| (color, ToFriend::Check(*at, *hash))));
-                self.sent[color] = to;
-            }
-            if !any {
-                break;
-            }
-        }
-        std::mem::take(&mut self.out)
-    }
-
-    /// Writes down what the session did.
-    fn write(&mut self, session: &mut Session) {
-        for note in std::mem::take(&mut session.notes) {
-            match note {
-                Note::Begin {
-                    stage,
-                    mode,
-                    run,
-                    round,
-                    colors,
-                } => {
-                    self.log.clear();
-                    self.checks.clear();
-                    (self.before, self.sent) = (0, [0; MOST]);
-                    self.along = std::array::from_fn(|c| self.here[c] && colors.contains(&c));
-                    let begin = ToFriend::Begin {
-                        id: self.id,
-                        stage,
-                        mode,
-                        run,
-                        round,
-                        colors,
-                    };
-                    let along = (1..MOST).filter(|c| self.along[*c]);
-                    self.out.extend(along.map(|c| (c, begin.clone())));
-                    self.began = Some(begin);
-                }
-                Note::Tick { said, away, used } => {
-                    let people = session.seats.iter().filter(|s| !s.bot).count();
-                    let said = said[..people.min(said.len())].to_vec();
-                    let bits = away.iter().take(people).enumerate();
-                    let away = bits.fold(0, |a, (i, gone)| a | u8::from(*gone) << i);
-                    self.log.push_back((Turn { said, away }, used));
-                    if self.log.len() > KEPT {
-                        self.log.pop_front();
-                        self.before += 1;
-                    }
-                }
-                Note::Check(hash) => {
-                    self.checks.push_back((self.end(), hash));
-                    if self.checks.len() > KEPT / HZ as usize {
-                        self.checks.pop_front();
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// How a friend's device stands with the game.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Standing {
@@ -320,6 +57,8 @@ pub enum Standing {
     /// In the room, and in from the next game on.
     Waiting,
     Playing,
+    /// Looking on at a game they came too late for.
+    Watching,
     /// The room is full.
     Full,
     /// This page and the host's are different builds of the game.
@@ -330,9 +69,15 @@ pub enum Standing {
 #[derive(Default)]
 pub struct Friend {
     pub standing: Standing,
-    color: usize,
+    /// Their colour, and the host's: none if the host is a big screen.
+    color: Option<usize>,
+    host: Option<usize>,
     /// The game as the host has told it.
     truth: Option<Box<Session>>,
+    /// How it began, and every tick of it since but the first `before`.
+    began: Option<Begin>,
+    log: VecDeque<Turn>,
+    before: u32,
     /// Whose game that is, how many of its ticks are here, and what it came to at the last of them
     /// that is checked.
     id: u16,
@@ -340,6 +85,14 @@ pub struct Friend {
     check: (u32, u32),
     /// The host is further on than what has come: some of it was lost on the way.
     gap: bool,
+    /// Another device is the host now, and wants to know who this is and how much it has.
+    moved: bool,
+    /// The new host asks for what it lacks, from this tick on.
+    give: Option<u32>,
+    /// The host leaves, and this friend is to go on.
+    named: bool,
+    /// What the new host counts before the game goes on.
+    count: Option<u8>,
     /// Ticks since the host was heard, and whether the game is over.
     silent: usize,
     over: bool,
@@ -347,6 +100,8 @@ pub struct Friend {
     skip: Option<u8>,
     /// What everyone said last, as far as is known.
     said: Vec<Command>,
+    /// What someone looking on has still to be shown.
+    later: VecDeque<Turn>,
     /// What this player's hands have said that the host has not yet used, by number, and how many
     /// have been sent.
     ahead: VecDeque<(u8, Command)>,
@@ -358,80 +113,35 @@ pub struct Friend {
 }
 
 impl Friend {
+    /// Someone who had this colour here before.
+    pub fn back(color: usize) -> Friend {
+        Friend {
+            color: Some(color),
+            ..Friend::default()
+        }
+    }
+
+    pub fn color(&self) -> Option<usize> {
+        self.color
+    }
+
     /// Takes in a message. `shown` is the session on this screen.
     pub fn told(&mut self, shown: &mut Session, what: ToFriend) {
         match what {
-            ToFriend::Hello(color) => {
-                self.color = color;
+            ToFriend::Hello { color, host } => {
+                (self.color, self.host) = (Some(color), host);
                 shown.online = Some(color);
                 self.wait();
             }
             ToFriend::Foreign => self.standing = Standing::Foreign,
             ToFriend::Full => self.standing = Standing::Full,
-            ToFriend::Begin {
-                id,
-                stage,
-                mode,
-                run,
-                round,
-                colors,
-            } => {
-                self.wait();
-                if !colors.contains(&self.color) {
-                    return;
-                }
-                let mut truth = Box::new(Session::new());
-                for s in [&mut *truth, shown] {
-                    s.online = Some(self.color);
-                    s.mode = mode;
-                    s.run = run.wrapping_sub(1);
-                    s.bout.round = round;
-                    s.seat(&colors);
-                    s.begin(stage);
-                    s.notes.clear();
-                }
-                self.said = vec![Command::default(); colors.len()];
-                self.truth = Some(truth);
-                self.id = id;
-                self.standing = Standing::Playing;
-            }
+            ToFriend::Begin(begin) => self.begin(shown, begin),
             ToFriend::Ticks {
                 run,
                 from,
                 used,
                 turns,
-            } => {
-                let Some(truth) = self.truth.as_mut().filter(|t| t.run == run) else {
-                    // A game whose beginning never came.
-                    self.gap |= self.skip != Some(run);
-                    return;
-                };
-                self.gap = from > self.have;
-                if self.gap {
-                    return;
-                }
-                let new = turns.into_iter().skip((self.have - from) as usize);
-                for turn in new {
-                    truth.play(&turn, &mut self.sound);
-                    self.said = turn.said;
-                    self.have += 1;
-                    self.silent = 0;
-                    // The host is not waiting for these: they never reached it.
-                    if self.ahead.len() >= AHEAD {
-                        self.ahead.pop_front();
-                    }
-                    if truth.sim.tick.is_multiple_of(HZ) {
-                        self.check = (self.have, truth.sim.hash() as u32);
-                    }
-                }
-                // Catching up is not heard all at once.
-                self.sound.hits.truncate(8);
-                let is_used = |n: u8| (1..=127).contains(&used.wrapping_sub(n));
-                while self.ahead.front().is_some_and(|(n, _)| is_used(*n)) {
-                    self.ahead.pop_front();
-                }
-                self.stale = true;
-            }
+            } => self.hear(shown, run, from, used, turns),
             ToFriend::Check(at, hash) => {
                 // With something missing it may be the sum of a game this device has yet to hear of.
                 if !self.gap && self.check.0 == at && self.check.1 != hash {
@@ -441,27 +151,118 @@ impl Friend {
                     (self.skip, self.gap) = (run, true);
                 }
             }
+            ToFriend::Night(night) => shown.night = night,
+            ToFriend::Still => {}
+            ToFriend::Heir => self.named = true,
+            ToFriend::NewHost(id, host) => {
+                if self.standing != Standing::Joining && id != self.id {
+                    (self.moved, self.host) = (true, host);
+                }
+            }
+            ToFriend::Goes(id, host) => {
+                (self.id, self.host) = (id, host);
+                // What the last host had not used is of no use to this one.
+                self.ahead.clear();
+                self.unsent.clear();
+                self.next = 0;
+                (self.moved, self.gap, self.stale) = (false, false, true);
+                self.named = false;
+                self.silent = 0;
+            }
+            ToFriend::Give(from) => self.give = Some(from),
+            ToFriend::Count(n) => self.count = (n > 0).then_some(n),
         }
+    }
+
+    fn begin(&mut self, shown: &mut Session, begin: Begin) {
+        self.wait();
+        let Some(color) = self.color else { return };
+        let plays = begin.colors.contains(&color);
+        let mut truth = Box::new(Session::new());
+        for s in [&mut *truth, shown] {
+            s.online = Some(color);
+            s.watching = !plays;
+            s.follow_host();
+            s.mode = begin.mode;
+            s.run = begin.run.wrapping_sub(1);
+            s.bout.round = begin.round;
+            s.seat(&begin.colors);
+            s.begin(begin.stage);
+            s.hurry = begin.hurry;
+        }
+        self.said = vec![Command::default(); begin.colors.len()];
+        self.truth = Some(truth);
+        self.id = begin.id;
+        self.began = Some(begin);
+        self.standing = match plays {
+            true => Standing::Playing,
+            false => Standing::Watching,
+        };
+    }
+
+    fn hear(&mut self, shown: &Session, run: u8, from: u32, used: u8, turns: Vec<Turn>) {
+        let Some(truth) = self.truth.as_mut().filter(|t| t.run == run) else {
+            // A game whose beginning never came.
+            self.gap |= self.skip != Some(run);
+            return;
+        };
+        self.gap = from > self.have;
+        if self.gap {
+            return;
+        }
+        for turn in turns.into_iter().skip((self.have - from) as usize) {
+            if shown.watching {
+                // They hear it when they see it.
+                truth.play(&turn, &mut Sound::default());
+                self.later.push_back(turn.clone());
+            } else {
+                truth.play(&turn, &mut self.sound);
+            }
+            self.said.clone_from(&turn.said);
+            self.log.push_back(turn);
+            if self.log.len() > KEPT {
+                self.log.pop_front();
+                self.before += 1;
+            }
+            self.have += 1;
+            self.silent = 0;
+            // The host is not waiting for these: they never reached it.
+            if self.ahead.len() >= AHEAD {
+                self.ahead.pop_front();
+            }
+            if truth.sim.tick.is_multiple_of(HZ) {
+                self.check = (self.have, truth.sim.hash() as u32);
+            }
+        }
+        // Catching up is not heard all at once.
+        self.sound.hits.truncate(8);
+        let is_used = |n: u8| (1..=127).contains(&used.wrapping_sub(n));
+        while self.ahead.front().is_some_and(|(n, _)| is_used(*n)) {
+            self.ahead.pop_front();
+        }
+        self.stale = true;
     }
 
     /// What to tell the host this device has, when there is something it needs.
     pub fn wants(&self) -> Option<Has> {
         let run = self.truth.as_ref().map(|t| t.run);
+        let ticks = |run| Has::Ticks {
+            id: self.id,
+            run,
+            ticks: self.have,
+        };
+        let follows = matches!(self.standing, Standing::Playing | Standing::Watching);
         match (self.standing, run) {
             (Standing::Joining | Standing::Full, _) => Some(Has::Nothing),
-            (Standing::Waiting | Standing::Playing, _) if self.gap && self.skip.is_some() => {
-                Some(Has::Lost)
-            }
-            (Standing::Waiting, _) if self.gap => Some(Has::Nothing),
+            (Standing::Foreign, _) => None,
+            _ if self.gap && self.skip.is_some() => Some(Has::Lost),
+            (_, Some(run)) if self.moved => Some(ticks(run)),
+            (Standing::Waiting, _) if self.gap || self.moved => Some(Has::Nothing),
             (Standing::Waiting, _) => Some(Has::Here),
             // After the end nothing more comes, so there is no telling whether the host still
             // knows of this one.
-            (Standing::Playing, Some(run)) if self.gap || self.over || self.is_stuck() => {
-                Some(Has::Ticks {
-                    id: self.id,
-                    run,
-                    ticks: self.have,
-                })
+            (_, Some(run)) if follows && (self.gap || self.over || self.is_stuck()) => {
+                Some(ticks(run))
             }
             _ => None,
         }
@@ -472,6 +273,14 @@ impl Friend {
         if self.skip.is_some() {
             self.gap = false;
         }
+        if self.standing == Standing::Waiting {
+            self.moved = false;
+        }
+    }
+
+    /// Whether a new host waits to hear who this is.
+    pub fn has_moved(&self) -> bool {
+        self.moved
     }
 
     /// Out of step until the host begins something.
@@ -479,18 +288,71 @@ impl Friend {
         *self = Friend {
             standing: Standing::Waiting,
             color: self.color,
+            host: self.host,
+            id: self.id,
+            count: self.count,
             ..Friend::default()
         };
     }
 
     /// Whether it needs something of the host to go on, rather than only to be known of.
     pub fn is_missing(&self) -> bool {
-        self.gap || self.is_stuck()
+        self.gap || self.moved || self.is_stuck()
     }
 
     /// Whether the host has gone quiet with the game on.
     pub fn is_stuck(&self) -> bool {
-        self.standing == Standing::Playing && self.silent >= AHEAD
+        let follows = matches!(self.standing, Standing::Playing | Standing::Watching);
+        follows && self.silent >= AHEAD
+    }
+
+    /// The number a new host counts before the game goes on.
+    pub fn count(&self) -> Option<u8> {
+        self.count
+    }
+
+    /// Whether the host said on its way out that this one is to go on.
+    pub fn is_named(&self) -> bool {
+        self.named
+    }
+
+    /// If the host is gone, which of those left this one is, from 0, to go on in its place: they
+    /// ask for the room one after another. None if this device cannot, or a big screen is the
+    /// host: its players are all there.
+    pub fn turn_to_host(&self) -> Option<usize> {
+        if self.standing == Standing::Joining {
+            // Nobody has answered at all: the game is this one's, last of all. If it is a big
+            // screen's after all, the relay says no.
+            return Some(2 * MOST);
+        }
+        let color = self.color.filter(|_| self.host.is_some())?;
+        let Some(truth) = &self.truth else {
+            return (self.standing == Standing::Waiting).then_some(MOST + color);
+        };
+        let people = truth.seats.iter().filter(|s| !s.bot && !s.away);
+        let left = people.filter(|s| Some(s.color) != self.host);
+        let mut left = left.map(|s| s.color);
+        Some(left.position(|c| c == color).unwrap_or(MOST + color))
+    }
+
+    /// Goes on with the game in the host's place, as host number `id`: `shown` is the game now, as
+    /// far as this device was told. With none to go on with, it opens the lobby.
+    pub fn take_over(mut self, shown: &mut Session, id: u16) -> Hosting {
+        let own = self.color.unwrap_or(0);
+        let mut expect = [false; MOST];
+        if let Some(truth) = self.truth.take() {
+            for s in truth.seats.iter().filter(|s| !s.bot && !s.away) {
+                expect[s.color] = s.color != own && Some(s.color) != self.host;
+            }
+            shown.become_host(own);
+            shown.adopt(*truth);
+        } else {
+            shown.become_host(own);
+            shown.seat(&[own]);
+            shown.wait_in_lobby();
+        }
+        let new = Hosting::new(id, Some(own));
+        Hosting::after(self.id, new, self.began, self.before, self.log, expect)
     }
 
     /// Runs `ticks` more of the picture with the player's hand as `shown` has it. The sounds are
@@ -499,6 +361,9 @@ impl Friend {
         let Some(truth) = &self.truth else {
             return Sound::default();
         };
+        if shown.watching {
+            return self.look_on(shown, ticks);
+        }
         if std::mem::take(&mut self.stale) {
             shown.follow(truth, &self.said, self.ahead.iter().map(|(_, c)| *c));
         }
@@ -512,7 +377,8 @@ impl Friend {
         }
         self.silent += ticks as usize;
         for _ in 0..ticks {
-            if self.ahead.len() >= AHEAD {
+            // While a new host listens and counts, everything stands still.
+            if self.ahead.len() >= AHEAD || self.moved || self.count.is_some() {
                 break;
             }
             let own = shown
@@ -529,31 +395,127 @@ impl Friend {
         std::mem::take(&mut self.sound)
     }
 
+    /// Shows someone with no marble in it `ticks` more of the game, or more when they are far
+    /// behind.
+    fn look_on(&mut self, shown: &mut Session, ticks: u32) -> Sound {
+        let mut sound = Sound::default();
+        self.silent += ticks as usize;
+        let waiting = self.later.len();
+        let run = match waiting {
+            // It runs on evenly once it has begun, down to the last there is.
+            n if n > LATE => (n - BEHIND).min(HASTE),
+            _ => (ticks as usize).min(waiting),
+        };
+        for turn in self.later.drain(..run) {
+            shown.run_as(&turn, &mut sound);
+        }
+        self.over = shown.is_over() && self.later.is_empty();
+        if self.over {
+            self.silent = 0;
+        }
+        sound.hits.truncate(8);
+        shown.look_at_first();
+        sound
+    }
+
     /// What to send the host.
-    pub fn say(&mut self, shown: &Session) -> Vec<HandsSaid> {
+    pub fn say(&mut self, shown: &Session) -> Vec<ToHost> {
+        let mut out = Vec::new();
+        if let (Some(from), Some(run)) = (self.give.take(), self.truth.as_ref().map(|t| t.run)) {
+            let players = self.log.front().map_or(0, |t| t.said.len());
+            let first = from.max(self.before) - self.before;
+            let turns: Vec<Turn> = self.log.iter().skip(first as usize).cloned().collect();
+            let mut from = from.max(self.before);
+            for turns in turns.chunks(turns_that_fit(players)) {
+                let turns = turns.to_vec();
+                let many = turns.len() as u32;
+                out.push(ToHost::Ticks { run, from, turns });
+                from += many;
+            }
+        }
         if self.unsent.len() < 2 {
-            return Vec::new();
+            return out;
         }
         let said = std::mem::take(&mut self.unsent);
         let from = self.next.wrapping_sub(said.len() as u8);
         let each = said.chunks(HANDS_EACH).enumerate();
-        each.map(|(i, said)| HandsSaid {
-            run: shown.run,
-            from: from.wrapping_add((i * HANDS_EACH) as u8),
-            said: said.to_vec(),
-        })
-        .collect()
+        out.extend(each.map(|(i, said)| {
+            ToHost::Hands(HandsSaid {
+                run: shown.run,
+                from: from.wrapping_add((i * HANDS_EACH) as u8),
+                said: said.to_vec(),
+            })
+        }));
+        out
     }
 }
 
 impl Session {
+    /// Runs one tick as the host did, cameras and all.
+    pub(crate) fn play(&mut self, turn: &Turn, sound: &mut Sound) {
+        self.run_as(turn, sound);
+        self.look_on(1.0 / HZ as f32, sound);
+    }
+
     /// Runs one tick as the host did.
-    fn play(&mut self, turn: &Turn, sound: &mut Sound) {
+    fn run_as(&mut self, turn: &Turn, sound: &mut Sound) {
         for (i, seat) in self.seats.iter_mut().enumerate().take(MOST) {
             seat.away = turn.away >> i & 1 == 1;
         }
         self.run_tick(&turn.said, sound);
-        self.look_on(1.0 / HZ as f32, sound);
+    }
+
+    /// Someone with no marble in the game looks at whoever is out in front.
+    pub(crate) fn look_at_first(&mut self) {
+        let racing = |i: &usize| !self.seats[*i].away && self.seats[*i].place.is_none();
+        let first = (0..self.seats.len()).filter(racing);
+        let far = |i: &usize| (self.sim.state(*i).checkpoint, usize::MAX - i);
+        self.me = first.max_by_key(far).unwrap_or(self.me);
+    }
+
+    /// This device is the host from now on, its player having the colour `own`.
+    pub(crate) fn become_host(&mut self, own: usize) {
+        self.online = Some(own);
+        self.told = true;
+        self.remote = !(1 << own);
+    }
+
+    /// This device is told what happens from now on.
+    pub(crate) fn follow_host(&mut self) {
+        (self.told, self.remote) = (false, 0);
+        self.notes.clear();
+    }
+
+    /// Goes on with `game` in place of its own, as the host that this device is by now. What
+    /// belongs to the device and its player stays.
+    fn adopt(&mut self, mut game: Session) {
+        // The game as it was told has no picture: that goes on from this device's own.
+        self.follow(&game, &[], std::iter::empty());
+        for (new, old) in game.seats.iter_mut().zip(&self.seats) {
+            (new.marble, new.off, new.focus) = (old.marble, old.off, old.focus);
+        }
+        game.toys = std::mem::take(&mut self.toys);
+        game.things = std::mem::take(&mut self.things);
+        game.things_off = std::mem::take(&mut self.things_off);
+        std::mem::swap(&mut game.hands, &mut self.hands);
+        std::mem::swap(&mut game.record, &mut self.record);
+        std::mem::swap(&mut game.ghost, &mut self.ghost);
+        std::mem::swap(&mut game.ticks, &mut self.ticks);
+        game.night = self.night.take();
+        game.cost = self.cost.take();
+        game.eye = self.eye.take();
+        *self = Session {
+            frame: self.frame,
+            seconds: self.seconds,
+            me: self.me,
+            meets: self.meets,
+            phones: self.phones,
+            sent: self.sent,
+            turned: self.turned,
+            told: self.told,
+            remote: self.remote,
+            ..game
+        };
     }
 
     /// Runs the marbles, and nothing of the rules, on by a tick.

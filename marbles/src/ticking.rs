@@ -48,7 +48,7 @@ impl Session {
         self.frame += (dt.min(1.0) - self.frame) * 0.05;
         let dt = dt.clamp(0.0, 0.1);
         self.turn(size);
-        if !self.party {
+        if !self.party && !self.watching {
             let hand = self.hands.read(fingers, tilt, size, dt);
             if let Some(own) = self.seats.get_mut(self.me) {
                 own.hand = hand;
@@ -83,7 +83,7 @@ impl Session {
             return self.rest_marbles();
         }
         let said = self.said();
-        if self.online.is_some() {
+        if self.told {
             let away = self.seats.iter().map(|s| s.away).collect();
             let used = self.seats.iter().map(|s| s.used).collect();
             self.notes.push(Note::Tick {
@@ -93,21 +93,20 @@ impl Session {
             });
         }
         self.run_tick(&said, sound);
-        if self.online.is_some() && self.sim.tick.is_multiple_of(HZ) {
+        if self.told && self.sim.tick.is_multiple_of(HZ) {
             self.notes.push(Note::Check(self.sim.hash() as u32));
         }
     }
 
     /// What each player's hands say this tick; nothing for a bot, which every device works out.
     fn said(&mut self) -> Vec<Command> {
-        let own = self.online.map(|_| self.me);
         let mut said = Vec::with_capacity(self.seats.len());
         for i in 0..self.seats.len() {
             let push = self.way(self.seats[i].hand.0);
             let s = &mut self.seats[i];
             said.push(if s.bot {
                 Command::default()
-            } else if own.is_some_and(|me| me != i) {
+            } else if self.remote >> s.color & 1 == 1 {
                 s.take()
             } else {
                 Command::new(push, s.hand.1)
@@ -174,7 +173,7 @@ impl Session {
         }
         self.beat(sound);
         self.judge(sound);
-        if self.online.is_some() {
+        if self.told || self.online.is_some() {
             self.end_if_all_in();
             self.hurry_in();
         }

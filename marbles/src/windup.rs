@@ -278,8 +278,10 @@ impl Sim {
     }
 
     pub(crate) fn hash_windups(&self, mut hash: u64) -> u64 {
-        for t in self.set_off.iter().flatten() {
-            hash = (hash ^ u64::from(*t)).wrapping_mul(0x0100_0000_01B3);
+        for (i, t) in self.set_off.iter().enumerate() {
+            if let Some(t) = t {
+                hash = (hash ^ (i as u64) << 32 ^ u64::from(*t)).wrapping_mul(0x0100_0000_01B3);
+            }
         }
         hash
     }

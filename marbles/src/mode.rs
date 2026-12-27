@@ -51,6 +51,17 @@ impl Mode {
         Mode::Race(Map::Magnet),
     ];
 
+    /// What its times and its ghost are kept as. A level whose roads have changed is another
+    /// course: what was kept of the old one is of no use on it.
+    pub fn kept_as(self) -> String {
+        match self {
+            Mode::Level(n) if levels::DEALT_AGAIN.contains(&usize::from(n)) => {
+                format!("{} 2", self.name())
+            }
+            _ => self.name().to_string(),
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Mode::Race(map) => map.name(),

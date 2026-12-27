@@ -72,7 +72,7 @@ fn a_marble_may_stop_on_the_ceiling_and_go_on() {
 #[test]
 fn nobody_is_thrown_off_whatever_they_do() {
     let magnet = (0..levels::many()).filter(|n| levels::get(*n).course.map == Map::Magnet);
-    for n in magnet.step_by(2) {
+    for n in magnet {
         let course = &levels::get(n).course;
         let mut sim = Sim::along(course, 8);
         let mut seed = n as u32;

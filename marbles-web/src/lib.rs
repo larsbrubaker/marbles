@@ -63,13 +63,14 @@ mod browser {
         }
 
         fn on_page_hide(&mut self, _app: &mut App) {
+            self.state.borrow_mut().leave();
             self.save();
         }
     }
 
     /// Where a course's ghost is kept.
     fn ghosts(of: Mode) -> LocalStorageSettings {
-        LocalStorageSettings::new(format!("marbles.ghost.{}", of.name()))
+        LocalStorageSettings::new(format!("marbles.ghost.{}", of.kept_as()))
     }
 
     impl Host {

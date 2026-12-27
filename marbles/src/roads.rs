@@ -6,7 +6,7 @@ use glam::Vec3;
 
 use crate::course::{Course, Road, ROAD_THICK};
 use crate::physics::bv;
-use crate::steel::Steel;
+use crate::steel::{Steel, LIP_HIGH};
 
 /// How near a corner lies to a line to be on it, metres.
 pub(crate) const TOUCHING: f32 = 0.002;
@@ -77,4 +77,115 @@ pub(crate) fn mesh(course: &Course) -> MeshDef {
         }
     }
     def
+}
+
+/// How wide the bars along steel are.
+const LIP_WIDE: f32 = 0.1;
+
+/// The bars along the sides of steel that has them, open underneath where nothing gets.
+pub(crate) fn lips(course: &Course) -> Option<MeshDef> {
+    let mut def = MeshDef {
+        weld_vertices: true,
+        weld_tolerance: TOUCHING,
+        identify_edges: true,
+        ..MeshDef::default()
+    };
+    let mut triangle = |a: Vec3, b: Vec3, c: Vec3| {
+        let first = def.vertices.len() as i32;
+        def.vertices.extend([bv(a), bv(b), bv(c)]);
+        def.indices.extend([first, first + 1, first + 2]);
+    };
+    // Where each bar begins and ends.
+    let feet: Vec<Vec3> = (course.steels.iter().filter(|s| s.lipped))
+        .flat_map(|s| {
+            let off = s.wide / 2.0 - LIP_WIDE / 2.0;
+            let ends = s.parts.first().into_iter().chain(s.parts.last());
+            ends.flat_map(move |p| [-off, off].map(|o| p.at + p.side * o))
+        })
+        .collect();
+    for steel in course.steels.iter().filter(|s| s.lipped) {
+        for side in [-1.0f32, 1.0] {
+            // Round a bar from the foot of its inner face over the top to the outer foot.
+            let round = |s: &crate::steel::Section| {
+                let out = s.side * side;
+                let [inner, outer] =
+                    [steel.wide / 2.0 - LIP_WIDE, steel.wide / 2.0].map(|o| s.at + out * o);
+                let up = s.up * LIP_HIGH;
+                [inner, inner + up, outer + up, outer]
+            };
+            for w in steel.parts.windows(2) {
+                let (a, b) = (round(&w[0]), round(&w[1]));
+                for i in 0..3 {
+                    // Each face looks away from the bar, whichever side that is.
+                    let corners = [a[i], b[i], b[i + 1], a[i + 1]];
+                    let [p, q, r, s] = match side > 0.0 {
+                        true => corners,
+                        false => [corners[3], corners[2], corners[1], corners[0]],
+                    };
+                    triangle(p, q, r);
+                    triangle(p, r, s);
+                }
+            }
+            // And its two ends, but not where another bar goes on: a hidden face knocks a marble.
+            for (n, s) in [(false, steel.parts.first()), (true, steel.parts.last())] {
+                let Some(s) = s else { continue };
+                let [p, q, r, s] = round(s);
+                let foot = (p + s) / 2.0;
+                let same = |f: &&Vec3| f.distance(foot) < TOUCHING;
+                if feet.iter().filter(same).count() > 1 {
+                    continue;
+                }
+                let [p, q, r, s] = match n == (side > 0.0) {
+                    true => [s, r, q, p],
+                    false => [p, q, r, s],
+                };
+                triangle(p, q, r);
+                triangle(p, r, s);
+            }
+        }
+    }
+    (!def.vertices.is_empty()).then_some(def)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_bar_faces_outward() {
+        for n in 0..crate::levels::many() {
+            let course = &crate::levels::get(n).course;
+            let Some(def) = lips(course) else { continue };
+            let at = |i: i32| {
+                let v = def.vertices[i as usize];
+                Vec3::new(v.x, v.y, v.z)
+            };
+            // The middle line of every bar.
+            let bars: Vec<Vec3> = (course.steels.iter().filter(|s| s.lipped))
+                .flat_map(|s| {
+                    let off = s.wide / 2.0 - LIP_WIDE / 2.0;
+                    s.parts.windows(2).flat_map(move |w| {
+                        (0..20).flat_map(move |n| {
+                            let t = (n as f32 + 0.5) / 20.0;
+                            [-off, off].map(|o| {
+                                let at = |p: &crate::steel::Section| {
+                                    p.at + p.side * o + p.up * LIP_HIGH / 2.0
+                                };
+                                at(&w[0]).lerp(at(&w[1]), t)
+                            })
+                        })
+                    })
+                })
+                .collect();
+            for t in def.indices.chunks(3) {
+                let [a, b, c] = [at(t[0]), at(t[1]), at(t[2])];
+                let middle = (a + b + c) / 3.0;
+                let from = (bars.iter())
+                    .min_by(|p, q| p.distance(middle).total_cmp(&q.distance(middle)))
+                    .expect("a bar");
+                let out = (b - a).cross(c - a).normalize();
+                assert!(out.dot(middle - *from) > 0.0, "level {n} at {middle}");
+            }
+        }
+    }
 }

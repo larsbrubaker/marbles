@@ -9,7 +9,8 @@ use marbles::run::{Action, Session};
 pub fn all() -> String {
     let mut out = String::new();
     let hills = (0..hill::many()).map(|n| Mode::Big(n as u16));
-    let more = [Mode::Level(0), Mode::Level(39), Mode::Tether(1)];
+    let more = [0, 14, 39, 47].map(Mode::Level);
+    let more = more.into_iter().chain([Mode::Tether(1)]);
     for mode in Mode::ALL.into_iter().chain(more).chain(hills) {
         let mut session = Session::with(3);
         session.online = Some(0);

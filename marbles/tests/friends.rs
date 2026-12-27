@@ -1,196 +1,23 @@
-//! Friends playing online, each on their own device: the real sessions at every end, with a slow
-//! and uneven connection in between that is only a queue. `online` and the relay are tested in
-//! `online.rs`.
+//! Friends playing online, each on their own device (`devices`). `online` and the relay are tested in
+//! `online.rs`, and what happens when the host goes in `handover.rs`.
 
-use std::collections::VecDeque;
+mod devices;
 
+use devices::{still, wild, Game};
 use glam::Vec2;
-use marbles::friends::{Friend, Has, Hosting, Standing};
+use marbles::friends::{Has, Standing};
 use marbles::hill;
 use marbles::mode::Mode;
 use marbles::pitch::Contest;
 use marbles::run::{Action, Session, Stage, HZ};
-use marbles::turns::{ToFriend, ToHost};
-
-/// Messages under way, each with the tick it lands on, never out of order.
-#[derive(Default)]
-struct Wire {
-    under_way: VecDeque<(u32, Vec<u8>)>,
-    seed: u32,
-    /// Everything sent meanwhile is lost.
-    dead: bool,
-}
-
-impl Wire {
-    fn send(&mut self, now: u32, bytes: Vec<u8>) {
-        if self.dead {
-            return;
-        }
-        self.seed = self
-            .seed
-            .wrapping_mul(1_664_525)
-            .wrapping_add(1_013_904_223);
-        // 50 to 130 ms, and now and then a third of a second.
-        let late = 3
-            + (self.seed >> 24) % 6
-            + if (self.seed >> 16).is_multiple_of(50) {
-                20
-            } else {
-                0
-            };
-        let last = self.under_way.back().map_or(0, |(at, _)| *at);
-        self.under_way.push_back((last.max(now + late), bytes));
-    }
-
-    fn landed(&mut self, now: u32) -> Vec<Vec<u8>> {
-        let n = self
-            .under_way
-            .iter()
-            .take_while(|(at, _)| *at <= now)
-            .count();
-        self.under_way.drain(..n).map(|(_, b)| b).collect()
-    }
-}
-
-struct Device {
-    color: usize,
-    friend: Friend,
-    shown: Session,
-    down: Wire,
-    up: Wire,
-    asked: u32,
-    /// Their phone is locked.
-    asleep: bool,
-}
-
-/// The host, 0, and friends of these colours.
-struct Game {
-    now: u32,
-    host: Session,
-    hosting: Hosting,
-    friends: Vec<Device>,
-    /// Messages sent.
-    told: usize,
-}
-
-impl Game {
-    fn new(colors: &[usize]) -> Game {
-        let mut host = Session::new();
-        host.online = Some(0);
-        host.act(Action::Mode(Mode::Knockout));
-        let mut game = Game {
-            now: 0,
-            host,
-            hosting: Hosting::default(),
-            friends: Vec::new(),
-            told: 0,
-        };
-        for c in colors {
-            game.join(*c);
-        }
-        game.run(140, |_, _| still());
-        game
-    }
-
-    fn join(&mut self, color: usize) {
-        self.friends.push(Device {
-            color,
-            friend: Friend::default(),
-            shown: Session::new(),
-            down: Wire {
-                seed: color as u32,
-                ..Wire::default()
-            },
-            up: Wire {
-                seed: color as u32 + 90,
-                ..Wire::default()
-            },
-            asked: 0,
-            asleep: false,
-        });
-    }
-
-    fn play(&mut self, mode: Mode) {
-        self.host.act(Action::Mode(mode));
-        self.run(40, |_, _| still());
-        self.host.act(Action::Go);
-    }
-
-    /// Every device a tick at a time; `hand` gives a colour's hand.
-    fn run(&mut self, ticks: u32, hand: impl Fn(usize, u32) -> (Vec2, bool)) {
-        for _ in 0..ticks {
-            self.now += 1;
-            let now = self.now;
-            for d in &mut self.friends {
-                for bytes in d.up.landed(now) {
-                    match ToHost::read(&bytes).expect("a friend's") {
-                        ToHost::Hands(h) => self.hosting.heard(&mut self.host, d.color, &h),
-                        ToHost::Hi(_, has) => self.hosting.came(&mut self.host, d.color, has),
-                        ToHost::Ask(_) => {}
-                    }
-                }
-            }
-            self.hosting.gather(&mut self.host);
-            let own = self.host.me;
-            self.host.seats[own].hand = hand(0, now);
-            self.host.step();
-            for (color, what) in self.hosting.tell(&mut self.host, 1) {
-                self.told += 1;
-                if let Some(d) = self.friends.iter_mut().find(|d| d.color == color) {
-                    d.down.send(now, what.bytes());
-                }
-            }
-            for d in self.friends.iter_mut().filter(|d| !d.asleep) {
-                for bytes in d.down.landed(now) {
-                    let what = ToFriend::read(&bytes).expect("news");
-                    d.friend.told(&mut d.shown, what);
-                }
-                if let Some(own) = d.shown.seats.get_mut(d.shown.me) {
-                    own.hand = hand(d.color, now);
-                }
-                d.friend.run_on(&mut d.shown, 1);
-                let wait = if d.friend.is_missing() {
-                    HZ
-                } else {
-                    HZ * 5 / 2
-                };
-                if let Some(has) = d.friend.wants().filter(|_| now - d.asked > wait) {
-                    d.asked = now;
-                    d.friend.asked();
-                    d.up.send(now, ToHost::Hi(0, has).bytes());
-                }
-                for hands in d.friend.say(&d.shown) {
-                    d.up.send(now, ToHost::Hands(hands).bytes());
-                }
-            }
-        }
-    }
-
-    fn all_along(&self) -> bool {
-        let playing = |d: &Device| d.friend.standing == Standing::Playing;
-        self.friends.iter().all(playing)
-    }
-}
-
-fn still() -> (Vec2, bool) {
-    (Vec2::ZERO, false)
-}
-
-/// Somebody who changes their mind three times a second.
-fn wild(color: usize, now: u32) -> (Vec2, bool) {
-    let n = (now / 20 + color as u32 * 977).wrapping_mul(2_654_435_761);
-    let axis = |shift: u32| ((n >> shift) & 0xFF) as f32 / 127.5 - 1.0;
-    (
-        Vec2::new(axis(24), axis(16)).clamp_length_max(1.0),
-        n >> 13 & 3 == 0,
-    )
-}
+use marbles::turns::ToFriend;
 
 #[test]
 fn every_device_plays_the_same_game_whatever_it_is() {
     let mut game = Game::new(&[1, 4]);
     let hills = (0..hill::many()).map(|n| Mode::Big(n as u16));
-    let more = [Mode::Level(0), Mode::Level(39), Mode::Tether(1)];
+    let more = [0, 14, 39, 47].map(Mode::Level);
+    let more = more.into_iter().chain([Mode::Tether(1)]);
     for mode in Mode::ALL.into_iter().chain(more).chain(hills) {
         game.play(mode);
         for _ in 0..12 {
@@ -267,10 +94,13 @@ fn whoever_goes_is_not_waited_for_and_comes_back_into_the_same_game() {
         tick(a).abs_diff(tick(b))
     };
     assert!(far(&game) < 40, "{} ticks apart", far(&game));
-    // Someone new plays from the next one on.
+    // Someone new sees all of this one, and plays from the next on.
     game.join(5);
     game.run(200, wild);
-    assert_eq!(game.friends[2].friend.standing, Standing::Waiting);
+    let late = &game.friends[2];
+    assert_eq!(late.friend.standing, Standing::Watching);
+    assert!(late.shown.watching && tick(&late.shown).abs_diff(tick(&game.host)) < 40);
+    assert_eq!(game.hosting.colors(), [0, 1, 2, 5]);
     game.play(Mode::Paint);
     game.run(300, wild);
     assert!(game.all_along());
@@ -484,7 +314,9 @@ fn a_connection_that_blinks_between_games_costs_nobody_the_next() {
         game.run(10, wild);
     }
     game.run(HZ, |_, _| still());
-    assert_eq!(game.friends[2].friend.standing, Standing::Waiting);
+    // They saw how it ended.
+    assert_eq!(game.friends[2].friend.standing, Standing::Watching);
+    assert_eq!(game.friends[2].shown.stage, Stage::Done);
     // The host's connection goes and comes; nobody is told.
     for c in [1, 2, 5] {
         game.hosting.went(c);

@@ -51,11 +51,13 @@ pub fn all() -> Vec<ToolDescriptor> {
             "mode": {"type": "string", "enum": games, "description": "Which game, course or long level. Default the first. Knockout with one player adds three bots; everyone shares one picture."},
             "menu": {"type": "boolean", "description": "Stay on the opening screen instead of starting."}
         })),
-        tool("party", "Opens a room on a site with the relay and brings phones into it: each is a real controller, joined over the network, so ticks then take their real time. The big screen is in the lobby; press Enter to start the race. `hands` then move the phones.", json!({
+        tool("party", "Opens a room on a site with the relay and brings phones into it: each is a real controller, joined over the network, so ticks then take their real time. The big screen is in the lobby; press Enter to start the race. `hands` then move the phones. Friends come after the phones, each with the game on a screen of their own.", json!({
             "site": {"type": "string", "description": "Like http://localhost:8787 (a local wrangler dev)."},
-            "phones": {"type": "integer", "minimum": 1, "maximum": 8},
+            "phones": {"type": "integer", "minimum": 0, "maximum": 8, "description": "With none there is no big screen: this one is player 0, and plays with friends."},
+            "friends": {"type": "integer", "minimum": 0, "maximum": 7, "description": "Their screens are \"phone\" and a number too, after the phones."},
             "pick": {"type": "boolean", "description": "False leaves every phone asking how to steer."}
         })),
+        tool("friend", "One more friend opens the link of the room now open, however far its game has got. They get the next `phone` number.", json!({})),
         tool("play", "Runs the game this many ticks and says where everyone is. With `every`, pictures the screens each time that many ticks pass (1 for frame by frame), and always at the end if `screens` is given.", json!({
             "ticks": {"type": "integer", "minimum": 1, "maximum": 7200},
             "hands": hands,

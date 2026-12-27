@@ -33,15 +33,18 @@ pub struct Game {
     aims: Vec<Aim>,
     /// What each hand is held to.
     held: Vec<(Vec2, bool)>,
-    /// The phones of a party, by player.
+    /// The phones of a party, by player, and the friends who play along on their own screens.
     phones: Vec<End>,
     kept: HashMap<String, Saved>,
+    /// Where the room now open is, and its code.
+    room: Option<(Site, String)>,
 }
 
 /// A widget tree and what it shows.
 struct End {
     state: Shared,
     app: App,
+    player: usize,
 }
 
 impl End {
@@ -50,7 +53,11 @@ impl End {
         let mut app = App::new(Box::new(RollView::new(state.clone())));
         app.layout(Size::new(1280.0, 720.0));
         app.focus_first();
-        End { state, app }
+        End {
+            state,
+            app,
+            player: 0,
+        }
     }
 }
 
@@ -118,7 +125,7 @@ fn screens_of(v: &Value, players: usize, phones: usize) -> Said<Vec<Seen>> {
 
 impl Game {
     pub fn new() -> Game {
-        let End { state, app } = End::new();
+        let End { state, app, .. } = End::new();
         Game {
             state,
             app,
@@ -127,6 +134,7 @@ impl Game {
             held: vec![Default::default()],
             phones: Vec::new(),
             kept: HashMap::new(),
+            room: None,
         }
     }
 
@@ -154,6 +162,10 @@ impl Game {
                 Ok(ToolResult::json(self.report()))
             }
             "party" => self.party(v),
+            "friend" => {
+                self.friend()?;
+                Ok(ToolResult::json(self.report()))
+            }
             "play" => self.play(v),
             "screens" => {
                 let shots = self.shoot(v)?;
@@ -279,46 +291,82 @@ impl Game {
         self.answer(shots, whole(v, "sheet"))
     }
 
-    /// Opens a room on a site and brings phones into it.
+    /// Opens a room on a site and brings phones and friends into it.
     fn party(&mut self, v: &Value) -> Said<ToolResult> {
-        let count = whole(v, "phones").unwrap_or(2).clamp(1, 8);
+        let phones = whole(v, "phones").unwrap_or(2).min(8);
+        let friends = whole(v, "friends").unwrap_or(0).min(8 - phones.max(1));
         let origin = text(v, "site");
         if !origin.starts_with("http") {
             return Err("`site` is needed: where the relay is, like http://localhost:8787".into());
         }
+        let site = Site {
+            origin: origin.clone(),
+            path: "/play/marbles/".into(),
+        };
         self.phones.clear();
         let mut state = self.state.borrow_mut();
         state.act(Action::Menu);
-        state.invite(Site {
-            origin: origin.clone(),
-            path: "/play/marbles/".into(),
-        });
-        state.act(Action::Together);
-        let room = state.room().ok_or("no room could be opened")?.to_string();
+        state.meet(site.clone());
+        if phones > 0 {
+            state.act(Action::Together);
+        } else {
+            state.act(Action::Friends);
+            state.act(Action::Pick(Steer::Swipe));
+        }
+        let online = state
+            .online()
+            .and_then(|o| o.invitation.page.split_once('='));
+        let room = state.room().or(online.map(|(_, room)| room));
+        let room = room.ok_or("no room could be opened")?.to_string();
         drop(state);
-        self.aims = vec![None; count];
-        self.held = vec![Default::default(); count];
-        for i in 0..count {
-            let phone = End::new();
-            let mut c = Controller::join(&origin, &room).ok_or("that room cannot be joined")?;
-            c.held = Some(Default::default());
-            if v.get("pick").and_then(Value::as_bool) != Some(false) {
-                c.act(Action::Pick(
-                    [Steer::Tilt, Steer::Swipe, Steer::Stick][i % 3],
-                ));
+        self.room = Some((site, room.clone()));
+        let own = usize::from(phones == 0);
+        let count = own + phones + friends;
+        self.aims = vec![None; own + phones];
+        self.held = vec![Default::default(); own + phones];
+        for i in own..count {
+            if i >= phones {
+                self.friend()?;
+            } else {
+                let mut end = End::new();
+                end.player = i;
+                let mut state = end.state.borrow_mut();
+                let steer = [Steer::Tilt, Steer::Swipe, Steer::Stick][i % 3];
+                let mut c = Controller::join(&origin, &room).ok_or("that room cannot be joined")?;
+                c.held = Some(Default::default());
+                if v.get("pick").and_then(Value::as_bool) != Some(false) {
+                    c.act(Action::Pick(steer));
+                }
+                state.controller = Some(c);
+                drop(state);
+                self.phones.push(end);
             }
-            phone.state.borrow_mut().controller = Some(c);
-            self.phones.push(phone);
             // One at a time, so player and seat are the same number.
             let start = Instant::now();
             while self.state.borrow().session.seats.len() <= i {
                 if start.elapsed() > Duration::from_secs(10) {
-                    return Err(format!("phone {i} did not get through to {origin}"));
+                    return Err(format!("player {i} did not get through to {origin}"));
                 }
                 self.tick();
             }
         }
         Ok(ToolResult::json(self.report()))
+    }
+
+    /// One more friend with the link.
+    fn friend(&mut self) -> Said<()> {
+        let (site, room) = self.room.clone().ok_or("`party` opens a room first")?;
+        let mut end = End::new();
+        end.player = self.aims.len();
+        self.aims.push(None);
+        self.held.push(Default::default());
+        let mut state = end.state.borrow_mut();
+        state.meet(site);
+        state.join(&room);
+        state.act(Action::Pick(Steer::Swipe));
+        drop(state);
+        self.phones.push(end);
+        Ok(())
     }
 
     fn tick(&mut self) {
@@ -342,14 +390,20 @@ impl Game {
             for (seat, held) in session.seats.iter_mut().zip(&self.held) {
                 seat.hand = *held;
             }
+        } else if session.online.is_some() {
+            hold(session, self.held[0]);
         }
         state.step();
-        for (phone, held) in self.phones.iter().zip(&self.held) {
+        for phone in &self.phones {
+            let held = self.held[phone.player];
             let mut phone = phone.state.borrow_mut();
             if let Some(c) = &mut phone.controller {
-                c.held = Some(*held);
+                c.held = Some(held);
+                phone.advance(1.0 / HZ as f32);
+            } else {
+                hold(&mut phone.session, held);
+                phone.step();
             }
-            phone.advance(1.0 / HZ as f32);
         }
         if !self.phones.is_empty() {
             std::thread::sleep(Duration::from_secs(1) / HZ);
@@ -479,6 +533,17 @@ impl Game {
             out = out.with_image_png(png_of(s)?);
         }
         Ok(out)
+    }
+}
+
+/// What the player of this screen does in a game with friends, if they have a marble in it.
+fn hold(session: &mut Session, held: (Vec2, bool)) {
+    let own = session.me;
+    let color = session.online;
+    if let Some(seat) = session.seats.get_mut(own) {
+        if Some(seat.color) == color {
+            seat.hand = held;
+        }
     }
 }
 

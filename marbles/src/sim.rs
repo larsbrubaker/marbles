@@ -29,7 +29,7 @@ use crate::paint::Paint;
 use crate::physics::{add_marble, add_post, bq, bv, empty_world, frame, gq, gv, wood, COURSE};
 use crate::pitch::{Contest, Pitch};
 use crate::roads;
-use crate::steel::{Held, Lie, Steel, LIP_HIGH};
+use crate::steel::{Held, Lie};
 use crate::toys;
 
 pub use crate::rolling::WIND_UP;
@@ -131,24 +131,13 @@ impl Sim {
             def.base_material.restitution = 0.35;
             create_hull_shape(&mut world, body, &def, &hull.base);
         }
-        for steel in course.steels.iter().filter(|s| s.lipped) {
-            for w in steel.parts.windows(2) {
-                let turn = Steel::turn(&w[0], &w[1]);
-                let long = w[0].at.distance(w[1].at);
-                for side in [-1.0f32, 1.0] {
-                    let mut d = default_body_def();
-                    let out = Vec3::Y * side * (steel.wide / 2.0 - 0.05);
-                    let at = (w[0].at + w[1].at) / 2.0;
-                    d.position = bv(at + turn * (out + Vec3::Z * LIP_HIGH / 2.0));
-                    d.rotation = bq(turn);
-                    let body = create_body(&mut world, &d);
-                    let hull = make_box_hull(long / 2.0 + 0.02, 0.05, LIP_HIGH / 2.0);
-                    let mut def = wood();
-                    def.base_material.friction = 0.1;
-                    def.base_material.restitution = 0.2;
-                    create_hull_shape(&mut world, body, &def, &hull.base);
-                }
-            }
+        // One mesh for every bar: a body for each made a level's steel dear to save and restore.
+        if let Some(lips) = roads::lips(course) {
+            let mesh = create_mesh(&lips, None).expect("the bars make a mesh");
+            let mut def = wood();
+            def.base_material.friction = 0.1;
+            def.base_material.restitution = 0.2;
+            create_mesh_shape(&mut world, ground, &def, &mesh, bv(Vec3::ONE));
         }
         let bumpers = (course.pegs.iter())
             .map(|peg| (add_post(&mut world, ground, peg.at, 0.7), *peg))

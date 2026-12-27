@@ -27,6 +27,29 @@ fn tiles(size: Vec2, offer: [Mode; 3]) -> [Button; 3] {
     })
 }
 
+/// What there is to press while a night's own picture is up: the way out, and on the screen of
+/// whoever picks the next round, the three to pick from. A big screen has only the way out: its
+/// players pick on their phones, and begin the next game there. Once a night with friends is over
+/// there is a way on.
+pub(crate) fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
+    let mut out = vec![hud::menu(size)];
+    match session.night.as_ref().map(|n| n.part) {
+        Some(Part::Pick(who, offer)) if session.online == Some(who) => {
+            out.extend(tiles(size, offer));
+        }
+        Some(Part::Over) if session.online.is_some() => {
+            let big = Vec2::new(200.0, 54.0) * unit(size);
+            out.push(Button {
+                at: Vec2::new((size.x - big.x) / 2.0, size.y * 0.05),
+                size: big,
+                action: Action::Mode(session.mode),
+            });
+        }
+        _ => {}
+    }
+    out
+}
+
 pub fn toy(session: &Session, set: &look::Set, night: &Night, size: Vec2) -> Toy {
     let dim = 0.5;
     let mut toy = match session.mode.is_race() {
@@ -190,6 +213,18 @@ pub fn toy(session: &Session, set: &look::Set, night: &Night, size: Vec2) -> Toy
     let high = 0.37 * menu.size.y / size.y;
     let (x, y) = (at.x / size.x, at.y / size.y - high * 0.36);
     write(&mut parts, "MENU", x, y, high, 0.3, CREAM, 9.0);
+    if let (Part::Over, Some(b)) = (night.part, buttons(session, size).get(1)) {
+        let grow = ease::pop((age - 1.5) / 0.4).max(0.01);
+        signs.tile(&mut parts, b, &f, GOLD, Quat::IDENTITY, grow);
+        let line = Line {
+            at: f.toward(f.at(b.at + b.size * Vec2::new(0.5, 0.33)), 0.1),
+            size: b.size.y * 0.46 * f.unit() * grow,
+            turn: upright(),
+            face: srgb(GOLD),
+            back: srgb(PLUM),
+        };
+        signs.write(&mut parts, "GO ON", &line, |_| Stand::STILL);
+    }
     toy.overlay = Some(Overlay { camera, parts });
     toy
 }
@@ -216,7 +251,10 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, night: &Night, size: Vec2
             hud::banner(ctx, rule, cx, size.y * 0.36, big, PAPER);
         }
         Part::Pick(who, offer) => {
-            let what = format!("{} is last, and picks the next round", NAMES[who % 8]);
+            let what = match session.online == Some(who) {
+                true => "You are last: pick the next round".to_string(),
+                false => format!("{} is last, and picks the next round", NAMES[who % 8]),
+            };
             let big = hud::fit(ctx, &what, 19.0 * u, size.x * 0.9);
             hud::banner(ctx, &what, cx, size.y * 0.285, big, PAINT_GOLD);
             for (b, mode) in tiles(size, offer).iter().zip(offer) {
@@ -226,7 +264,10 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, night: &Night, size: Vec2
             }
         }
         Part::Over => {
-            let what = "Another night, or any game you like: it is on your phones";
+            let what = match session.online {
+                Some(_) => "Another night, or any game you like",
+                None => "Another night, or any game you like: it is on your phones",
+            };
             let big = hud::fit(ctx, what, 17.0 * u, size.x * 0.9);
             hud::banner(ctx, what, cx, size.y * 0.16, big, PAPER);
         }

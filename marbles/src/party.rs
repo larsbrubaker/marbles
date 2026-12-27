@@ -1,15 +1,22 @@
 //! Playing on a big screen by phone, alone or together, each phone a controller: the game's end. It
 //! opens a room through gfg-pad, fills in the seats' hands from what the phones say, and tells
 //! each phone how its own marble is doing. The phone's end is `controller`.
+//!
+//! Friends who are somewhere else can be in it too, each on their own screen: this one is then a
+//! game's host with no hands of its own (`hosting`), and everyone has the colour of their seat in
+//! the room.
 
 use gfg_pad::qr::QrCode;
 use gfg_pad::{Heard, Host, State, SEATS};
 use glam::Vec2;
 
-use crate::night::{self, Part};
+use crate::friends::Has;
+use crate::hosting::Hosting;
+use crate::night::{self, Night, Part};
+use crate::online::{self, Invitation};
 use crate::pitch::team;
-use crate::run::{Action, Hit, Seat, Session, Stage, WIND_LAMPS};
-use crate::turns::ToHost;
+use crate::run::{Action, Hit, Seat, Session, Stage, HZ, WIND_LAMPS};
+use crate::turns::{ToFriend, ToHost};
 use crate::wire::{self, Face, ToGame, ToPad, Tonight};
 
 /// Seconds without a word from a phone before its hand counts as open: phones say something
@@ -31,11 +38,20 @@ pub struct Party {
     /// What a phone's camera reads to join, and the same address to read.
     pub code: QrCode,
     pub page: String,
+    /// What a friend somewhere else opens to be in it.
+    pub invitation: Invitation,
+    hosting: Hosting,
+    /// When it last told friends anything.
+    told: f64,
+    /// Whether the room has ever been open, and where it is.
+    opened: bool,
+    site: String,
+    path: String,
 }
 
 #[derive(Clone, Default)]
 struct Phone {
-    /// Not a controller, but a friend's own game waiting for this one to be with friends again.
+    /// Not a controller, but a friend's own game.
     friend: bool,
     hand: (Vec2, bool),
     /// Which run that hand is for.
@@ -51,11 +67,20 @@ struct Phone {
 impl Party {
     /// Opens a room on the site at `site`, where this game's page is at `path`.
     pub fn open(site: &str, path: &str) -> Option<Party> {
-        let host = Host::open(site)?;
+        Party::on(Host::open(site)?, site, path)
+    }
+
+    fn on(host: Host, site: &str, path: &str) -> Option<Party> {
         let page = host.page(path);
         Some(Party {
             code: QrCode::encode(&page).ok()?,
             page,
+            invitation: Invitation::to(site, path, host.room())?,
+            hosting: Hosting::new(online::id(), None),
+            told: 0.0,
+            opened: false,
+            site: site.to_string(),
+            path: path.to_string(),
             host,
             phones: Default::default(),
             at: 0.0,
@@ -71,8 +96,13 @@ impl Party {
         self.host.room()
     }
 
-    /// The colours of the phones here now.
+    /// The colours of everyone here now, near and far.
     fn here(&self) -> Vec<usize> {
+        self.hosting.colors()
+    }
+
+    /// The colours of the phones here now.
+    fn phones(&self) -> Vec<usize> {
         let phone = |i: &usize| self.host.is_here(*i) && !self.phones[*i].friend;
         (0..SEATS).filter(phone).collect()
     }
@@ -83,10 +113,20 @@ impl Party {
         let (mut go, mut mode, mut night) = (false, None, false);
         let mut picks = Vec::new();
         // While a night is on, what comes next is not for just anyone to say.
-        let on = (session.night.as_ref()).is_some_and(|n| n.part != Part::Over);
-        for news in self.host.poll(now) {
+        let on = session.night.as_ref().is_some_and(Night::is_on);
+        let news = self.host.poll(now);
+        self.opened |= self.host.is_ours();
+        if self.host.state() == State::Taken && !self.opened {
+            // The room this tab once had is somebody else's by now.
+            let new = Host::open_another(&self.site);
+            if let Some(new) = new.and_then(|h| Party::on(h, &self.site, &self.path)) {
+                *self = new;
+            }
+        }
+        for news in news {
             match news {
                 Heard::Here(i) | Heard::Away(i) => {
+                    self.hosting.went(i);
                     self.phones[i] = Phone {
                         heard: now,
                         ..Phone::default()
@@ -109,13 +149,37 @@ impl Party {
                     Some(ToGame::Mode(m)) if session.stage != Stage::Play => mode = Some(m),
                     Some(ToGame::Next) if session.stage == Stage::Done => next = true,
                     Some(ToGame::Mode(_) | ToGame::Next) => {}
-                    // A friend's page, from when this screen's game was with friends.
-                    None => self.phones[i].friend |= ToHost::read(&bytes).is_some(),
+                    None => match ToHost::read(&bytes) {
+                        Some(ToHost::Hi(build, had, has)) if build == crate::turns::build() => {
+                            self.phones[i].friend = true;
+                            // What they have may be of a game they were another colour in.
+                            let has = if had == Some(i) { has } else { Has::Nothing };
+                            self.hosting.came(session, i, has);
+                        }
+                        Some(ToHost::Hi(..)) => {
+                            self.phones[i].friend = true;
+                            self.host.say(i, &ToFriend::Foreign.bytes());
+                        }
+                        Some(ToHost::Hands(hands)) => self.hosting.heard(session, i, &hands),
+                        Some(ToHost::Ask(Action::Mode(m))) if on => picks.push((i, m)),
+                        Some(ToHost::Ask(what)) if !on && session.stage != Stage::Play => {
+                            match what {
+                                Action::Mode(m) => mode = Some(m),
+                                Action::Night => night = true,
+                                Action::Next => next = session.stage == Stage::Done,
+                                _ => go = true,
+                            }
+                        }
+                        _ => {}
+                    },
                 },
             }
         }
+        self.hosting.with_phones(&self.phones());
+        let friends = (0..SEATS).filter(|i| self.phones[*i].friend);
+        session.remote = friends.fold(0, |bits, i| bits | 1 << i);
+        self.hosting.gather(session);
         let here = self.here();
-        session.gather(&here);
         // Between games even the one just played is worth picking: it goes back to the lobby.
         let again = session.stage == Stage::Done;
         if let Some(mode) = mode.filter(|m| again || *m != session.mode) {
@@ -137,6 +201,9 @@ impl Party {
         }
         for seat in session.seats.iter_mut().filter(|s| !s.bot) {
             let phone = &self.phones[seat.color];
+            if phone.friend {
+                continue;
+            }
             seat.away = !here.contains(&seat.color) || now - phone.heard > GONE;
             let fresh = now - phone.heard < SILENT && phone.run == session.run;
             seat.hand = match fresh {
@@ -144,7 +211,6 @@ impl Party {
                 false => (Vec2::ZERO, false),
             };
         }
-        session.end_if_all_in();
     }
 
     /// Begins a party night for everyone here, if they are enough.
@@ -156,7 +222,7 @@ impl Party {
     /// goes on by itself.
     pub fn go(&mut self, session: &mut Session) {
         let here = self.here();
-        if session.night.as_ref().is_some_and(|n| n.part != Part::Over) {
+        if session.night.as_ref().is_some_and(Night::is_on) {
             return;
         }
         session.night = None;
@@ -178,10 +244,15 @@ impl Party {
         }
     }
 
-    /// Tells every phone what has changed for it.
-    pub fn tell(&mut self, session: &Session, now: f64) {
+    /// Tells every phone what has changed for it, and friends what happened.
+    pub fn tell(&mut self, session: &mut Session, now: f64) {
+        let ticks = ((now - self.told) * f64::from(HZ)).round().clamp(1.0, 6.0);
+        self.told = now;
+        for (color, what) in self.hosting.tell(session, ticks as u32) {
+            self.host.say(color, &what.bytes());
+        }
         let crowd = self.here().len() >= night::FEWEST;
-        for color in self.here() {
+        for color in self.phones() {
             let phone = &mut self.phones[color];
             let who = session
                 .seats

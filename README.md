@@ -75,11 +75,15 @@ anywhere. Pick how you steer, then send the link or show the code; up to eight c
 of them can start or change the game. Every device runs the whole game itself and is sent only what
 everyone pressed, so your own marble answers at once and a match is about 2 KB a second. What is
 lost on the way is sent again, and whoever drops out or loads the page again catches up with the
-game they were in; someone new plays from the next one. The game ends if whoever opened it leaves.
+game they were in; someone new looks on, and plays from the next one. If whoever opened the game
+leaves, or their phone is locked, a friend's device goes on with it after a count of three.
+
+The two go together: FRIENDS AFAR in a big screen's lobby is a link for people who are not in the
+room, and they play along with the phones there. Then the big screen has to stay.
 
 **Party night** (PARTY on a phone, or P on the big screen, with two or more in) is five rounds of
 different games. A card says what is next, everyone gets points for their place, and whoever is last
-picks the next round from three on their phone. The last round counts double.
+picks the next round from three. The last round counts double. Friends online have it too.
 
 In a browser, or on a phone on the same Wi-Fi (needs `wasm-pack` and `bun`):
 
@@ -103,7 +107,8 @@ serves the game over the Model Context Protocol at `http://127.0.0.1:47810/mcp` 
 names it). Time stands still between calls: a client steers up to eight marbles, runs any number
 of ticks, and gets back any player's screen, the split screen, or a player's phone controller
 (`pad0`...) as pictures. `party` does the same with real phones: it opens a room through a site's
-relay, brings controllers into it, and shows what each one shows (`phone0`...).
+relay, brings controllers and friends into it, and shows what each one shows (`phone0`...).
+`friend` brings one more, late.
 
 ## What is where
 

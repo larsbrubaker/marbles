@@ -44,34 +44,44 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
         size: other,
         action: Action::Games,
     });
+    let is_wide = size.x > size.y;
     if session.online.is_some() {
         let small = Vec2::new(92.0, 34.0) * u;
+        // Beside the others, clear of the words over the code, or in the other corner.
+        let x = if is_wide {
+            out[1].at.x - small.x - 8.0 * u
+        } else {
+            10.0 * u
+        };
         out.push(Button {
-            at: Vec2::new(10.0 * u, size.y - small.y - 10.0 * u),
+            at: Vec2::new(x, out[0].at.y),
             size: small,
             action: Action::Steer,
         });
-        // Over START, or at the foot of an upright screen.
-        let (size, at) = match size.x > size.y {
-            true => {
-                let big = Vec2::new(200.0, 44.0) * u;
-                let y = size.y * 0.10 + 74.0 * u;
-                (big, Vec2::new(size.x * 0.73 - big.x / 2.0, y))
-            }
-            false => {
-                let big = Vec2::new(200.0, 38.0) * u;
-                (big, Vec2::new((size.x - big.x) / 2.0, 8.0 * u))
-            }
-        };
+    }
+    // Side by side over START, or at the foot of an upright screen.
+    let can_party = session.is_many() && session.seats.len() >= crate::night::FEWEST;
+    let more = [
+        can_party.then_some(Action::Night),
+        has_link(session).then_some(Action::Invite),
+    ];
+    let more: Vec<Action> = more.into_iter().flatten().collect();
+    let one = Vec2::new(if more.len() > 1 { 150.0 } else { 200.0 }, 40.0) * u;
+    let row = more.len() as f32 * (one.x + 10.0 * u) - 10.0 * u;
+    let (middle, y) = match is_wide {
+        true => (size.x * 0.73, size.y * 0.10 + 74.0 * u),
+        false => (size.x / 2.0, 8.0 * u),
+    };
+    for (i, action) in more.into_iter().enumerate() {
         out.push(Button {
-            at,
-            size,
-            action: Action::Invite,
+            at: Vec2::new(middle - row / 2.0 + i as f32 * (one.x + 10.0 * u), y),
+            size: one,
+            action,
         });
     }
     if !session.seats.is_empty() {
         let big = Vec2::new(200.0, 62.0) * u;
-        let at = if size.x > size.y {
+        let at = if is_wide {
             Vec2::new(size.x * 0.73 - big.x / 2.0, size.y * 0.10)
         } else {
             let (at, side) = square(size);
@@ -82,21 +92,13 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
             size: big,
             action: Action::Go,
         });
-        if session.party && session.seats.len() >= crate::night::FEWEST {
-            // Over START, or beside it on an upright screen.
-            let small = Vec2::new(200.0, 44.0) * u;
-            let at = match size.x > size.y {
-                true => at + Vec2::Y * (big.y + 12.0 * u),
-                false => Vec2::new(at.x, at.y - small.y - 10.0 * u),
-            };
-            out.push(Button {
-                at,
-                size: small,
-                action: Action::Night,
-            });
-        }
     }
     out
+}
+
+/// Whether there is a link here to send to friends who are somewhere else.
+fn has_link(session: &Session) -> bool {
+    session.online.is_some() || session.party && session.meets
 }
 
 pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
@@ -105,7 +107,7 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
     let aside = if size.x > size.y {
         Vec2::new(-2.9, 0.4)
     } else {
-        Vec2::new(0.0, -3.2)
+        Vec2::new(0.0, -4.0)
     };
     let focus = start + look::to_world(aside).extend(0.0);
     let mut toy = match session.mode {
@@ -189,6 +191,7 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
             Action::Go => ("START", signs::GOLD),
             Action::Games => ("ALL GAMES", signs::RED),
             Action::Night => ("PARTY NIGHT", signs::RED),
+            Action::Invite if session.party => ("FRIENDS AFAR", signs::TEAL),
             Action::Invite => ("SEND THE LINK", signs::TEAL),
             Action::Steer => {
                 let steer = session.hands.steer;
@@ -278,6 +281,10 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, door: &Door, size: Vec2) 
             },
             size.y * 0.05,
         ),
+        _ if session.sent => (
+            "Link copied. Friends anywhere can open it and play along".to_string(),
+            size.y * 0.05,
+        ),
         0 => (
             "Point your phone's camera at the code".to_string(),
             size.y * 0.13,
@@ -304,6 +311,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, door: &Door, size: Vec2) 
         // With friends, SEND THE LINK has the foot: this goes above START.
         let y = match session.online {
             Some(_) => size.y * 0.80,
+            None if session.sent => size.y * 0.80,
             None => below - 24.0 * u,
         };
         let big = hud::fit(ctx, &what, 14.0 * u, size.x * 0.92);

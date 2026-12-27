@@ -23,7 +23,7 @@ use crate::record::{Record, Tally};
 pub use crate::sim::HZ;
 use crate::sim::{Command, Pose, Saved, Sim, WIND_UP};
 use crate::teams::Clock;
-use crate::turns::Note;
+use crate::turns::{Begin, Note};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -34,8 +34,31 @@ pub enum Stage {
     Done,
 }
 
-/// Ticks the rest have to come in, online, once the first has.
-const IN_BY: u32 = HZ * 60;
+/// How long a game waits for whoever is slow. Every device that runs it must know.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hurry {
+    /// For ever: they are in one room, and can say so.
+    #[default]
+    Never,
+    /// A minute once the first is in.
+    Friends,
+    /// Half a minute, and four in all: a party night has more rounds.
+    Night,
+}
+
+impl Hurry {
+    /// In the order of their numbers in a message.
+    pub const ALL: [Hurry; 3] = [Hurry::Never, Hurry::Friends, Hurry::Night];
+
+    /// Ticks the rest have once the first is in, and a whole race has.
+    fn within(self) -> (u32, u32) {
+        match self {
+            Hurry::Never => (u32::MAX, u32::MAX),
+            Hurry::Friends => (HZ * 60, u32::MAX),
+            Hurry::Night => (HZ * 30, HZ * 240),
+        }
+    }
+}
 
 /// The speed two marbles must meet at to throw sparks, m/s, and how many seconds those last.
 pub(crate) const HARD: f32 = 2.2;
@@ -150,6 +173,15 @@ pub struct Session {
     pub party: bool,
     /// Online, the colour of the player on this device; everyone else's hands come from theirs.
     pub online: Option<usize>,
+    /// Whether friends' devices are told what happens here: this one is a game's host.
+    pub told: bool,
+    /// A bit for each colour whose hands come from a friend's device.
+    pub remote: u8,
+    /// Whether the player here came too late for this game, and looks on.
+    pub watching: bool,
+    pub(crate) hurry: Hurry,
+    /// The tick the first was in at.
+    pub(crate) first_in: Option<u32>,
     /// Everything a friend's device needs to run the same game, since it was last sent.
     pub(crate) notes: Vec<Note>,
     /// The seat of this device's own player.
@@ -268,6 +300,11 @@ impl Session {
                 .collect(),
             party: false,
             online: None,
+            told: false,
+            remote: 0,
+            watching: false,
+            hurry: Hurry::default(),
+            first_in: None,
             notes: Vec::new(),
             me: 0,
             notice: None,
@@ -300,6 +337,9 @@ impl Session {
                 self.night = None;
                 self.party = false;
                 self.online = None;
+                self.follow_host();
+                self.watching = false;
+                self.hurry = Hurry::Never;
                 self.notice = None;
                 self.sent = false;
                 self.bound = false;
@@ -309,6 +349,8 @@ impl Session {
             Action::Together => {
                 self.night = None;
                 self.party = true;
+                self.told = true;
+                self.remote = 0;
                 self.seat(&[]);
                 self.begin(Stage::Lobby);
             }
@@ -368,14 +410,24 @@ impl Session {
         self.bout.took = None;
         let people = self.seats.iter().filter(|s| !s.bot);
         let colors: Vec<usize> = people.map(|s| s.color).collect();
-        if self.online.is_some() {
-            self.notes.push(Note::Begin {
+        self.first_in = None;
+        if self.told {
+            let night = self.night.as_ref().is_some_and(Night::is_on);
+            self.hurry = match (night, self.remote) {
+                (true, _) => Hurry::Night,
+                (_, 0) => Hurry::Never,
+                _ => Hurry::Friends,
+            };
+            self.watching = false;
+            self.notes.push(Note::Begin(Begin {
+                id: 0,
                 stage,
                 mode: self.mode,
                 run: self.run,
                 round: self.bout.round,
+                hurry: self.hurry,
                 colors: colors.clone(),
-            });
+            }));
         }
         self.seat(&colors);
         self.toys = [self.sim.toys(), self.sim.toys()];
@@ -437,7 +489,18 @@ impl Session {
 
     /// Whether this screen is one player's own: alone, or with friends who have theirs.
     pub fn is_own(&self) -> bool {
-        self.is_solo() || self.online.is_some()
+        !self.watching && (self.is_solo() || self.online.is_some())
+    }
+
+    /// The seats of those who look at this screen when it is everyone's: all of them, but for
+    /// friends who play along on their own.
+    pub fn near(&self) -> Vec<usize> {
+        let near = |i: &usize| self.remote >> self.seats[*i].color & 1 == 0;
+        let near: Vec<usize> = (0..self.seats.len()).filter(near).collect();
+        match near.is_empty() {
+            true => (0..self.seats.len()).collect(),
+            false => near,
+        }
     }
 
     /// Whether everyone is on one picture, rather than each having their own.
@@ -583,20 +646,36 @@ impl Session {
         }
     }
 
-    /// Friends online do not wait for ever for the last of a race: it is over a while after the
-    /// first is in.
+    /// Ends a game that nobody plays any more, or a race that has waited long enough (`Hurry`). It
+    /// goes by ticks alone, so that it ends on every device at once.
     pub(crate) fn hurry_in(&mut self) {
-        let first = (0..self.seats.len()).filter_map(|i| self.sim.state(i).finished);
-        let Some(first) = first.min().filter(|_| self.mode.is_race()) else {
+        if self.stage != Stage::Play || self.hurry == Hurry::Never {
             return;
-        };
-        let left = (first + IN_BY).saturating_sub(self.sim.tick);
-        if self.stage == Stage::Play && left == 10 * HZ {
-            for seat in self.seats.iter_mut().filter(|s| s.place.is_none()) {
-                seat.word = Word::new("10 SECONDS", 1.6);
+        }
+        let left_alone = self.seats.iter().filter(|s| !s.bot).all(|s| s.away);
+        let mut late = false;
+        if self.mode.is_race() {
+            let (within, longest) = self.hurry.within();
+            let now = self.sim.tick;
+            if self.first_in.is_none() && self.seats.iter().any(|s| s.place.is_some()) {
+                self.first_in = Some(now);
+            }
+            let left = self.first_in.map(|t| (t + within).saturating_sub(now));
+            late = left == Some(0) || now > longest;
+            let word = match left {
+                Some(l) if l == 10 * HZ => Word::new("10 SECONDS", 1.6),
+                Some(l) if l > 0 && l <= 3 * HZ && l % HZ == 0 => {
+                    Word::new(&(l / HZ).to_string(), 0.9)
+                }
+                _ => None,
+            };
+            if word.is_some() {
+                for seat in self.seats.iter_mut().filter(|s| s.place.is_none()) {
+                    seat.word.clone_from(&word);
+                }
             }
         }
-        if self.stage == Stage::Play && left == 0 {
+        if left_alone || late {
             self.stage = Stage::Done;
             self.stage_age = 0.0;
         }

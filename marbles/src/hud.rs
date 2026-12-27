@@ -8,6 +8,7 @@ use glam::Vec2;
 use crate::hands::Steer;
 use crate::knockout::{FIRST_TO, NAMES};
 use crate::mode::Mode;
+use crate::night::Night;
 use crate::pitch::{team, Contest};
 use crate::power::{Power, LASTS};
 use crate::run::{time, Action, Session, Stage, HZ};
@@ -105,8 +106,10 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
         size: small,
         action,
     };
-    // Phones play, or there is nothing to play yet: this screen only has the way out.
-    if session.notice.is_some() || session.party && session.stage != Stage::Lobby {
+    // Phones play, or there is nothing to play yet, or a party night goes on by itself: this screen
+    // only has the way out.
+    let night = session.night.as_ref().is_some_and(Night::is_on) && session.stage == Stage::Done;
+    if session.notice.is_some() || night || session.party && session.stage != Stage::Lobby {
         return vec![corner(10.0 * u, Action::Menu)];
     }
     match session.stage {
@@ -156,7 +159,7 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
         Stage::Play => {
             let mut out = vec![corner(10.0 * u, Action::Menu)];
             // A game with friends is the host's to start over.
-            if session.online.is_none_or(|color| color == 0) {
+            if (session.online.is_none() || session.told) && session.night.is_none() {
                 out.push(corner(size.x - small.x - 10.0 * u, Action::Restart));
             }
             out
@@ -351,6 +354,16 @@ pub fn dim(session: &Session) -> f32 {
 fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
     let u = unit(size);
     let cx = size.x / 2.0;
+    if session.watching {
+        let y = size.y * 0.10;
+        banner(ctx, "You play from the next game on", cx, y, 17.0 * u, GOLD);
+        let who = NAMES[session.seats[session.me].color % 8];
+        let what = match session.mode.is_race() {
+            true => format!("This one is under way. You are looking at {who}"),
+            false => "This one is under way".to_string(),
+        };
+        return banner(ctx, &what, cx, y - 20.0 * u, 12.0 * u, PAPER);
+    }
     if let Some(contest) = session.mode.contest() {
         // Whose side they are on, and what to do, while they find their marble.
         if session.is_own() && session.sim.state(0).clock() < 240 {

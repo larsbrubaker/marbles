@@ -15,6 +15,9 @@ const FILES: [&str; 6] = [
     include_str!("../levels/magnet.txt"),
 ];
 
+/// The levels whose roads were laid again after people had played them (`Mode::kept_as`).
+pub const DEALT_AGAIN: std::ops::Range<usize> = 8..16;
+
 /// Tethered's own (`tether`), kept apart from the rest.
 const TIED: &str = include_str!("../levels/tether.txt");
 

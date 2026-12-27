@@ -26,16 +26,18 @@ pub struct Record(BTreeMap<String, Tallies>);
 
 impl Record {
     pub fn tally(&self, mode: Mode, way: usize) -> Tally {
-        self.0.get(mode.name()).map_or(Tally::default(), |t| t[way])
+        self.0
+            .get(&mode.kept_as())
+            .map_or(Tally::default(), |t| t[way])
     }
 
     pub(crate) fn tally_mut(&mut self, mode: Mode, way: usize) -> &mut Tally {
-        &mut self.0.entry(mode.name().to_string()).or_default()[way]
+        &mut self.0.entry(mode.kept_as()).or_default()[way]
     }
 
     /// The best time, whatever steered it.
     pub fn best(&self, mode: Mode) -> Option<u32> {
-        let tallies = self.0.get(mode.name())?;
+        let tallies = self.0.get(&mode.kept_as())?;
         tallies.iter().filter_map(|t| t.best).min()
     }
 
