@@ -42,10 +42,12 @@ pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2)
                 }
                 None => session.bout.champion().map(|i| session.seats[i].color % 8),
             };
-            let Some(color) = color else {
+            // With nobody's name on it, it was a draw.
+            if color.is_none() && !session.bout.clock.done {
                 return;
-            };
-            let text = format!("{} WINS", NAMES[color]);
+            }
+            let text = color.map_or("DRAW".into(), |c| format!("{} WINS", NAMES[c]));
+            let tint = color.map_or(CREAM, |c| COLORS_OF[c]);
             let big = 2.1f32.min(f.wide() * 0.86 / signs.wide(&text));
             let z = f.at(Vec2::new(0.0, hud::cards_top(size, Stage::Done))).z;
             let at = Vec3::new(0.0, 0.0, z + 1.65 + big * 0.5);
@@ -53,11 +55,11 @@ pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2)
                 at,
                 size: big,
                 turn: upright(),
-                face: srgb(COLORS_OF[color]),
+                face: srgb(tint),
                 back: srgb(PLUM),
             };
             signs.write(parts, &text, &line, |i| arrive(i, age, 1e9));
-            let tints = [GOLD, RED, TEAL, CREAM, COLORS_OF[color]];
+            let tints = [GOLD, RED, TEAL, CREAM, tint];
             let wide = f.wide() * 0.5;
             signs::stars(signs, parts, at, wide, age - 0.2, upright(), &tints);
             tally(session, signs, parts, f.wide() * 0.94, z + 1.25, 1.0);
@@ -157,6 +159,21 @@ fn tally(session: &Session, signs: &Signs, parts: &mut Vec<Part>, room: f32, z: 
     }
 }
 
+/// A seat's points. A share of the floor gets its tenths at the end if it looks level with the
+/// best and is not.
+fn points(session: &Session, who: usize) -> String {
+    let scores = &session.bout.scores;
+    let own = scores.get(who).copied().unwrap_or(0);
+    let best = scores.iter().max().copied().unwrap_or(0);
+    let level = scores.iter().filter(|s| **s == best).count() > 1;
+    let close = session.bout.clock.winner.is_some() && own == best && level;
+    if session.mode == Mode::Paint && session.stage == Stage::Done && close {
+        let (each, all) = session.sim.covered();
+        return format!("{:.1}", each[who] as f32 * 100.0 / all as f32);
+    }
+    own.to_string()
+}
+
 /// Everyone's colour and points in a row about the middle, no wider than `room`, `z` up and `big` high.
 fn row(session: &Session, signs: &Signs, parts: &mut Vec<Part>, room: f32, z: f32, big: f32) {
     let many = session.seats.len() as f32;
@@ -179,7 +196,7 @@ fn row(session: &Session, signs: &Signs, parts: &mut Vec<Part>, room: f32, z: f3
         knob.tint = srgb(COLORS_OF[seat.color % 8]) * if out { 0.45 } else { 1.0 };
         knob.glow = hop * 0.6;
         parts.push(knob);
-        let text = session.bout.scores.get(i).copied().unwrap_or(0).to_string();
+        let text = points(session, i);
         let line = Line {
             at: Vec3::new(
                 x + big * (0.24 + 0.18 * text.len() as f32),

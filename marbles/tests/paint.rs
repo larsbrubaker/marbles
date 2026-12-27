@@ -153,3 +153,17 @@ fn matches_with_bots_end_at_the_bell_and_the_most_floor_wins() {
     }
     assert!(Contest::Paint.walls().len() == 10);
 }
+
+#[test]
+fn level_at_the_bell_is_a_draw() {
+    let mut s = Session::with(2);
+    s.mode = Mode::Paint;
+    s.act(Action::Restart);
+    while s.stage == Stage::Play {
+        s.step();
+    }
+    let (each, _) = s.sim.covered();
+    assert_eq!(each[0], each[1]);
+    assert_eq!(s.bout.clock.winner, None);
+    assert!(s.seats.iter().all(|x| x.place == Some(0)));
+}

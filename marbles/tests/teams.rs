@@ -306,7 +306,7 @@ fn a_tick_of_one_arena_is_not_anothers() {
 
 #[test]
 fn whoever_has_a_teams_colour_plays_for_it() {
-    for colors in [vec![1, 2], vec![0, 1], vec![1, 3, 5], vec![0, 4]] {
+    for colors in [vec![1], vec![1, 2], vec![0, 1], vec![1, 3, 5], vec![0, 4]] {
         let mut s = Session::new();
         s.act(Action::Together);
         s.act(Action::Mode(Mode::Team(Contest::Heist)));
@@ -317,5 +317,22 @@ fn whoever_has_a_teams_colour_plays_for_it() {
         }
         let people = s.seats.iter().filter(|s| !s.bot).count();
         assert_eq!(people, colors.len());
+    }
+}
+
+#[test]
+fn a_match_nobody_wins_is_a_draw() {
+    for contest in [Contest::Heist, Contest::Football] {
+        let mut s = Session::with(8);
+        s.mode = Mode::Team(contest);
+        s.act(Action::Restart);
+        let mut ticks = 0;
+        while s.stage == Stage::Play {
+            s.step();
+            ticks += 1;
+            assert!(ticks < HZ * 260, "it never ends");
+        }
+        assert_eq!(s.bout.clock.winner, None);
+        assert!(s.seats.iter().all(|x| x.place == Some(0)));
     }
 }

@@ -391,3 +391,16 @@ fn bots_keep_out_of_a_hole_in_the_middle() {
     assert!(mean > 18.0, "{mean} s a round");
     assert!(alone * 3 < falls, "{alone} of {falls} rolled in");
 }
+
+#[test]
+fn a_round_that_has_begun_is_not_one_that_has_not() {
+    let hash = |go: bool, round: u32| {
+        let mut sim = Sim::arena(2, Some(round));
+        if go {
+            sim.go();
+        }
+        sim.hash()
+    };
+    assert_ne!(hash(true, 0), hash(false, 0));
+    assert_ne!(hash(false, 1), hash(false, 0));
+}

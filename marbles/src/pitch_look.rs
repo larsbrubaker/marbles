@@ -255,7 +255,8 @@ impl PitchSet {
             let Some(who) = session.sim.painted(i) else {
                 continue;
             };
-            let up = 0.010 + 0.001 * ((i * 7 + who * 3) % 6) as f32;
+            // No two that lap are level, whoever's they are.
+            let up = 0.010 + 0.001 * (i % ALONG % 2 + i / ALONG % 2 * 2) as f32;
             let place = Mat4::from_translation(on(middle(i)) + Vec3::Z * up);
             let mut dab = Part::new(self.dab, place);
             dab.tint = look::color(session.seats.get(who).map_or(0, |s| s.color));

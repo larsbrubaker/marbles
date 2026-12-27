@@ -262,6 +262,7 @@ impl Sim {
             ]
             .into_iter()
             .chain([s.wind, u32::from(s.out), s.checkpoint as u32])
+            .chain([when(s.started), s.falls, u32::from(s.grounded)])
             .for_each(&mut add);
             if let Some((power, until)) = s.power {
                 [who as u32, power as u32, until]
@@ -270,8 +271,11 @@ impl Sim {
             }
         }
         if let Some(floor) = &self.floor {
+            let when = |t: Option<u32>| t.map_or(0, |t| t + 1);
+            let begun = [when(floor.live()), when(floor.round())];
             [floor.tokens.due.unwrap_or(0), floor.tokens.count]
                 .into_iter()
+                .chain(begun)
                 .for_each(&mut add);
         }
         if let Some(t) = self.token() {

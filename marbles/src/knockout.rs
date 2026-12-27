@@ -41,7 +41,7 @@ pub struct Bout {
 impl Bout {
     /// Whether the round is won, and the next one near.
     pub fn is_over(&self) -> bool {
-        self.over.is_some() || self.clock.winner.is_some()
+        self.over.is_some() || self.clock.done
     }
 
     /// Which place a seat has, from 0; those level share one.

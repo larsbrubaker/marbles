@@ -34,7 +34,7 @@ impl Session {
     /// Runs the clock and counts the floor, and ends the match at the bell.
     pub(crate) fn paint_on(&mut self, sound: &mut Sound) {
         let clock = &mut self.bout.clock;
-        if clock.winner.is_some() {
+        if clock.done {
             clock.over += 1;
             if clock.over < AFTER {
                 return;
@@ -69,14 +69,19 @@ impl Session {
             return;
         }
         let most = each.iter().max().copied().unwrap_or(0);
-        let best = each.iter().position(|c| *c == most).unwrap_or(0);
-        self.bout.clock.winner = Some(best);
+        let mut at_most = (0..each.len()).filter(|i| each[*i] == most);
+        let best = at_most.next().filter(|_| at_most.next().is_none());
+        (self.bout.clock.done, self.bout.clock.winner) = (true, best);
         self.sim.settle();
+        sound.hits.push(Hit::Finish);
+        let Some(best) = best else {
+            self.bout.shout = Word::new("DRAW!", AFTER as f32 / HZ as f32);
+            return;
+        };
         let what = format!("{} WINS!", NAMES[self.seats[best].color % 8]);
         self.bout.shout = Word::new(&what, AFTER as f32 / HZ as f32);
         self.seats[best].word = Word::new("WINNER!", 2.0);
         self.seats[best].hits.push(Hit::Finish);
-        sound.hits.push(Hit::Finish);
     }
 }
 
