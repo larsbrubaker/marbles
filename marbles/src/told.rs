@@ -2,6 +2,7 @@
 //! spark, and for a finish the record. `run` hands over the events of each tick.
 
 use crate::gremlin::Trick;
+use crate::mode::Mode;
 use crate::run::{Hit, Session, Sound, Spark, Stage, Word, HARD, WORD};
 use crate::sim::Event;
 
@@ -21,6 +22,19 @@ impl Session {
         }
         if let Event::Goal(own) = event {
             return self.scored(who, own, sound);
+        }
+        if matches!(self.mode, Mode::Tether(_)) {
+            // What happens to one happens to all.
+            match event {
+                Event::Checkpoint(_) => self.tell_all("CHECKPOINT", WORD),
+                Event::Fell if self.stage == Stage::Play => self.tell_all("OFF!", 0.9),
+                Event::Finish => {
+                    self.seats[who].word = Word::new("FINISH!", 1.6);
+                    self.seats[who].hits.push(Hit::Finish);
+                    return sound.hits.push(Hit::Checkpoint);
+                }
+                _ => {}
+            }
         }
         let before = sound.hits.len();
         self.happened(who, event, sound);

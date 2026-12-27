@@ -73,7 +73,9 @@ impl Bot {
     }
 }
 
-/// Rolls a course alone, until it finishes or the time is up.
+/// Rolls a course alone, until it finishes or the time is up. Not every test file that shares this
+/// one wants it.
+#[allow(dead_code)]
 pub fn play(course: &'static Course, path: Line, seconds: u32) -> (Sim, Vec<Command>, Vec<Event>) {
     let mut sim = Sim::along(course, 1);
     let mut bot = Bot::new(course, path);

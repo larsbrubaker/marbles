@@ -14,30 +14,42 @@ const FILES: [&str; 5] = [
     include_str!("../levels/jelly.txt"),
 ];
 
+/// Tethered's own (`tether`), kept apart from the rest.
+const TIED: &str = include_str!("../levels/tether.txt");
+
 struct Entry {
     text: &'static str,
     made: OnceLock<Level>,
 }
 
-/// Each file cut where a level's name begins.
+/// A file cut where each level's name begins.
+fn cut(file: &'static str) -> impl Iterator<Item = Entry> {
+    let starts: Vec<usize> = (file.match_indices("name "))
+        .map(|(i, _)| i)
+        .filter(|i| *i == 0 || file.as_bytes()[i - 1] == b'\n')
+        .chain([file.len()])
+        .collect();
+    (0..starts.len() - 1).map(move |i| Entry {
+        text: &file[starts[i]..starts[i + 1]],
+        made: OnceLock::new(),
+    })
+}
+
 fn all() -> &'static [Entry] {
     static ALL: OnceLock<Vec<Entry>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        let cut = |file: &'static str| {
-            let starts: Vec<usize> = (file.match_indices("name "))
-                .map(|(i, _)| i)
-                .filter(|i| *i == 0 || file.as_bytes()[i - 1] == b'\n')
-                .chain([file.len()])
-                .collect();
-            let of = move |w: &[usize]| &file[w[0]..w[1]];
-            starts.windows(2).map(of).collect::<Vec<_>>()
-        };
-        (FILES.into_iter().flat_map(cut))
-            .map(|text| Entry {
-                text,
-                made: OnceLock::new(),
-            })
-            .collect()
+    ALL.get_or_init(|| FILES.into_iter().flat_map(cut).collect())
+}
+
+fn all_tied() -> &'static [Entry] {
+    static ALL: OnceLock<Vec<Entry>> = OnceLock::new();
+    ALL.get_or_init(|| cut(TIED).collect())
+}
+
+fn made(all: &'static [Entry], n: usize) -> &'static Level {
+    let entry = &all[n.min(all.len() - 1)];
+    entry.made.get_or_init(|| {
+        // Every one is read by a test, so none that ships is wrong.
+        Level::read(entry.text).unwrap_or_else(|w| panic!("{}: {w:?}", entry.text))
     })
 }
 
@@ -45,11 +57,16 @@ pub fn many() -> usize {
     all().len()
 }
 
+pub fn many_tied() -> usize {
+    all_tied().len()
+}
+
 /// Level `n`, from 0; the last for one there is not.
 pub fn get(n: usize) -> &'static Level {
-    let entry = &all()[n.min(many() - 1)];
-    entry.made.get_or_init(|| {
-        // Every one is read by a test, so none that ships is wrong.
-        Level::read(entry.text).unwrap_or_else(|w| panic!("{}: {w:?}", entry.text))
-    })
+    made(all(), n)
+}
+
+/// The same for Tethered's.
+pub fn tied(n: usize) -> &'static Level {
+    made(all_tied(), n)
 }

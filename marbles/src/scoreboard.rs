@@ -17,6 +17,9 @@ use crate::teams::COLORS;
 pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2) {
     let f = Frame { size };
     let top = f.at(size).z;
+    if matches!(session.mode, Mode::Tether(_)) {
+        return together(session, signs, parts, &f);
+    }
     match session.stage {
         Stage::Play => {
             let u = f.unit() * hud::unit(size);
@@ -58,6 +61,53 @@ pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2)
             let wide = f.wide() * 0.5;
             signs::stars(signs, parts, at, wide, age - 0.2, upright(), &tints);
             tally(session, signs, parts, f.wide() * 0.94, z + 1.25, 1.0);
+        }
+        _ => {}
+    }
+}
+
+/// The time everyone shares, and at the end that they made it.
+fn together(session: &Session, signs: &Signs, parts: &mut Vec<Part>, f: &Frame) {
+    let size = f.size;
+    let clock = crate::run::time(session.team_time());
+    let mut write = |text: &str, z: f32, big: f32, face: u32, age: f32| {
+        let line = Line {
+            at: Vec3::new(0.0, 0.0, z),
+            size: big,
+            turn: upright(),
+            face: srgb(face),
+            back: srgb(PLUM),
+        };
+        signs.write(parts, text, &line, |i| arrive(i, age, 1e9));
+    };
+    match session.stage {
+        Stage::Play => {
+            let u = f.unit() * hud::unit(size);
+            let small = size.x < size.y;
+            let z = f.at(size).z - if small { 84.0 } else { 40.0 } * u;
+            write(&clock, z, 34.0 * u, CREAM, 9.0);
+            if let Some(word) = &session.bout.shout {
+                words(signs, parts, word, f, 0);
+            }
+        }
+        Stage::Done => {
+            let age = session.stage_age;
+            let text = "MADE IT!";
+            let big = 2.1f32.min(f.wide() * 0.86 / signs.wide(text));
+            let z = f.at(Vec2::new(0.0, hud::cards_top(size, Stage::Done))).z;
+            write(text, z + 1.65 + big * 0.5, big, GOLD, age);
+            write(&clock, z + 1.05, 1.0, CREAM, age - 0.4);
+            let at = Vec3::new(0.0, 0.0, z + 1.65 + big * 0.5);
+            let tints = [GOLD, RED, TEAL, CREAM];
+            signs::stars(
+                signs,
+                parts,
+                at,
+                f.wide() * 0.5,
+                age - 0.2,
+                upright(),
+                &tints,
+            );
         }
         _ => {}
     }

@@ -17,6 +17,7 @@ use crate::pad::Pad;
 use crate::pitch_look::{self, PitchSet};
 use crate::run::{Session, Stage};
 use crate::signs::{self, Signs};
+use crate::together;
 
 /// From what the camera looks at toward its eye.
 pub(crate) const FROM: Vec3 = Vec3::new(-1.0, -1.0, 1.15);
@@ -186,6 +187,7 @@ pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) ->
 /// its own reach.
 pub fn shared(session: &Session, set: &Set, size: Vec2, aside: Vec2, dim: f32) -> Toy {
     match session.mode {
+        Mode::Tether(_) => together::toy(session, set, size, aside, dim),
         Mode::Team(_) | Mode::Paint => pitch_look::toy(session, set, size, aside, dim),
         _ => arena_look::toy(session, set, size, aside, dim),
     }

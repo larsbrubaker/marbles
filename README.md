@@ -41,6 +41,10 @@ more. First to ten.
 In **Wet Paint** your marble leaves its colour wherever it rolls. Your own paint is fast, everyone
 else's is sticky, and a burst splashes wide. The most floor after ninety seconds wins.
 
+In **Tethered** everyone is on one elastic cord (more than four are on two). If one goes over the edge, the others brake and hold
+them; if one is lost, all go back to the last checkpoint. The clock stops when the last is through the
+ring. Alone you steer both ends. It has three courses of its own (`marbles/levels/tether.txt`).
+
 In **Core Heist** two teams each have a golden core. Touch theirs and it hangs on you by a beam: drag
 it to your own ring for a point, first to three. A hard hit breaks the beam, and touching your own
 loose core sends it home. In **Football** the big ball goes in their net, and a burst is a shot. Both

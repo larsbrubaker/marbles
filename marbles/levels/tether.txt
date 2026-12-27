@@ -1,0 +1,63 @@
+name Tethered
+world timber
+road 5 0.4
+beams 7 0.4
+road 6 0.5
+pegs 9 0.6
+east
+road 5 0.3
+beams 8 0.4
+down
+hammer 8 0.6
+road 5 0.4
+beams 6 0.4
+beams 8 0.4
+road 6 0.4
+rest
+
+name Tethered Two
+world jelly
+road 5 0.4
+pegs 9 0.6
+beams 8 0.5
+west
+road 6 0.4
+sweeper
+down
+road 5 0.4
+bridge 8 0.4
+beams 7 0.4
+east
+pegs 9 0.6
+beams 8 0.4
+down
+road 6 0.5
+hammer 8 0.6
+beams 9 0.5
+road 5 0.4
+rest
+
+name Tethered Three
+world flipper
+road 5 0.4
+bumpers 9 0.6
+beams 8 0.5
+road 5 0.3
+hammer 8 0.6
+east
+beams 8 0.4
+sweeper
+down
+road 5 0.4
+beams 9 0.5
+bumpers 9 0.6
+west
+road 6 0.3
+beams 8 0.4
+down
+pegs 11 0.8
+beams 7 0.4
+beams 7 0.4
+hammer 8 0.6
+road 5 0.4
+rest

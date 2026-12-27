@@ -340,6 +340,28 @@ impl Maker {
         self.aim(0.0, 0.0, 3.0);
     }
 
+    /// Two planks side by side with nothing between and no rails: one for each end of a cord. The
+    /// slot is narrower than a marble, so only the outsides are a drop.
+    fn beams(&mut self, long: f32, drop: f32) {
+        const PLANK: f32 = 1.1;
+        const OFF: f32 = 0.8;
+        if self.open.is_none() {
+            self.deck(DECK, DECK, true);
+        }
+        self.leave(2.0 * OFF + PLANK);
+        self.aim(0.0, OFF, 2.5);
+        for side in [OFF, -OFF] {
+            let a = self.ahead(0.0, side, 0.0);
+            let b = self.ahead(long, side, drop);
+            self.course.roads.push(ramp(a, b, PLANK, Kind::Plank));
+        }
+        self.aim(long, OFF, 2.5);
+        self.at = self.ahead(long, 0.0, drop);
+        self.wide = 2.0 * OFF + PLANK;
+        let deck = self.deck(DECK, DECK, true);
+        self.checkpoint(&deck);
+    }
+
     /// Decks each a little lower than the last.
     fn steps(&mut self, many: u32) {
         for _ in 0..many {
@@ -507,6 +529,7 @@ impl Maker {
             "gap" => self.gap(),
             "shuttle" => self.shuttle(long(6.0)),
             "bridge" => self.bridge(long(5.0), drop),
+            "beams" => self.beams(long(4.0), drop),
             "steps" => self.steps(long(1.0) as u32),
             "table" => self.table(long(6.0), drop),
             "cut" => self.short_cut(long(5.0), drop)?,

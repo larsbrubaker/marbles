@@ -69,6 +69,8 @@ pub mod sim;
 pub mod state;
 mod team_bot;
 pub mod teams;
+pub mod tether;
+mod together;
 mod told;
 mod toys;
 pub mod view;

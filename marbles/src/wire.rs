@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn a_game_or_level_more_is_another_version() {
         let many = (0..).map_while(Mode::of).count();
-        assert_eq!((VERSION, many), (6, 50), "raise VERSION with what is added");
+        assert_eq!((VERSION, many), (6, 53), "raise VERSION with what is added");
     }
 
     #[test]

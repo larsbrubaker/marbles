@@ -145,6 +145,7 @@ impl Session {
         }
         match self.mode {
             Mode::Knockout | Mode::Fuse => {}
+            Mode::Tether(_) => return self.gather_in(sound),
             Mode::Paint => return self.paint_on(sound),
             Mode::Team(contest) => return self.time(contest, sound),
             _ => return,

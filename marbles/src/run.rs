@@ -298,6 +298,7 @@ impl Session {
             Mode::Knockout | Mode::Fuse => self.start_match(),
             Mode::Team(contest) => self.start_contest(contest),
             Mode::Paint => self.start_painting(),
+            Mode::Tether(_) => self.start_tied(),
             _ if self.seats.len() > 1 => {
                 self.count = 3.0 * COUNT;
                 self.say_count();
@@ -309,6 +310,9 @@ impl Session {
     /// Puts new marbles at the start, one of each of these colours.
     pub(crate) fn seat(&mut self, colors: &[usize]) {
         self.sim = match (self.mode.course(), self.mode.pitch()) {
+            (Some(course), _) if matches!(self.mode, Mode::Tether(_)) => {
+                Sim::tied(course, colors.len())
+            }
             (Some(course), _) => Sim::along(course, colors.len()),
             (_, Some(Contest::Paint)) => Sim::painting(colors.len()),
             (_, Some(contest)) => Sim::pitch(contest, colors.len()),
@@ -542,7 +546,7 @@ impl Session {
                 self.say_count();
             }
         }
-        let commands: Vec<Command> = self
+        let mut commands: Vec<Command> = self
             .seats
             .iter()
             .enumerate()
@@ -558,6 +562,9 @@ impl Session {
                 (false, _) => Command::default(),
             })
             .collect();
+        if matches!(self.mode, Mode::Tether(_)) {
+            self.echo(&mut commands);
+        }
         let race = self.stage == Stage::Play && self.mode.is_race();
         let waiting = race && self.is_solo() && self.sim.state(0).started.is_none();
         self.sim.step(&commands);

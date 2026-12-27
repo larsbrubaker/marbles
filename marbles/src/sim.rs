@@ -89,6 +89,7 @@ pub struct Saved {
     pitch: Option<Pitch>,
     fuse: Option<Fuse>,
     paint: Option<Paint>,
+    tied: bool,
     world: Vec<u8>,
     shapes: GeometryRegistry,
 }
@@ -120,6 +121,8 @@ pub struct Sim {
     pub(crate) fuse: Option<Fuse>,
     /// What is on the floor, in Wet Paint (`paint`).
     pub(crate) paint: Option<Paint>,
+    /// Whether everyone is on one cord (`tether`).
+    pub(crate) tied: bool,
     pub(crate) tick: u32,
     /// Whose event it is, and what happened.
     pub(crate) events: Vec<(usize, Event)>,
@@ -194,6 +197,7 @@ impl Sim {
             pitch: None,
             fuse: None,
             paint: None,
+            tied: false,
             tick: 0,
             events: Vec::new(),
         }
@@ -216,6 +220,7 @@ impl Sim {
             pitch: None,
             fuse: None,
             paint: None,
+            tied: false,
             tick: 0,
             events: Vec::new(),
         }
@@ -237,6 +242,7 @@ impl Sim {
             pitch: Some(pitch),
             fuse: None,
             paint: None,
+            tied: false,
             tick: 0,
             events: Vec::new(),
         }
@@ -351,6 +357,7 @@ impl Sim {
         self.empower();
         self.contest();
         self.burn();
+        self.haul();
         for who in 0..self.marbles.len() {
             let command = commands.get(who).copied().unwrap_or_default();
             let s = &mut self.marbles[who].state;
@@ -618,11 +625,13 @@ impl Sim {
                 let by = state.touched.filter(|(_, at)| state.tick - at < BLAMED);
                 events.push((who, Event::Out(by.map(|(by, _)| by))));
             }
+            self.drag_down(who);
             return;
         }
         let Some(course) = self.course.filter(|_| grounded) else {
             return;
         };
+        let mut reached = None;
         for (i, c) in course.checkpoints.iter().enumerate() {
             let d = at - c.at;
             if i > state.checkpoint
@@ -630,10 +639,15 @@ impl Sim {
                 && d.y.abs() < c.half[1]
                 && d.z.abs() < 1.0
             {
-                state.checkpoint = i;
-                events.push((who, Event::Checkpoint(i)));
+                reached = Some(i);
             }
         }
+        if let Some(i) = reached {
+            state.checkpoint = i;
+            events.push((who, Event::Checkpoint(i)));
+            self.share(who, i);
+        }
+        let (state, events) = (&mut self.marbles[who].state, &mut self.events);
         let ring = at - course.ring;
         if state.finished.is_none()
             && ring.y < 0.0
@@ -671,11 +685,21 @@ impl Sim {
                 .all(|o| o == who || self.marble(o).at.distance(at) > 2.0 * MARBLE_R + 0.05)
         };
         let step = 2.0 * MARBLE_R + 0.1;
-        let at = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)]
-            .iter()
-            .map(|(x, y)| home + Vec3::new(x * step, y * step, MARBLE_R))
-            .find(|at| free(*at))
-            .unwrap_or(home + Vec3::Z * (3.0 * MARBLE_R));
+        let at = [
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (0.0, 1.0),
+            (-1.0, 0.0),
+            (0.0, -1.0),
+            (1.0, 1.0),
+            (-1.0, 1.0),
+            (-1.0, -1.0),
+            (1.0, -1.0),
+        ]
+        .iter()
+        .map(|(x, y)| home + Vec3::new(x * step, y * step, MARBLE_R))
+        .find(|at| free(*at))
+        .unwrap_or(home + Vec3::Z * (3.0 * MARBLE_R));
         let body = self.marbles[who].body;
         body_set_transform(&mut self.world, body, bv(at), bq(Quat::IDENTITY));
         body_set_linear_velocity(&mut self.world, body, bv(Vec3::ZERO));
@@ -710,6 +734,7 @@ impl Sim {
             pitch: self.pitch.clone(),
             fuse: self.fuse.clone(),
             paint: self.paint.clone(),
+            tied: self.tied,
             world: buffer.data,
             shapes,
         }
@@ -722,6 +747,7 @@ impl Sim {
         let same = saved.states.len() == self.marbles.len()
             && place(saved.course) == place(self.course)
             && saved.floor.is_some() == self.floor.is_some()
+            && saved.tied == self.tied
             && saved.fuse.is_some() == self.fuse.is_some()
             && kind(&saved.pitch) == kind(&self.pitch);
         if !same {

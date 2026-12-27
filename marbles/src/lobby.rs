@@ -225,6 +225,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
         1 => (
             match session.mode {
                 Mode::Race(_) | Mode::Level(_) => "1 player in. START to race the clock",
+                Mode::Tether(_) => "1 player in. START to roll two at once",
                 _ => "1 player in. START to play with three bots",
             }
             .to_string(),
