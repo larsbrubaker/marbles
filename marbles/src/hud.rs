@@ -279,7 +279,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             card_print(ctx, session, size);
             let top = cards_top(size, Stage::Done);
             let falls = match session.sim.state(0).falls {
-                _ if matches!(session.mode, Mode::Tether(_)) => match session.team_falls() {
+                _ if session.mode.is_together() => match session.team_falls() {
                     0 => "nobody fell".to_string(),
                     1 => "1 fall".to_string(),
                     n => format!("{n} falls"),
@@ -289,13 +289,14 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
                 1 => "1 fall".to_string(),
                 n => format!("{n} falls"),
             };
-            let best = session.own_tally().best.filter(|_| session.party);
+            let own = (session.party || session.mode.is_together()) && session.is_solo();
+            let best = session.own_tally().best.filter(|_| own);
             let line = match best {
                 Some(best) => format!("{falls}, best {}", time(best)),
                 None => falls,
             };
             let alpha = shown(session.stage_age, 1.0);
-            if session.party {
+            if session.party && session.night.is_none() {
                 let how = "Press AGAIN on your phone";
                 banner(ctx, how, cx, top - 24.0 * u, 17.0 * u, faded(GOLD, alpha));
             }
@@ -327,7 +328,8 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
     if let Some(contest) = session.mode.contest() {
         // Whose side they are on, and what to do, while they find their marble.
         if session.is_solo() && session.sim.state(0).clock() < 240 {
-            let side = NAMES[COLORS[team(0)]];
+            let me = session.seats.iter().position(|s| !s.bot).unwrap_or(0);
+            let side = NAMES[COLORS[team(me)]];
             let how = match contest {
                 Contest::Heist => "Touch their gold core, drag it to your ring. First to 3",
                 _ => "Knock the big ball into the other net. Burst to shoot",
@@ -337,6 +339,17 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             let fit = (size.x / 32.0).min(12.0 * u);
             banner(ctx, how, cx, y - 20.0 * u, fit, PAPER);
         }
+    } else if matches!(session.mode, Mode::Big(_)) {
+        if session.sim.state(0).clock() < 300 {
+            let y = size.y * if size.x > size.y { 0.13 } else { 0.80 };
+            banner(ctx, "Push the big one to the top", cx, y, 19.0 * u, GOLD);
+            let how = match session.is_solo() {
+                true => "It rolls back on a slope. Shut bridge? Take the plank to the button",
+                false => "It rolls back: some hold it, some guard, one runs ahead to the button",
+            };
+            let big = fit(ctx, how, 12.0 * u, size.x * 0.94);
+            banner(ctx, how, cx, y - 20.0 * u, big, PAPER);
+        }
     } else if matches!(session.mode, Mode::Tether(_)) {
         if session.sim.state(0).clock() < 260 {
             let y = size.y * if size.x > size.y { 0.13 } else { 0.80 };
@@ -345,14 +358,8 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
                 true => "You steer both. If one goes over, the other can hold it",
                 false => "If one goes over, brake and hold them. All cross, or all go back",
             };
-            banner(
-                ctx,
-                how,
-                cx,
-                y - 20.0 * u,
-                (size.x / 34.0).min(12.0 * u),
-                PAPER,
-            );
+            let big = fit(ctx, how, 12.0 * u, size.x * 0.94);
+            banner(ctx, how, cx, y - 20.0 * u, big, PAPER);
         }
     } else if session.mode == Mode::Paint {
         if session.is_solo() && session.sim.state(0).clock() < 240 {

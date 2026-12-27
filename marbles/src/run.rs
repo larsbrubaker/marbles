@@ -17,6 +17,7 @@ use crate::hands::{Finger, Hands, Steer};
 use crate::knockout::Bout;
 use crate::look;
 use crate::mode::Mode;
+use crate::night::Night;
 use crate::picker::Board;
 use crate::pitch::Contest;
 use crate::record::{Record, Tally};
@@ -67,6 +68,8 @@ pub enum Action {
     Page(usize),
     /// On to the level after this one.
     Next,
+    /// Begin a party night.
+    Night,
 }
 
 /// What should be heard this frame.
@@ -118,6 +121,8 @@ pub struct Session {
     pub stage: Stage,
     pub mode: Mode,
     pub bout: Bout,
+    /// The party night this is a round of, if it is (`night`).
+    pub night: Option<Night>,
     /// Counts the times play or a menu has begun, round and round: a phone's hand is for one.
     pub run: u8,
     pub sparks: Vec<Spark>,
@@ -210,6 +215,7 @@ impl Session {
             stage: Stage::Choose,
             mode: Mode::default(),
             bout: Bout::default(),
+            night: None,
             run: 0,
             sparks: Vec::new(),
             hands: Hands::new(Steer::Stick),
@@ -243,18 +249,22 @@ impl Session {
             }
             Action::Restart => self.begin(Stage::Play),
             Action::Menu => {
+                self.night = None;
                 self.party = false;
                 self.seat(&[0]);
                 self.begin(Stage::Choose);
             }
             Action::Together => {
+                self.night = None;
                 self.party = true;
                 self.seat(&[]);
                 self.begin(Stage::Lobby);
             }
             Action::Go if self.party && !self.seats.is_empty() => self.begin(Stage::Play),
-            Action::Go => {}
+            // `party` begins a night: it knows who is here.
+            Action::Go | Action::Night => {}
             Action::Mode(mode) => {
+                self.night = None;
                 self.mode = mode;
                 self.begin(match self.party {
                     true => Stage::Lobby,
@@ -276,6 +286,11 @@ impl Session {
         }
     }
 
+    /// Everyone rolls about at the start until the game begins.
+    pub(crate) fn wait_in_lobby(&mut self) {
+        self.begin(Stage::Lobby);
+    }
+
     fn begin(&mut self, stage: Stage) {
         self.stage = stage;
         self.picking = None;
@@ -287,6 +302,7 @@ impl Session {
         self.bout.shout = None;
         self.bout.clock = Clock::default();
         self.bout.over = None;
+        self.bout.took = None;
         let people = self.seats.iter().filter(|s| !s.bot);
         let colors: Vec<usize> = people.map(|s| s.color).collect();
         self.seat(&colors);
@@ -299,6 +315,7 @@ impl Session {
             Mode::Team(contest) => self.start_contest(contest),
             Mode::Paint => self.start_painting(),
             Mode::Tether(_) => self.start_tied(),
+            Mode::Big(_) => self.start_big(),
             _ if self.seats.len() > 1 => {
                 self.count = 3.0 * COUNT;
                 self.say_count();
@@ -310,6 +327,7 @@ impl Session {
     /// Puts new marbles at the start, one of each of these colours.
     pub(crate) fn seat(&mut self, colors: &[usize]) {
         self.sim = match (self.mode.course(), self.mode.pitch()) {
+            (Some(_), _) if let Some(hill) = self.mode.hill() => Sim::climb(hill, colors.len()),
             (Some(course), _) if matches!(self.mode, Mode::Tether(_)) => {
                 Sim::tied(course, colors.len())
             }

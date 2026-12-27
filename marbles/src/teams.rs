@@ -77,7 +77,8 @@ impl Session {
             clock.over += 1;
             if clock.over == AFTER {
                 for (who, seat) in self.seats.iter_mut().enumerate() {
-                    seat.place = Some(usize::from(clock.winner == Some(1 - team(who))));
+                    // Nobody came first in a draw.
+                    seat.place = clock.winner.map(|w| usize::from(w != team(who)));
                     seat.word = None;
                 }
                 self.bout.shout = None;

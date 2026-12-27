@@ -1,4 +1,5 @@
-//! A run of Tethered around the ticks `sim` runs: everyone is in when the last is through the
+//! The two games everyone wins together, around the ticks `sim` runs. The Big One ends when the
+//! ball is home (`climb`). A run of Tethered: everyone is in when the last is through the
 //! ring, and the time is all of theirs. One player alone steers two marbles with one hand. What it
 //! looks like is here too: the course on one picture that keeps everyone in it, and the cord.
 
@@ -11,6 +12,9 @@ use crate::run::{Hit, Session, Sound, Stage, Word, COUNT};
 use crate::signs::GOLD;
 use crate::sim::Command;
 use crate::tether::SLACK;
+
+/// The most the camera draws back for, metres between the ends.
+const FURTHEST: f32 = 18.0;
 
 impl Session {
     pub(crate) fn start_tied(&mut self) {
@@ -27,7 +31,11 @@ impl Session {
     /// has gone: it would be a dead weight for the rest.
     pub(crate) fn echo(&self, commands: &mut [Command]) {
         let here = |i: &usize| !self.seats[*i].bot && !self.seats[*i].away;
-        let Some(lead) = (0..self.seats.len()).find(here) else {
+        // Whoever is through the ring has let go of the rest, but a player alone still has the
+        // other to bring in.
+        let on = |i: &usize| here(i) && self.sim.state(*i).finished.is_none();
+        let mut seats = 0..self.seats.len();
+        let Some(lead) = seats.clone().find(on).or_else(|| seats.find(here)) else {
             return;
         };
         for i in (0..self.seats.len()).filter(|i| !here(i)) {
@@ -42,8 +50,19 @@ impl Session {
         if !any || (0..self.seats.len()).any(waiting) {
             return;
         }
+        self.made_it(sound);
+    }
+
+    pub(crate) fn start_big(&mut self) {
+        self.bout.scores.clear();
+        self.count = 3.0 * COUNT;
+        self.say_count();
+    }
+
+    /// They have done it, all of them: the time stands.
+    pub(crate) fn made_it(&mut self, sound: &mut Sound) {
+        self.bout.took = Some(self.team_time());
         for seat in &mut self.seats {
-            seat.place = Some(0);
             seat.word = None;
         }
         self.bout.shout = None;
@@ -65,7 +84,12 @@ impl Session {
 
     /// Ticks from GO until the last was through, or until now.
     pub fn team_time(&self) -> u32 {
-        let each = (0..self.seats.len()).filter(|i| !self.seats[*i].away);
+        if let Some(took) = self.bout.took {
+            return took;
+        }
+        // On a cord whoever has gone is not waited for; on a hill the clock is the ball's.
+        let ball = self.sim.hill().is_some();
+        let each = (0..self.seats.len()).filter(|i| ball || !self.seats[*i].away);
         each.map(|i| self.sim.state(i).clock()).max().unwrap_or(0)
     }
 
@@ -81,10 +105,33 @@ impl Session {
 
 /// Everyone on one picture, moved `aside` in shares of half of it.
 pub fn toy(session: &Session, set: &look::Set, size: Vec2, aside: Vec2, dim: f32) -> Toy {
-    let all = session.seats.iter().map(|s| s.focus);
-    let (low, high) = all.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| {
-        (a.min(p), b.max(p))
-    });
+    // Whoever is through the ring waits for the rest out of the picture.
+    let on = |i: &usize| session.sim.state(*i).finished.is_none();
+    let some = (0..session.seats.len()).any(|i| on(&i));
+    let all = (0..session.seats.len()).filter(|i| !some || on(i));
+    let all: Vec<Vec3> = all.map(|i| session.seats[i].focus).collect();
+    let mut toy = on_one(session, set, &all, size, aside, dim);
+    for [a, b] in session.sim.cords() {
+        let ends = [a, b].map(|i| session.marble(i).at);
+        cord(ends, set, &mut toy.parts);
+    }
+    toy
+}
+
+/// The course with all of these places on one picture.
+pub(crate) fn on_one(
+    session: &Session,
+    set: &look::Set,
+    all: &[Vec3],
+    size: Vec2,
+    aside: Vec2,
+    dim: f32,
+) -> Toy {
+    let (low, high) = all
+        .iter()
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| {
+            (a.min(*p), b.max(*p))
+        });
     let (mut middle, spread) = match low.is_finite() {
         true => ((low + high) / 2.0, low.distance(high)),
         false => (session.sim.start(0, 1), 0.0),
@@ -92,13 +139,9 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2, aside: Vec2, dim: f32
     middle += look::to_world(aside * 3.4).extend(0.0);
     let mut toy = look::scene(session, set, middle, size, dim);
     if session.eye.is_none() {
-        let wide = 1.0 + (spread - 2.0).max(0.0) * 0.09;
+        let wide = 1.0 + (spread - 2.0).clamp(0.0, FURTHEST) * 0.09;
         toy.camera.eye = middle + (toy.camera.eye - middle) * wide;
         toy.camera.far *= wide;
-    }
-    for [a, b] in session.sim.cords() {
-        let ends = [a, b].map(|i| session.marble(i).at);
-        cord(ends, set, &mut toy.parts);
     }
     toy
 }

@@ -15,7 +15,7 @@ use crate::pad::Shown;
 use crate::picker::Board;
 use crate::run::{Action, Sound, Stage, Word, HZ};
 use crate::signs::{self, Frame, Line, Signs, Stand};
-use crate::wire::{Face, ToGame, ToPad};
+use crate::wire::{Face, ToGame, ToPad, Tonight};
 
 /// Seconds between hands when nothing moves; the game counts one silent for five of these as open.
 const STILL: f64 = 0.2;
@@ -48,6 +48,8 @@ pub struct Controller {
     foreign: bool,
     /// The board that is up on this phone, and for how long it has been.
     picking: Option<(Board, f32)>,
+    /// How long a party night has waited for this phone to pick.
+    offered: f32,
 }
 
 impl Controller {
@@ -70,6 +72,7 @@ impl Controller {
             spin: Quat::IDENTITY,
             foreign: false,
             picking: None,
+            offered: 0.0,
         })
     }
 
@@ -95,8 +98,15 @@ impl Controller {
         // The game began without this phone: its board is no use now.
         self.picking = self
             .picking
-            .filter(|_| self.is_between())
+            .filter(|(board, _)| self.is_between() && !matches!(board, Board::Night(_)))
             .map(|(board, age)| (board, age + dt));
+        // The next round of a party night is theirs to pick.
+        if let Some(Tonight::Pick(offer)) = self.face.night {
+            self.offered += dt;
+            self.picking = Some((Board::Night(offer), self.offered));
+        } else {
+            self.offered = 0.0;
+        }
         if let Some(word) = &mut self.word {
             word.age += dt;
             if word.age >= word.life {
@@ -163,6 +173,9 @@ impl Controller {
             Action::Next => {
                 self.pad.say(&ToGame::Next.bytes());
             }
+            Action::Night => {
+                self.pad.say(&ToGame::Night.bytes());
+            }
             Action::Games | Action::Levels | Action::Page(_) => {
                 let was = self.picking.map(|(board, _)| board);
                 self.picking = Board::after(was, action, self.face.mode, 0).map(|b| (b, 0.0));
@@ -227,11 +240,34 @@ impl Controller {
                 action: Action::Next,
             });
         }
+        if self.is_between() && self.face.crowd && size.x > size.y {
+            let up =
+                f32::from(self.face.stage == Stage::Done && self.face.mode.next_level().is_some());
+            out.push(Button {
+                at: Vec2::new(
+                    size.x - small.x - 12.0 * u,
+                    y - (small.y + 10.0 * u) * (1.0 + up),
+                ),
+                size: small,
+                action: Action::Night,
+            });
+        }
         if self.is_between() {
             let wide = (size.x - 2.0 * small.x - 48.0 * u).min(150.0 * u);
+            // On an upright phone a party night has half of it.
+            let party = self.face.crowd && size.x < size.y;
+            let wide = if party { (wide - 6.0 * u) / 2.0 } else { wide };
+            if party {
+                out.push(Button {
+                    at: Vec2::new((size.x + 6.0 * u) / 2.0, y),
+                    size: Vec2::new(wide, small.y),
+                    action: Action::Night,
+                });
+            }
             // Held sideways, the player's plaque has the middle.
             let x = match size.x > size.y {
                 true => small.x + 20.0 * u,
+                false if party => (size.x - 6.0 * u) / 2.0 - wide,
                 false => (size.x - wide) / 2.0,
             };
             let wide = if size.x > size.y { small.x } else { wide };
@@ -246,7 +282,7 @@ impl Controller {
 
     /// Between games, when any phone may start one or change which.
     fn is_between(&self) -> bool {
-        self.pad.is_heard() && self.face.stage != Stage::Play
+        self.pad.is_heard() && self.face.stage != Stage::Play && self.face.night.is_none()
     }
 
     fn may_start(&self) -> bool {
@@ -324,6 +360,7 @@ impl Controller {
                 }
                 Action::Go if self.face.stage == Stage::Done => ("AGAIN", signs::GOLD),
                 Action::Next => ("NEXT", signs::TEAL),
+                Action::Night => ("PARTY", signs::RED),
                 Action::Games => ("GAMES", signs::CREAM),
                 Action::Go => ("START", signs::GOLD),
                 _ => (self.hands.steer.name(), signs::steer_tint(self.hands.steer)),
@@ -411,6 +448,12 @@ impl Controller {
             (
                 "You are a gremlin now",
                 "Steer it, press for its trick",
+                PAPER,
+            )
+        } else if self.face.night.is_some() && self.face.stage != Stage::Play {
+            (
+                "Party night",
+                "Watch the big screen for what is next",
                 PAPER,
             )
         } else if self.face.stage == Stage::Lobby {

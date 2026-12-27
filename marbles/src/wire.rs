@@ -10,7 +10,7 @@ use crate::run::{Hit, Stage};
 
 /// Goes up whenever a message changes its meaning, and with every game or level added: a phone
 /// has to know them all by number.
-pub const VERSION: u8 = 6;
+pub const VERSION: u8 = 7;
 
 /// The words that come up over a player's course, by their number on the wire.
 const WORDS: [&str; 18] = [
@@ -46,6 +46,8 @@ pub enum ToGame {
     Mode(Mode),
     /// On to the level after this one.
     Next,
+    /// Begin a party night.
+    Night,
 }
 
 /// The game to one phone.
@@ -83,6 +85,19 @@ pub struct Face {
     pub running: bool,
     /// Ticks.
     pub clock: u32,
+    /// Whether there are enough here for a party night.
+    pub crowd: bool,
+    /// How a party night is for them, while one is on.
+    pub night: Option<Tonight>,
+}
+
+/// A phone's part in a party night.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tonight {
+    /// The night runs itself; there is nothing to press.
+    Wait,
+    /// The next round is theirs to pick.
+    Pick([Mode; 3]),
 }
 
 impl Default for Face {
@@ -101,6 +116,8 @@ impl Default for Face {
             falling: false,
             running: false,
             clock: 0,
+            crowd: false,
+            night: None,
         }
     }
 }
@@ -118,6 +135,7 @@ impl ToGame {
             }
             ToGame::Go => vec![1],
             ToGame::Next => vec![3],
+            ToGame::Night => vec![4],
             ToGame::Mode(m) => {
                 let [low, high] = (m.number() as u16).to_le_bytes();
                 vec![2, low, high]
@@ -134,6 +152,7 @@ impl ToGame {
             }
             [1] => Some(ToGame::Go),
             [3] => Some(ToGame::Next),
+            [4] => Some(ToGame::Night),
             [2, low, high] => Mode::of(u16::from_le_bytes([low, high]).into()).map(ToGame::Mode),
             _ => None,
         }
@@ -156,7 +175,9 @@ impl ToPad {
                         | u8::from(f.falling) << 1
                         | u8::from(f.running) << 2
                         | u8::from(f.free) << 3
-                        | f.team.map_or(0, |t| 1 + t as u8) << 4,
+                        | f.team.map_or(0, |t| 1 + t as u8) << 4
+                        | u8::from(f.crowd) << 6
+                        | u8::from(f.night.is_some()) << 7,
                     f.place.map_or(255, |p| p.min(254) as u8),
                     (f.wound * 12.0) as u8,
                     f.score.map_or(255, |p| p.min(254) as u8),
@@ -165,6 +186,10 @@ impl ToPad {
                 ];
                 out.extend((f.mode.number() as u16).to_le_bytes());
                 out.extend(f.clock.to_le_bytes());
+                out.extend(match f.night {
+                    Some(Tonight::Pick(offer)) => offer.map(|m| m.number() as u8),
+                    _ => [255; 3],
+                });
                 out
             }
             ToPad::Word(w) => {
@@ -188,7 +213,14 @@ impl ToPad {
     /// None for what this build does not know: another version's.
     pub fn read(bytes: &[u8]) -> Option<ToPad> {
         match *bytes {
-            [0, VERSION, stage, flags, place, wound, score, run, trick, low, high, a, b, c, d] => {
+            [0, VERSION, stage, flags, place, wound, score, run, trick, low, high, a, b, c, d, ref offer @ ..]
+                if offer.len() == 3 =>
+            {
+                let mode_of = |n: u8| Mode::of(n.into()).filter(|_| n != 255);
+                let offer = match *offer {
+                    [x, y, z] => (|| Some([mode_of(x)?, mode_of(y)?, mode_of(z)?]))(),
+                    _ => None,
+                };
                 Some(ToPad::Face(Face {
                     stage: match stage {
                         0 => Stage::Lobby,
@@ -210,6 +242,8 @@ impl ToPad {
                     place: (place != 255).then_some(usize::from(place)),
                     wound: f32::from(wound.min(12)) / 12.0,
                     clock: u32::from_le_bytes([a, b, c, d]),
+                    crowd: flags & 64 != 0,
+                    night: (flags & 128 != 0).then(|| offer.map_or(Tonight::Wait, Tonight::Pick)),
                 }))
             }
             [1, n] => WORDS.get(usize::from(n)).map(|w| ToPad::Word(w)),
@@ -264,7 +298,10 @@ mod tests {
         }
         let modes = Mode::ALL.map(ToGame::Mode);
         let last = ToGame::Mode(Mode::Level(39));
-        for word in modes.into_iter().chain([ToGame::Go, ToGame::Next, last]) {
+        for word in modes
+            .into_iter()
+            .chain([ToGame::Go, ToGame::Next, ToGame::Night, last])
+        {
             assert_eq!(ToGame::read(&word.bytes()), Some(word));
         }
         // A phone cannot push harder than anyone else.
@@ -288,7 +325,7 @@ mod tests {
     #[test]
     fn a_game_or_level_more_is_another_version() {
         let many = (0..).map_while(Mode::of).count();
-        assert_eq!((VERSION, many), (6, 53), "raise VERSION with what is added");
+        assert_eq!((VERSION, many), (7, 56), "raise VERSION with what is added");
     }
 
     #[test]
@@ -307,6 +344,8 @@ mod tests {
             falling: true,
             running: false,
             clock: 123_456,
+            crowd: true,
+            night: Some(Tonight::Pick([Mode::Fuse, Mode::Paint, Mode::default()])),
         };
         let mut bytes = ToPad::Face(face).bytes();
         assert_eq!(ToPad::read(&bytes), Some(ToPad::Face(face)));

@@ -6,7 +6,8 @@
 //! - `course`: what a course is, as data; `courses`: each of them; `course_look`: drawn, and `course_set`:
 //!   as much of that as is near.
 //!   `toys`: what moves on them, in the physics.
-//! - `sim`: the marble on the course (`roads`: its surface in the physics; `physics`: what everything in it is made with) or in the arena, one tick at a time.
+//! - `sim`: the marble on the course (`roads`: its surface in the physics; `physics`: what everything in it is made with) or in the arena, one tick at a
+//!   time; `rolling`: how a marble answers its player; `knocks`: what meeting does; `saved`: a tick to go back to.
 //! - `arena`: the Knockout floor, as data; `floor`: the same in the physics; `arena_look`: drawn.
 //! - `knockout`: a match, round by round. `bot`: who one player alone plays it with.
 //!   `scoreboard`: the points and words over it.
@@ -22,6 +23,9 @@
 //!   each player. `told`: what it makes of each thing that happens. `record`: how often each game was played here, and the best times.
 //! - `party`: phones as controllers, the big screen's end; `controller`: the phone's; `wire`: what
 //!   they say to each other. `lobby`: the big screen while they gather.
+//! - `hill`: what The Big One is pushed up; `climb`: the ball, its bridges and what rolls down at it;
+//!   `climb_look` draws them.
+//! - `night`: party night, five rounds of different games; `night_look`: its big screen.
 //! - `level`: a long course written as a list of pieces; `levels`: all of them.
 //! - `mode`: the games there are. `picker`: the board every game is picked from.
 //! - `look`: the 3D picture of a run. `signs`: the solid lettering and buttons over it. `hud`:
@@ -32,6 +36,8 @@ pub mod arena;
 mod arena_look;
 pub mod bench;
 pub mod bot;
+pub mod climb;
+mod climb_look;
 pub mod controller;
 pub mod course;
 mod course_look;
@@ -42,13 +48,17 @@ pub mod fuse;
 mod fuse_bot;
 pub mod gremlin;
 pub mod hands;
+pub mod hill;
 mod hud;
 pub mod knockout;
+mod knocks;
 pub mod level;
 pub mod levels;
 mod lobby;
 pub mod look;
 pub mod mode;
+pub mod night;
+mod night_look;
 pub mod pad;
 pub mod paint;
 mod painting;
@@ -62,7 +72,9 @@ pub mod power;
 mod power_look;
 pub mod record;
 mod roads;
+mod rolling;
 pub mod run;
+mod saved;
 mod scoreboard;
 pub mod signs;
 pub mod sim;

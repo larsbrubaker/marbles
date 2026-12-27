@@ -131,6 +131,68 @@ fn a_phone_that_goes_leaves_no_dead_weight() {
 }
 
 #[test]
+fn a_run_that_is_over_keeps_its_time_whoever_goes() {
+    let mut s = Session::with(2);
+    s.mode = Mode::Tether(0);
+    s.act(Action::Restart);
+    let ring = levels::tied(0).course.ring;
+    let v = Vec3::Y * -3.0;
+    for _ in 0..HZ * 8 {
+        s.step();
+    }
+    // One behind the other, so the cord is slack.
+    for i in 0..2 {
+        s.place(i, ring - v * (0.3 + 0.3 * i as f32), v);
+    }
+    for _ in 0..HZ * 5 {
+        s.step();
+    }
+    assert_eq!(s.stage, Stage::Done);
+    let time = s.team_time();
+    assert!(time > HZ * 5);
+    // They made it together: nobody came first.
+    assert!(s.seats.iter().all(|x| x.place.is_none()));
+    for seat in &mut s.seats {
+        seat.away = true;
+    }
+    assert_eq!(s.team_time(), time);
+}
+
+#[test]
+fn one_who_has_gone_follows_somebody_still_on_the_way() {
+    let mut s = Session::with(3);
+    s.mode = Mode::Tether(0);
+    s.act(Action::Restart);
+    for _ in 0..HZ * 3 {
+        s.step();
+    }
+    let ring = levels::tied(0).course.ring;
+    let v = Vec3::Y * -3.0;
+    s.place(0, ring - v * 0.3, v);
+    // The rest just behind.
+    let behind = Vec3::new(-0.6, 1.4, 0.0);
+    let on =
+        |s: &Session, at: Vec3| s.sim.below(at + Vec3::Z * 3.0).unwrap().0 + Vec3::Z * MARBLE_R;
+    for i in 1..3 {
+        let at = on(&s, ring + behind + Vec3::X * 1.2 * (i as f32 - 1.0));
+        s.place(i, at, Vec3::ZERO);
+    }
+    s.seats[1].away = true;
+    for _ in 0..HZ / 2 {
+        s.step();
+    }
+    assert!(s.sim.state(0).finished.is_some());
+    let from = s.sim.marble(1).at.y;
+    s.seats[2].hand = (glam::Vec2::new(-0.35, 0.35), false);
+    for _ in 0..HZ {
+        s.step();
+    }
+    // Side by side with the one it follows, not hauled along after it.
+    let apart = s.sim.marble(2).at.y - s.sim.marble(1).at.y;
+    assert!(s.sim.marble(1).at.y > from + 0.5 && apart < 0.4, "{apart}");
+}
+
+#[test]
 fn one_hand_or_several_get_across_every_course() {
     for n in 0..levels::many_tied() {
         for players in [1, 2, 4, 8] {

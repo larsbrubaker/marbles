@@ -34,6 +34,8 @@ pub struct Bout {
     pub shout: Option<Word>,
     /// A match between teams.
     pub clock: Clock,
+    /// Ticks a run together took, once it is over (`together`).
+    pub took: Option<u32>,
     /// Ticks since the round was won.
     pub(crate) over: Option<u32>,
 }
@@ -146,6 +148,8 @@ impl Session {
         match self.mode {
             Mode::Knockout | Mode::Fuse => {}
             Mode::Tether(_) => return self.gather_in(sound),
+            Mode::Big(_) if self.sim.climbed().1 => return self.made_it(sound),
+            Mode::Big(_) => return,
             Mode::Paint => return self.paint_on(sound),
             Mode::Team(contest) => return self.time(contest, sound),
             _ => return,

@@ -70,6 +70,7 @@ pub fn all() -> Vec<ToolDescriptor> {
         tool("state", "Where every marble is, how fast, its checkpoint, falls and clock.", json!({})),
         tool("place", "Puts a marble somewhere, rolling at a velocity; `power` makes it something other than glass for a while.", json!({
             "player": {"type": "integer"},
+            "big": {"type": "boolean", "description": "The Big One's ball instead of a player's marble."},
             "at": {"type": "array", "items": {"type": "number"}},
             "velocity": {"type": "array", "items": {"type": "number"}},
             "power": {"type": "string", "enum": ["steel", "rubber", "ghost", "magnet"]}

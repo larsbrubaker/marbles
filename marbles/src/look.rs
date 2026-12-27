@@ -9,6 +9,7 @@ use gfg_toy::{Ball, Material, Toy, ToyRenderer};
 use glam::{Vec2, Vec3};
 
 use crate::arena_look::{self, ArenaSet};
+use crate::climb_look::{self, HillSet};
 use crate::course::{Map, MARBLE_R};
 use crate::course_set::CourseSet;
 use crate::hud;
@@ -92,6 +93,8 @@ pub struct Set {
 
 enum Place {
     Course(CourseSet),
+    /// A hill of The Big One, and what moves on it.
+    Hill(CourseSet, HillSet),
     Arena(ArenaSet),
     Pitch(PitchSet),
 }
@@ -113,7 +116,7 @@ impl Set {
             seats.chain(eye).chain(start)
         };
         let here = match (&mut self.place, session.mode.course()) {
-            (Some(Place::Course(c)), Some(course)) if c.is(course) => {
+            (Some(Place::Course(c) | Place::Hill(c, _)), Some(course)) if c.is(course) => {
                 c.stream(near(), renderer);
                 true
             }
@@ -126,6 +129,7 @@ impl Set {
         }
         let old = match self.place.take() {
             Some(Place::Course(c)) => c.meshes(),
+            Some(Place::Hill(c, h)) => c.meshes().into_iter().chain(h.meshes()).collect(),
             Some(Place::Arena(a)) => a.meshes(),
             Some(Place::Pitch(p)) => p.meshes(),
             None => Vec::new(),
@@ -133,9 +137,13 @@ impl Set {
         old.into_iter().for_each(|m| renderer.remove(m));
         self.place = Some(match session.mode.course() {
             Some(course) => {
-                let mut set = CourseSet::new(course, renderer);
+                let hill = session.mode.hill();
+                let mut set = CourseSet::new(course, hill.is_none(), renderer);
                 set.stream(near(), renderer);
-                Place::Course(set)
+                match hill {
+                    Some(hill) => Place::Hill(set, HillSet::new(hill, renderer)),
+                    None => Place::Course(set),
+                }
             }
             None => match session.mode.pitch() {
                 Some(contest) => Place::Pitch(PitchSet::new(contest, renderer)),
@@ -187,6 +195,7 @@ pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) ->
 /// its own reach.
 pub fn shared(session: &Session, set: &Set, size: Vec2, aside: Vec2, dim: f32) -> Toy {
     match session.mode {
+        Mode::Big(_) => climb_look::toy(session, set, size, aside, dim),
         Mode::Tether(_) => together::toy(session, set, size, aside, dim),
         Mode::Team(_) | Mode::Paint => pitch_look::toy(session, set, size, aside, dim),
         _ => arena_look::toy(session, set, size, aside, dim),
@@ -224,8 +233,11 @@ pub fn scene(session: &Session, set: &Set, focus: Vec3, size: Vec2, dim: f32) ->
     let time = session.sim.state(0).tick as f32 / 60.0;
     let map = session.mode.map();
     let parts = match &set.place {
-        Some(Place::Course(c)) => {
+        Some(Place::Course(c) | Place::Hill(c, _)) => {
             let mut parts = c.parts(session, time);
+            if let Some(Place::Hill(_, h)) = &set.place {
+                h.parts(session, &mut parts);
+            }
             for spark in &session.sparks {
                 arena_look::burst(&mut parts, set.signs.star, spark);
             }

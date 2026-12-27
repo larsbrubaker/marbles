@@ -45,6 +45,12 @@ In **Tethered** everyone is on one elastic cord (more than four are on two). If 
 them; if one is lost, all go back to the last checkpoint. The clock stops when the last is through the
 ring. Alone you steer both ends. It has three courses of its own (`marbles/levels/tether.txt`).
 
+In **The Big One** everyone pushes one enormous ball up a hill to its cradle. It rolls back on a slope,
+so some hold it, but once it is on a flat deck posts come up behind it. Where a bridge is shut, someone
+runs ahead over the plank and rolls on the button. Down some climbs come wooden balls to be met before
+they knock it back. The fewer push it the lighter it is, so one can do it alone. It has three hills
+(`marbles/src/hill.rs`).
+
 In **Core Heist** two teams each have a golden core. Touch theirs and it hangs on you by a beam: drag
 it to your own ring for a point, first to three. A hard hit breaks the beam, and touching your own
 loose core sends it home. In **Football** the big ball goes in their net, and a burst is a shot. Both
@@ -61,6 +67,10 @@ phones can change the game there too, and a player alone can start over from the
 the big screen Enter starts too, R starts over, M changes the game and Escape leaves. The phones join through the
 relay on greatfriendsgames.com; `MARBLES_SITE=http://localhost:8787` names another, such as the
 site's own `wrangler dev`. `web/serve.py` has no relay, so there it stays at "Opening a room".
+
+**Party night** (PARTY on a phone, or P on the big screen, with two or more in) is five rounds of
+different games. A card says what is next, everyone gets points for their place, and whoever is last
+picks the next round from three on their phone. The last round counts double.
 
 In a browser, or on a phone on the same Wi-Fi (needs `wasm-pack` and `bun`):
 

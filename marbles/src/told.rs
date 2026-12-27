@@ -23,6 +23,13 @@ impl Session {
         if let Event::Goal(own) = event {
             return self.scored(who, own, sound);
         }
+        if matches!(self.mode, Mode::Big(_)) {
+            // Only where the ball has got to counts.
+            if matches!(event, Event::Checkpoint(_)) {
+                return;
+            }
+            self.on_the_hill(event, sound);
+        }
         if matches!(self.mode, Mode::Tether(_)) {
             // What happens to one happens to all.
             match event {
@@ -39,6 +46,38 @@ impl Session {
         let before = sound.hits.len();
         self.happened(who, event, sound);
         self.seats[who].hits.extend(&sound.hits[before..]);
+    }
+
+    /// What happens to the big ball happens to all.
+    fn on_the_hill(&mut self, event: Event, sound: &mut Sound) {
+        let (word, hit, speed) = match event {
+            Event::Opened(_) => ("BRIDGE DOWN!", Hit::Checkpoint, 6.0),
+            Event::Held(_) => ("HELD!", Hit::Checkpoint, 8.0),
+            Event::Cradled(_) => ("HOME!", Hit::Checkpoint, 12.0),
+            Event::Sent(_) => ("", Hit::Knock(0.6), 5.0),
+            Event::Gone(_) => ("", Hit::Knock(0.2), 5.0),
+            _ => return,
+        };
+        let (Event::Opened(at)
+        | Event::Held(at)
+        | Event::Cradled(at)
+        | Event::Sent(at)
+        | Event::Gone(at)) = event
+        else {
+            return;
+        };
+        self.sparks.push(Spark {
+            at,
+            speed,
+            age: 0.0,
+        });
+        sound.hits.push(hit);
+        if !word.is_empty() {
+            self.tell_all(word, WORD);
+            for seat in &mut self.seats {
+                seat.hits.push(hit);
+            }
+        }
     }
 
     fn happened(&mut self, who: usize, event: Event, sound: &mut Sound) {
@@ -70,6 +109,12 @@ impl Session {
             }
             // `on_event` has had it.
             Event::Out(_) | Event::Goal(_) | Event::Boom(_) => {}
+            // `on_the_hill` has.
+            Event::Opened(_)
+            | Event::Held(_)
+            | Event::Cradled(_)
+            | Event::Sent(_)
+            | Event::Gone(_) => {}
             Event::Lit => {
                 sound.hits.push(Hit::Burst(0.0));
                 self.seats[who].word = Word::new("HOT!", 0.8);

@@ -333,6 +333,6 @@ fn a_match_nobody_wins_is_a_draw() {
             assert!(ticks < HZ * 260, "it never ends");
         }
         assert_eq!(s.bout.clock.winner, None);
-        assert!(s.seats.iter().all(|x| x.place == Some(0)));
+        assert!(s.seats.iter().all(|x| x.place.is_none()));
     }
 }

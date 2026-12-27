@@ -161,8 +161,12 @@ impl Game {
             }
             "state" => Ok(ToolResult::json(self.report())),
             "place" => {
-                let who = self.player(v)?;
                 let at = numbers::<3>(v, "at")?.ok_or("`at` is needed")?;
+                if v.get("big").and_then(Value::as_bool) == Some(true) {
+                    self.state.borrow_mut().session.sim.place_big(at.into());
+                    return Ok(ToolResult::json(self.report()));
+                }
+                let who = self.player(v)?;
                 let velocity = numbers::<3>(v, "velocity")?.unwrap_or_default();
                 let power = match text(v, "power").to_uppercase() {
                     name if name.is_empty() => None,
@@ -386,6 +390,7 @@ impl Game {
             "stage": match s.stage { Stage::Choose => "menu", Stage::Lobby => "lobby", Stage::Play => "play", Stage::Done => "done" },
             "mode": s.mode.name(),
             "round": s.bout.round,
+            "things": s.sim.things().iter().map(|t| t.at.to_array()).collect::<Vec<_>>(),
             "hash": format!("{:016x}", s.sim.hash()),
             "players": players,
         })

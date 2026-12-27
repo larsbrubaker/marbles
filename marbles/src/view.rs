@@ -22,7 +22,7 @@ use crate::controller::Controller;
 use crate::hands::{Finger, Steer};
 use crate::party::Party;
 use crate::run::{Action, Session, Sound, Stage};
-use crate::{hud, lobby, look, pad, picker};
+use crate::{hud, lobby, look, night_look, pad, picker};
 
 /// The mouse's button, among the fingers.
 const MOUSE: u64 = u64::MAX;
@@ -184,6 +184,10 @@ impl State {
             }
             // The phones here now race, whoever they were last time.
             (Action::Go | Action::Restart, Some(party)) => return party.go(&mut self.session),
+            (Action::Night, Some(party)) => {
+                let now = self.started.elapsed().as_secs_f64();
+                return party.night(&mut self.session, now);
+            }
             (Action::Next, Some(party)) => return party.next(&mut self.session),
             (Action::Menu, _) => self.party = None,
             _ => {}
@@ -291,6 +295,7 @@ impl State {
                     self.act(Action::Go)
                 }
                 (Key::Char('m' | 'M'), Stage::Lobby) => self.act(Action::Games),
+                (Key::Char('p' | 'P'), Stage::Lobby | Stage::Done) => self.act(Action::Night),
                 (Key::Escape, _) => self.act(Action::Menu),
                 _ => {}
             }
@@ -416,6 +421,8 @@ impl Widget for RollView {
                 toy.overlay = Some(c.over(signs, state.size));
                 whole(toy)
             })
+        } else if let Some(night) = session.night.as_ref().filter(|n| n.is_up()) {
+            whole(night_look::toy(session, &self.set, night, state.size))
         } else if session.stage == Stage::Lobby {
             whole(lobby::toy(session, &self.set, state.size))
         } else {
@@ -452,6 +459,8 @@ impl Widget for RollView {
         ctx.set_font(Arc::clone(&self.font));
         if let Some(c) = &state.controller {
             c.print(ctx, state.size);
+        } else if let Some(night) = state.session.night.as_ref().filter(|n| n.is_up()) {
+            night_look::print(ctx, &state.session, night, state.size);
         } else if let (Some(p), Stage::Lobby) = (&state.party, state.session.stage) {
             lobby::print(ctx, &state.session, p, state.size);
         } else if alone && !matches!(state.screen, Screen::Pad(_)) && state.session.eye.is_none() {

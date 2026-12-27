@@ -116,13 +116,16 @@ fn cut(course: &Course, stretch: f32) -> Vec<Stretch> {
 }
 
 impl CourseSet {
-    pub fn new(course: &'static Course, renderer: &mut ToyRenderer) -> CourseSet {
+    /// `ringed`: it ends at a finish.
+    pub fn new(course: &'static Course, ringed: bool, renderer: &mut ToyRenderer) -> CourseSet {
         let long: f32 = course.roads.iter().map(|r| r.a.distance(r.b)).sum();
         // The short courses are seen whole, over everyone's shoulders.
         let stretch = if long > 120.0 { STRETCH } else { f32::MAX };
+        let mut stretches = cut(course, stretch);
+        stretches.iter_mut().for_each(|s| s.last &= ringed);
         CourseSet {
             course,
-            stretches: cut(course, stretch),
+            stretches,
             gear: renderer.add(gear_mesh()),
             chevron: renderer.add(chevron()),
         }
@@ -224,7 +227,7 @@ mod tests {
         let (mut most, mut slowest) = (0, 0.0f32);
         for n in 0..levels::many() {
             let course = &levels::get(n).course;
-            let mut set = CourseSet::new(course, &mut renderer);
+            let mut set = CourseSet::new(course, true, &mut renderer);
             // Nothing on it is lost in the cutting.
             let count = |f: fn(&Course) -> usize| {
                 let all: usize = set.stretches.iter().map(|s| f(&s.course)).sum();

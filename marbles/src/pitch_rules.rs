@@ -13,11 +13,12 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::arena::TOP;
 use crate::course::MARBLE_R;
+use crate::knocks::BURSTING;
 use crate::physics::{bq, bv};
 use crate::pitch::{
     base, end, local, on, team, Contest, Hold, BALL_KG, BALL_R, CORE_KG, CORE_R, HALF, HOME, OUT,
 };
-use crate::sim::{Event, Pose, Sim, BURSTING, HZ};
+use crate::sim::{Event, Pose, Sim, HZ};
 
 /// Ticks from a goal to the next kick-off.
 pub const AFTER_GOAL: u32 = HZ * 2;
@@ -46,7 +47,8 @@ impl Sim {
     /// The big ball, or each team's core.
     pub fn things(&self) -> Vec<Pose> {
         let things = self.pitch.iter().flat_map(|p| &p.things);
-        things.map(|t| self.pose(t.body)).collect()
+        let theirs = things.map(|t| self.pose(t.body));
+        theirs.chain(self.climbing()).collect()
     }
 
     /// How a team's core is.

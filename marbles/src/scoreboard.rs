@@ -17,7 +17,7 @@ use crate::teams::COLORS;
 pub fn over(session: &Session, signs: &Signs, parts: &mut Vec<Part>, size: Vec2) {
     let f = Frame { size };
     let top = f.at(size).z;
-    if matches!(session.mode, Mode::Tether(_)) {
+    if session.mode.is_together() {
         return together(session, signs, parts, &f);
     }
     match session.stage {
@@ -94,7 +94,8 @@ fn together(session: &Session, signs: &Signs, parts: &mut Vec<Part>, f: &Frame) 
         }
         Stage::Done => {
             let age = session.stage_age;
-            let text = "MADE IT!";
+            let best = session.is_solo() && session.best_yet;
+            let text = if best { "BEST YET!" } else { "MADE IT!" };
             let big = 2.1f32.min(f.wide() * 0.86 / signs.wide(text));
             let z = f.at(Vec2::new(0.0, hud::cards_top(size, Stage::Done))).z;
             write(text, z + 1.65 + big * 0.5, big, GOLD, age);

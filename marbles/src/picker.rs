@@ -26,6 +26,8 @@ pub enum Board {
     Games,
     /// A page of the levels, from 0.
     Levels(usize),
+    /// The three a party night's last player picks from.
+    Night([Mode; 3]),
 }
 
 impl Board {
@@ -54,6 +56,7 @@ impl Board {
                 let games = Mode::ALL.into_iter().map(Action::Mode);
                 std::iter::once(Action::Levels).chain(games).collect()
             }
+            Board::Night(offer) => offer.map(Action::Mode).to_vec(),
             Board::Levels(page) => {
                 let last = levels::many().min((page + 1) * PAGE);
                 let numbers = page * PAGE..last;
@@ -66,6 +69,7 @@ impl Board {
 /// How wide and tall the grid is, in tiles.
 fn grid(many: usize, wide: bool) -> (usize, usize) {
     let across = match (wide, many > 6) {
+        (true, true) if many > 12 => 5,
         (true, true) => 4,
         (true, false) => 3,
         (false, _) => 2,
@@ -77,7 +81,10 @@ fn grid(many: usize, wide: bool) -> (usize, usize) {
 pub fn buttons(size: Vec2, board: Board) -> Vec<Button> {
     let u = unit(size);
     let tiles = board.actions();
-    let (across, down) = grid(tiles.len(), size.x > size.y);
+    let (across, down) = match board {
+        Board::Night(_) if size.x < size.y => (1, 3),
+        _ => grid(tiles.len(), size.x > size.y),
+    };
     let gap = Vec2::new(12.0, 10.0) * u;
     let room = Vec2::new(size.x - gap.x * 2.0, size.y - 112.0 * u);
     let cell = room / Vec2::new(across as f32, down as f32) - gap;
@@ -99,6 +106,10 @@ pub fn buttons(size: Vec2, board: Board) -> Vec<Button> {
             }
         })
         .collect();
+    if matches!(board, Board::Night(_)) {
+        // It is theirs to pick: there is no way round it.
+        return out;
+    }
     let small = Vec2::new(78.0, 34.0) * u;
     let y = size.y - small.y - 10.0 * u;
     let mut corner = |x: f32, action| {
@@ -179,6 +190,7 @@ pub fn over(
             Mode::Level((page * PAGE) as u16).map().world_name()
         }
         Board::Games if titled => "PICK A GAME",
+        Board::Night(_) => "YOU PICK",
         _ => return,
     };
     let high = (26.0 * u).min(f.wide() * 0.4 / signs.wide(title));
@@ -205,6 +217,7 @@ pub fn print(ctx: &mut dyn DrawCtx, size: Vec2, board: Board, record: Option<&Re
     }
     let u = unit(size);
     let how = match board {
+        Board::Night(_) => "You are last, so the next round is yours to choose".to_string(),
         Board::Games => "Alone or with friends: every one of them".to_string(),
         Board::Levels(page) => format!("World {} of {}. Play any of them", page + 1, pages()),
     };

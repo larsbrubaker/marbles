@@ -1,6 +1,7 @@
 //! Every game there is, a race on each course and the rest: what each is called, and its number.
 
 use crate::course::{Course, Map};
+use crate::hill::{self, Hill};
 use crate::levels;
 use crate::pitch::Contest;
 
@@ -19,6 +20,8 @@ pub enum Mode {
     Paint,
     /// Down one of its own courses on one cord (`tether`), by its number from 0.
     Tether(u16),
+    /// Pushing one enormous ball up a hill together (`climb`), by its number from 0.
+    Big(u16),
     /// Two teams on a pitch (`teams`).
     Team(Contest),
 }
@@ -32,7 +35,7 @@ impl Default for Mode {
 impl Mode {
     /// Every one but the levels, in the order they are offered: also what a mode's number means
     /// on the wire, where the levels follow.
-    pub const ALL: [Mode; 11] = [
+    pub const ALL: [Mode; 12] = [
         Mode::Race(Map::Timber),
         Mode::Knockout,
         Mode::Fuse,
@@ -40,6 +43,7 @@ impl Mode {
         Mode::Team(Contest::Football),
         Mode::Paint,
         Mode::Tether(0),
+        Mode::Big(0),
         Mode::Race(Map::Tin),
         Mode::Race(Map::Flipper),
         Mode::Race(Map::Glass),
@@ -51,6 +55,7 @@ impl Mode {
             Mode::Race(map) => map.name(),
             Mode::Level(n) => &levels::get(n.into()).name,
             Mode::Tether(n) => &levels::tied(n.into()).name,
+            Mode::Big(n) => hill::get(n.into()).name,
             Mode::Knockout => "KNOCKOUT",
             Mode::Fuse => "SHORT FUSE",
             Mode::Paint => "WET PAINT",
@@ -64,6 +69,7 @@ impl Mode {
         match self {
             Mode::Race(_) | Mode::Level(_) => self.map().rule(),
             Mode::Tether(_) => "One cord. Cross together",
+            Mode::Big(_) => "Push it up the hill together",
             Mode::Knockout => "Shove everyone else off",
             Mode::Fuse => "Lit? Touch someone, quick",
             Mode::Paint => "Cover the most floor",
@@ -77,6 +83,7 @@ impl Mode {
         match self {
             Mode::Race(_) | Mode::Level(_) => self.map().course_tint(),
             Mode::Tether(_) => 0x2F7DD1,
+            Mode::Big(_) => 0x12908A,
             Mode::Knockout => 0xD9302B,
             Mode::Fuse => 0xE8590C,
             Mode::Paint => 0x8E44C9,
@@ -89,6 +96,10 @@ impl Mode {
         match self {
             Mode::Level(n) => Mode::ALL.len() + usize::from(n),
             Mode::Tether(n) if n > 0 => Mode::ALL.len() + levels::many() + usize::from(n) - 1,
+            Mode::Big(n) if n > 0 => {
+                let before = Mode::ALL.len() + levels::many() + levels::many_tied() - 1;
+                before + usize::from(n) - 1
+            }
             _ => Mode::ALL.iter().position(|m| *m == self).unwrap_or(0),
         }
     }
@@ -99,7 +110,14 @@ impl Mode {
             let n = number - Mode::ALL.len();
             let tied = || {
                 let n = n - levels::many() + 1;
-                (n < levels::many_tied()).then_some(Mode::Tether(n as u16))
+                let big = || {
+                    let n = n - levels::many_tied() + 1;
+                    (n < hill::many()).then_some(Mode::Big(n as u16))
+                };
+                match n < levels::many_tied() {
+                    true => Some(Mode::Tether(n as u16)),
+                    false => big(),
+                }
             };
             match n < levels::many() {
                 true => Some(Mode::Level(n as u16)),
@@ -116,8 +134,14 @@ impl Mode {
             Mode::Tether(n) => {
                 (usize::from(n) + 1 < levels::many_tied()).then_some(Mode::Tether(n + 1))
             }
+            Mode::Big(n) => (usize::from(n) + 1 < hill::many()).then_some(Mode::Big(n + 1)),
             _ => None,
         }
+    }
+
+    /// Whether everyone is on one side: there is a time, and nobody comes first.
+    pub fn is_together(self) -> bool {
+        matches!(self, Mode::Tether(_) | Mode::Big(_))
     }
 
     pub fn is_race(self) -> bool {
@@ -151,7 +175,16 @@ impl Mode {
             Mode::Race(map) => Some(map.course()),
             Mode::Level(n) => Some(&levels::get(n.into()).course),
             Mode::Tether(n) => Some(&levels::tied(n.into()).course),
+            Mode::Big(n) => Some(&hill::get(n.into()).course),
             Mode::Knockout | Mode::Fuse | Mode::Paint | Mode::Team(_) => None,
+        }
+    }
+
+    /// The hill it is on, if it is on one.
+    pub fn hill(self) -> Option<&'static Hill> {
+        match self {
+            Mode::Big(n) => Some(hill::get(n.into())),
+            _ => None,
         }
     }
 
@@ -161,6 +194,7 @@ impl Mode {
             Mode::Race(map) => map,
             Mode::Level(n) => levels::get(n.into()).course.map,
             Mode::Tether(n) => levels::tied(n.into()).course.map,
+            Mode::Big(n) => hill::get(n.into()).course.map,
             Mode::Knockout | Mode::Fuse | Mode::Paint | Mode::Team(_) => Map::Timber,
         }
     }

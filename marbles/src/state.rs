@@ -70,6 +70,15 @@ pub enum Event {
     Snapped(Vec3),
     /// It put its own team's core back.
     Returned,
+    /// It rolled on the button here, and a drawbridge is coming down.
+    Opened(Vec3),
+    /// The big ball is on a rest, here, and will not roll back past it.
+    Held(Vec3),
+    /// The big ball is in its cradle.
+    Cradled(Vec3),
+    /// Something was sent rolling down at the big ball from here, or has gone, here.
+    Sent(Vec3),
+    Gone(Vec3),
 }
 
 /// What the game knows beyond the physics.

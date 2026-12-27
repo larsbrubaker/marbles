@@ -57,6 +57,19 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
             size: big,
             action: Action::Go,
         });
+        if session.seats.len() >= crate::night::FEWEST {
+            // Over START, or beside it on an upright screen.
+            let small = Vec2::new(200.0, 44.0) * u;
+            let at = match size.x > size.y {
+                true => at + Vec2::Y * (big.y + 12.0 * u),
+                false => Vec2::new(at.x, at.y - small.y - 10.0 * u),
+            };
+            out.push(Button {
+                at,
+                size: small,
+                action: Action::Night,
+            });
+        }
     }
     out
 }
@@ -150,6 +163,7 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
         let (text, tint) = match b.action {
             Action::Go => ("START", signs::GOLD),
             Action::Games => ("ALL GAMES", signs::RED),
+            Action::Night => ("PARTY NIGHT", signs::RED),
             _ => ("MENU", signs::TEAL),
         };
         let beat = 1.0 + f32::from(go) * 0.03 * (now * 4.0).sin();
@@ -226,6 +240,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
             match session.mode {
                 Mode::Race(_) | Mode::Level(_) => "1 player in. START to race the clock",
                 Mode::Tether(_) => "1 player in. START to roll two at once",
+                Mode::Big(_) => "1 player in. START, and the big one is lighter",
                 _ => "1 player in. START to play with three bots",
             }
             .to_string(),

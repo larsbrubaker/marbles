@@ -6,9 +6,10 @@ use gfg_pad::qr::QrCode;
 use gfg_pad::{Heard, Host, State, SEATS};
 use glam::Vec2;
 
+use crate::night::{self, Part};
 use crate::pitch::team;
 use crate::run::{Action, Hit, Seat, Session, Stage, WIND_LAMPS};
-use crate::wire::{self, Face, ToGame, ToPad};
+use crate::wire::{self, Face, ToGame, ToPad, Tonight};
 
 /// Seconds without a word from a phone before its hand counts as open: phones say something
 /// five times a second even when nothing moves.
@@ -24,6 +25,8 @@ const FELT: f32 = 0.12;
 pub struct Party {
     host: Host,
     phones: [Phone; SEATS],
+    /// When it last listened.
+    at: f64,
     /// What a phone's camera reads to join, and the same address to read.
     pub code: QrCode,
     pub page: String,
@@ -52,6 +55,7 @@ impl Party {
             page,
             host,
             phones: Default::default(),
+            at: 0.0,
         })
     }
 
@@ -72,7 +76,10 @@ impl Party {
     /// Takes in what the phones said. `now` is any clock's seconds.
     pub fn listen(&mut self, session: &mut Session, now: f64) {
         let mut next = false;
-        let (mut go, mut mode) = (false, None);
+        let (mut go, mut mode, mut night) = (false, None, false);
+        let mut picks = Vec::new();
+        // While a night is on, what comes next is not for just anyone to say.
+        let on = (session.night.as_ref()).is_some_and(|n| n.part != Part::Over);
         for news in self.host.poll(now) {
             match news {
                 Heard::Here(i) | Heard::Away(i) => {
@@ -87,6 +94,9 @@ impl Party {
                         self.phones[i].run = run;
                         self.phones[i].heard = now;
                     }
+                    Some(ToGame::Mode(m)) if on => picks.push((i, m)),
+                    Some(ToGame::Go | ToGame::Next | ToGame::Night) if on => {}
+                    Some(ToGame::Night) => night |= session.stage != Stage::Play,
                     Some(ToGame::Go) => {
                         // A game under way is not for just anyone to start over.
                         let who = seat_of(session, i);
@@ -106,7 +116,16 @@ impl Party {
         if let Some(mode) = mode.filter(|m| again || *m != session.mode) {
             session.act(Action::Mode(mode));
         }
-        if next {
+        // Whoever's turn it is, is heard over anyone else who spoke at the same moment.
+        for (color, mode) in picks {
+            session.pick_round(color, mode, &here);
+        }
+        let dt = (now - self.at).clamp(0.0, 0.1) as f32;
+        self.at = now;
+        session.night_on(dt, &here);
+        if night {
+            self.night(session, now);
+        } else if next {
             self.next(session);
         } else if go {
             self.go(session);
@@ -123,9 +142,19 @@ impl Party {
         session.end_if_all_in();
     }
 
-    /// Starts a race for everyone here.
+    /// Begins a party night for everyone here, if they are enough.
+    pub fn night(&mut self, session: &mut Session, now: f64) {
+        session.start_night(&self.here(), now.to_bits());
+    }
+
+    /// Starts a race for everyone here. A night that is over is behind them; one that is not
+    /// goes on by itself.
     pub fn go(&mut self, session: &mut Session) {
         let here = self.here();
+        if session.night.as_ref().is_some_and(|n| n.part != Part::Over) {
+            return;
+        }
+        session.night = None;
         if !here.is_empty() {
             session.seat(&here);
             session.act(Action::Go);
@@ -146,13 +175,18 @@ impl Party {
 
     /// Tells every phone what has changed for it.
     pub fn tell(&mut self, session: &Session, now: f64) {
+        let crowd = self.here().len() >= night::FEWEST;
         for color in self.here() {
             let phone = &mut self.phones[color];
             let who = session
                 .seats
                 .iter()
                 .position(|s| s.color == color && !s.bot);
-            let face = face(session, who);
+            let face = Face {
+                crowd,
+                night: tonight(session, color),
+                ..face(session, who)
+            };
             let same = phone.face.is_some_and(|was| {
                 Face {
                     clock: face.clock,
@@ -197,6 +231,15 @@ fn is_free(session: &Session, who: Option<usize>) -> bool {
     (who.is_some() && session.is_solo()) || people.all(|s| s.away)
 }
 
+/// What a party night has for this phone, while one is on.
+fn tonight(session: &Session, color: usize) -> Option<Tonight> {
+    match session.night.as_ref()?.part {
+        Part::Over => None,
+        Part::Pick(who, offer) if who == color => Some(Tonight::Pick(offer)),
+        _ => Some(Tonight::Wait),
+    }
+}
+
 fn face(session: &Session, who: Option<usize>) -> Face {
     let stage = session.stage;
     let mode = session.mode;
@@ -236,5 +279,6 @@ fn face(session: &Session, who: Option<usize>) -> Face {
             Stage::Lobby => 0,
             _ => state.clock(),
         },
+        ..Face::default()
     }
 }

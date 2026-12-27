@@ -23,7 +23,7 @@ use crate::look::color;
 use crate::run::{time, Action, Seat, Session, Stage, Word};
 
 const HIGH: f32 = 10.0;
-const CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:!";
+const CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:!+";
 
 pub const GOLD: u32 = 0xFFC21A;
 pub const RED: u32 = 0xE5352C;
@@ -567,7 +567,7 @@ fn buttons(
                     Stand::STILL
                 });
             }
-            Action::Together | Action::Games | Action::Next => {
+            Action::Together | Action::Games | Action::Next | Action::Night => {
                 let grow = ease::pop((age - 0.7) / 0.5);
                 if grow < 0.01 {
                     continue;
@@ -575,6 +575,7 @@ fn buttons(
                 let (text, tint) = match b.action {
                     Action::Games => ("ALL GAMES", CREAM),
                     Action::Next => ("NEXT LEVEL", GOLD),
+                    Action::Night => ("PARTY NIGHT", RED),
                     _ => ("USE PHONES", GOLD),
                 };
                 signs.tile(parts, b, f, tint, Quat::IDENTITY, grow);

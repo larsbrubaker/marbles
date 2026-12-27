@@ -4,42 +4,35 @@
 //! machine; `Sim::hash` is how a test (and later a server) checks that. `Sim::save` and
 //! `Sim::restore` go back to an earlier tick, which is what a networked game will do when a
 //! correction arrives.
-//!
-//! How the marble moves. Steering is a force through its middle; the road's friction makes it
-//! roll, so it answers like a heavy ball rather than a cursor. A gentle drag gives it a top
-//! speed. Holding the button brakes and winds up; letting go bursts it the way the player is
-//! steering (or the way it is rolling). In the air steering is weak and the button does nothing.
+//! How a marble answers its player is in `rolling`, what happens when two things meet in
+//! `knocks`, and the saved tick in `saved`.
 
 use box3d_rust::body::{
-    body_apply_force_to_center, body_disable, body_get_angular_velocity, body_get_contact_data,
-    body_get_linear_velocity, body_get_transform, body_set_angular_velocity,
-    body_set_linear_velocity, body_set_transform, create_body,
+    body_disable, body_get_contact_data, body_get_linear_velocity, body_get_transform,
+    body_set_angular_velocity, body_set_linear_velocity, body_set_transform, create_body,
 };
 use box3d_rust::hull::make_box_hull;
 use box3d_rust::mesh::create_mesh;
-use box3d_rust::recording::hash_world_state;
-use box3d_rust::recording::snapshot::{deserialize_into_shell, serialize_world};
-use box3d_rust::recording::{GeometryRegistry, RecBuffer};
-use box3d_rust::shape::{create_hull_shape, create_mesh_shape, shape_get_body};
-use box3d_rust::types::{default_body_def, default_query_filter, default_world_def};
-use box3d_rust::world::{world_cast_ray_closest, world_get_contact_events, World};
+use box3d_rust::shape::{create_hull_shape, create_mesh_shape};
+use box3d_rust::types::{default_body_def, default_query_filter};
+use box3d_rust::world::{world_cast_ray_closest, World};
 use box3d_rust::{BodyId, ShapeId};
-use glam::{Quat, Vec2, Vec3};
+use glam::{Quat, Vec3};
 
 use crate::arena::{self, Tile};
+use crate::climb::Climb;
 use crate::course::{self, Course, Map, Peg, Surface, MARBLE_R};
 use crate::floor::Floor;
-use crate::fuse::{self, Fuse};
-use crate::gremlin::GRIP;
+use crate::fuse::Fuse;
+use crate::knocks::BLAMED;
 use crate::paint::Paint;
-use crate::physics::{
-    add_marble, add_post, bq, bv, empty_world, frame, gq, gv, wood, COURSE, MARBLE_KG,
-};
-use crate::pitch::{self, Contest, Pitch};
-use crate::power::{self, Power};
+use crate::physics::{add_marble, add_post, bq, bv, empty_world, frame, gq, gv, wood, COURSE};
+use crate::pitch::{Contest, Pitch};
 use crate::roads;
 use crate::toys;
 
+pub use crate::rolling::WIND_UP;
+pub use crate::saved::Saved;
 pub use crate::state::{Command, Event, Pose, State};
 
 /// Ticks a second.
@@ -47,58 +40,10 @@ pub const HZ: u32 = 60;
 pub const DT: f32 = 1.0 / HZ as f32;
 const SUBSTEPS: i32 = 4;
 
-/// A full push speeds a rolling marble up by this, m/s².
-const PUSH: f32 = 9.0;
-/// The share of that in the air.
-const AIR_PUSH: f32 = 0.3;
-/// Drag on the ground, per second: with `PUSH`, a top speed of 7.5 m/s on the flat.
-const DRAG: f32 = 1.2;
-/// The same on a platform, which takes its marbles with it.
-const CARRY: f32 = 5.0;
-/// The share of its push and brake a marble has on glass.
-const GLASS: f32 = 0.45;
 /// How fast jelly throws a marble up, m/s.
 const THROW: f32 = 5.5;
-/// The brake, m/s².
-const BRAKE: f32 = 13.0;
-/// Ticks of holding for a full burst, and the least that bursts at all.
-pub const WIND_UP: u32 = 40;
-const WIND_LEAST: u32 = 8;
-/// A burst's added speed, m/s: at the least hold and at a full one.
-const BURST: (f32, f32) = (1.5, 6.0);
-/// Rolling, a solid ball's force moves 7/5 of its mass.
-const ROLLING: f32 = 1.4;
 /// Ticks from falling to being put back.
 pub(crate) const BACK_AFTER: u32 = 40;
-
-/// In the arena marbles throw each other harder than glass would: this much of the speed they met
-/// at is added to each, and this much more to whoever is hit by a burst.
-const SHOVE: f32 = 0.55;
-const BURST_SHOVE: f32 = 0.6;
-/// Ticks a burst counts for, and that a touch counts as the reason for a fall.
-pub(crate) const BURSTING: u32 = 30;
-const BLAMED: u32 = 180;
-
-/// The whole simulation at one tick.
-pub struct Saved {
-    tick: u32,
-    /// Where it was: a tick of one course means nothing on another.
-    course: Option<&'static Course>,
-    states: Vec<State>,
-    floor: Option<Floor>,
-    pitch: Option<Pitch>,
-    fuse: Option<Fuse>,
-    paint: Option<Paint>,
-    tied: bool,
-    world: Vec<u8>,
-    shapes: GeometryRegistry,
-}
-
-impl Saved {
-    pub fn bytes(&self) -> usize {
-        self.world.len()
-    }
-}
 
 pub(crate) struct Marble {
     pub(crate) body: BodyId,
@@ -110,10 +55,10 @@ pub struct Sim {
     pub(crate) world: World,
     pub(crate) marbles: Vec<Marble>,
     /// None in an arena.
-    course: Option<&'static Course>,
+    pub(crate) course: Option<&'static Course>,
     /// The course's, in its order.
     toys: Vec<BodyId>,
-    bumpers: Vec<(ShapeId, Peg)>,
+    pub(crate) bumpers: Vec<(ShapeId, Peg)>,
     pub(crate) floor: Option<Floor>,
     /// Where teams play (`pitch`).
     pub(crate) pitch: Option<Pitch>,
@@ -123,6 +68,8 @@ pub struct Sim {
     pub(crate) paint: Option<Paint>,
     /// Whether everyone is on one cord (`tether`).
     pub(crate) tied: bool,
+    /// The big ball and its hill, in The Big One (`climb`).
+    pub(crate) climb: Option<Climb>,
     pub(crate) tick: u32,
     /// Whose event it is, and what happened.
     pub(crate) events: Vec<(usize, Event)>,
@@ -198,6 +145,7 @@ impl Sim {
             fuse: None,
             paint: None,
             tied: false,
+            climb: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -221,6 +169,7 @@ impl Sim {
             fuse: None,
             paint: None,
             tied: false,
+            climb: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -243,6 +192,7 @@ impl Sim {
             fuse: None,
             paint: None,
             tied: false,
+            climb: None,
             tick: 0,
             events: Vec::new(),
         }
@@ -250,6 +200,9 @@ impl Sim {
 
     /// Where marble `i` of `players` starts here.
     pub fn start(&self, i: usize, players: usize) -> Vec3 {
+        if let Some(climb) = &self.climb {
+            return climb.hill.start(i, players);
+        }
         match (self.course, &self.pitch) {
             (Some(course), _) => course.start(i, players),
             (_, Some(pitch)) => pitch.contest.start(i, players),
@@ -311,6 +264,9 @@ impl Sim {
         if let Some(paint) = &mut self.paint {
             paint.live = true;
         }
+        if let Some(climb) = &mut self.climb {
+            climb.live = true;
+        }
         if let Some(pitch) = &mut self.pitch {
             pitch.live.get_or_insert(self.tick);
         }
@@ -336,13 +292,6 @@ impl Sim {
         (hit.fraction > 0.0 && hit.shape_id.index1 != 0).then(|| (gv(hit.point), gv(hit.normal)))
     }
 
-    /// The same number wherever the same commands were run.
-    pub fn hash(&self) -> u64 {
-        let hash = self.hash_mischief(hash_world_state(&self.world));
-        let hash = self.hash_pitch(self.hash_powers(hash));
-        self.hash_paint(self.hash_fuse(hash))
-    }
-
     /// Runs one tick; a marble with no command is left alone.
     pub fn step(&mut self, commands: &[Command]) {
         self.tick += 1;
@@ -358,6 +307,7 @@ impl Sim {
         self.contest();
         self.burn();
         self.haul();
+        self.uphill();
         for who in 0..self.marbles.len() {
             let command = commands.get(who).copied().unwrap_or_default();
             let s = &mut self.marbles[who].state;
@@ -379,210 +329,6 @@ impl Sim {
         self.knocks();
         for who in 0..self.marbles.len() {
             self.after_step(who);
-        }
-    }
-
-    /// The share of its push and brake a marble has where it is: little on grease, whose layer is
-    /// to blame if it slides off with nobody else touching it.
-    fn grip(&mut self, who: usize) -> f32 {
-        if self.surface(who) == Surface::Glass {
-            return GLASS;
-        }
-        let Some(by) = self.greased(self.marble(who).at.truncate()) else {
-            return 1.0;
-        };
-        if !self.is_blamed(who) {
-            self.blame(who, by);
-        }
-        GRIP
-    }
-
-    /// What the road under a marble does to it.
-    fn surface(&self, who: usize) -> Surface {
-        let road = self.course.and_then(|c| c.under(self.marble(who).at));
-        road.map_or(Surface::Grip, |r| r.surface)
-    }
-
-    /// How fast the floor under a marble moves, and how firmly it takes the marble along.
-    fn flow(&self, who: usize) -> (Vec2, f32) {
-        let at = self.marble(who).at;
-        let mut toys = self.course.iter().flat_map(|c| &c.toys);
-        if let Some(flow) = toys.find_map(|t| t.carries(at, self.tick)) {
-            return (flow, CARRY);
-        }
-        match self.surface(who) {
-            Surface::Belt(flow) => (flow, DRAG),
-            _ => (Vec2::ZERO, DRAG),
-        }
-    }
-
-    /// Rolls a marble that has finished out of the way of the rest, to its place in a row behind
-    /// the ring: the first two to the ends, the last to the middle.
-    fn park(&mut self, who: usize) {
-        let Some(course) = self.course.filter(|_| self.marbles.len() > 1) else {
-            return self.brake(who);
-        };
-        let came = |i: usize| self.marbles[i].state.finished.map(|t| (t, i));
-        let place = (0..self.marbles.len())
-            .filter(|i| came(*i).is_some_and(|c| Some(c) < came(who)))
-            .count();
-        let out = 2.7 - (place / 2) as f32 * 0.77;
-        let side = if place % 2 == 0 { -out } else { out };
-        let to = course.ring.truncate() + Vec2::new(side, -1.55);
-        let off = to - self.marble(who).at.truncate();
-        let want = (off * 3.0).clamp_length_max(3.0);
-        let push = (want - self.velocity(who).truncate()) * 5.0;
-        if self.marbles[who].state.grounded {
-            self.force(who, push.clamp_length_max(BRAKE) * ROLLING);
-        }
-    }
-
-    /// Slows a marble, never past a stop.
-    fn brake(&mut self, who: usize) {
-        if !self.marbles[who].state.grounded {
-            return;
-        }
-        let v = self.velocity(who).truncate() - self.flow(who).0;
-        let grip = self.grip(who);
-        let slow = v.clamp_length_max(BRAKE * grip * DT) / DT;
-        self.force(who, -slow * ROLLING);
-    }
-
-    pub(crate) fn force(&mut self, who: usize, a: Vec2) {
-        let f = bv((a * MARBLE_KG).extend(0.0));
-        body_apply_force_to_center(&mut self.world, self.marbles[who].body, f, true);
-    }
-
-    fn drive(&mut self, who: usize, command: Command) {
-        let power = self.power(who);
-        let faster = if self.is_lit(who) { fuse::FASTER } else { 1.0 };
-        let push = command.vector() * power.map_or(1.0, Power::push) * faster * self.wet(who);
-        let s = &mut self.marbles[who].state;
-        if !s.grounded {
-            // A button held through the air keeps what it had wound up on the ground.
-            if !command.button {
-                s.wind = 0;
-            }
-            self.force(who, push * PUSH * AIR_PUSH);
-            return;
-        }
-        if command.button {
-            s.wind = (s.wind + 1).min(WIND_UP);
-            self.brake(who);
-            return;
-        }
-        let wind = std::mem::take(&mut s.wind);
-        let v = self.velocity(who).truncate();
-        let grip = self.grip(who);
-        let (flow, drag) = self.flow(who);
-        self.force(who, (push * PUSH - (v - flow) * drag) * ROLLING * grip);
-        let way = if push.length() > 0.2 { push } else { v };
-        if wind >= WIND_LEAST && way.length() > 0.2 {
-            let share = (wind - WIND_LEAST) as f32 / (WIND_UP - WIND_LEAST) as f32;
-            let speed = BURST.0 + (BURST.1 - BURST.0) * share;
-            self.marbles[who].state.burst = Some(self.tick);
-            self.kick(who, way.normalize() * speed);
-            if power == Some(Power::Rubber) {
-                let up = self.velocity(who).with_z(power::HOP * (0.6 + 0.4 * share));
-                body_set_linear_velocity(&mut self.world, self.marbles[who].body, bv(up));
-            }
-            self.events.push((who, Event::Burst(share)));
-        }
-    }
-
-    /// Adds this velocity, rolling at the new speed at once, so the road takes none of it back.
-    pub(crate) fn kick(&mut self, who: usize, add: Vec2) {
-        let add = add.extend(0.0);
-        let body = self.marbles[who].body;
-        let v = self.velocity(who) + add;
-        let w = gv(body_get_angular_velocity(&self.world, body)) + Vec3::Z.cross(add) / MARBLE_R;
-        body_set_linear_velocity(&mut self.world, body, bv(v));
-        body_set_angular_velocity(&mut self.world, body, bv(w));
-    }
-
-    /// Marbles that met in an arena at `speed`, `way` from the first to the second.
-    fn shove(&mut self, pair: [usize; 2], way: Vec2, speed: f32) {
-        let tick = self.tick;
-        let bursting = pair.map(|who| {
-            let burst = self.marbles[who].state.burst;
-            burst.is_some_and(|at| tick - at < BURSTING)
-        });
-        let between = (self.marble(pair[0]).at + self.marble(pair[1]).at) / 2.0;
-        self.events.push((pair[0], Event::Met(between, speed)));
-        for (i, way) in [(0, -way), (1, way)] {
-            let (who, by) = (pair[i], pair[1 - i]);
-            let extra = if bursting[1 - i] { BURST_SHOVE } else { 0.0 };
-            let mut share = power::shove(self.power(by), self.power(who));
-            let teams = self.pitch.is_some() && self.paint.is_none();
-            if teams && pitch::team(by) == pitch::team(who) {
-                share *= pitch::FRIENDLY;
-            }
-            self.kick(who, way * speed * (SHOVE + extra) * share);
-            self.blame(who, by);
-        }
-    }
-
-    /// Whether someone would be credited if `who` fell now.
-    pub(crate) fn is_blamed(&self, who: usize) -> bool {
-        let touched = self.marbles[who].state.touched;
-        touched.is_some_and(|(_, at)| self.tick - at < BLAMED)
-    }
-
-    /// If `who` falls soon, it was `by`'s doing.
-    pub(crate) fn blame(&mut self, who: usize, by: usize) {
-        self.marbles[who].state.touched = Some((by, self.tick));
-    }
-
-    /// The hardest knock each marble took this tick.
-    fn knocks(&mut self) {
-        let mut hardest = vec![0.0f32; self.marbles.len()];
-        let mut met = Vec::new();
-        let mut balls = Vec::new();
-        let ball = self.pitch.as_ref().and_then(|p| p.ball_shape());
-        let mut kicked: Vec<(usize, Peg)> = Vec::new();
-        for h in world_get_contact_events(&self.world).hit_events.iter() {
-            let pair = [h.shape_id_a, h.shape_id_b].map(|shape| {
-                let body = shape_get_body(&self.world, shape);
-                self.marbles.iter().position(|m| m.body == body)
-            });
-            if let Some(who) = pair.into_iter().flatten().next() {
-                let peg = self
-                    .bumpers
-                    .iter()
-                    .find(|(s, _)| [h.shape_id_a, h.shape_id_b].contains(s));
-                kicked.extend(peg.map(|(_, peg)| (who, *peg)));
-            }
-            if let (Some(who), true) = (
-                pair.into_iter().flatten().next(),
-                ball.is_some_and(|b| [h.shape_id_a, h.shape_id_b].contains(&b)),
-            ) {
-                balls.push((who, h.approach_speed));
-            }
-            for who in pair.into_iter().flatten() {
-                hardest[who] = hardest[who].max(h.approach_speed);
-            }
-            if let [Some(a), Some(b)] = pair {
-                met.push(([a, b], gv(h.normal).truncate(), h.approach_speed));
-            }
-        }
-        if self.is_arena() {
-            for (pair, way, speed) in met {
-                self.shove(pair, way, speed);
-                self.jolt(pair, speed);
-            }
-        }
-        for (who, speed) in balls {
-            self.strike(who, speed);
-        }
-        for (who, peg) in kicked {
-            let way = (self.marble(who).at - peg.at)
-                .truncate()
-                .normalize_or_zero();
-            self.kick(who, way * peg.kick);
-            self.events.push((who, Event::Bumped(peg.at)));
-        }
-        for (who, speed) in hardest.into_iter().enumerate().filter(|(_, s)| *s > 0.0) {
-            self.events.push((who, Event::Knock(speed)));
         }
     }
 
@@ -650,6 +396,7 @@ impl Sim {
         let (state, events) = (&mut self.marbles[who].state, &mut self.events);
         let ring = at - course.ring;
         if state.finished.is_none()
+            && self.climb.is_none()
             && ring.y < 0.0
             && ring.x.abs() < course::RING_R
             && ring.z.abs() < 2.0
@@ -676,9 +423,11 @@ impl Sim {
 
     /// Back to the last checkpoint, or beside it if another marble stands there.
     pub(crate) fn put_back(&mut self, who: usize) {
-        let home = match self.course {
-            None => self.standing(self.start(who, self.marbles.len())) - Vec3::Z * MARBLE_R,
-            Some(course) => course.checkpoints[self.marbles[who].state.checkpoint].at,
+        let checkpoint = self.marbles[who].state.checkpoint;
+        let home = match (self.course, self.hill()) {
+            (_, Some(hill)) => hill.back(checkpoint),
+            (None, _) => self.standing(self.start(who, self.marbles.len())) - Vec3::Z * MARBLE_R,
+            (Some(course), _) => course.checkpoints[checkpoint].at,
         };
         let free = |at: Vec3| {
             (0..self.marbles.len())
@@ -719,56 +468,6 @@ impl Sim {
         let near = arena::tiles().filter(stays);
         let near = near.min_by(|a, b| far(a).total_cmp(&far(b)));
         near.map_or(at, |t| t.middle().extend(at.z))
-    }
-
-    /// The whole simulation as it is now.
-    pub fn save(&self) -> Saved {
-        let mut shapes = GeometryRegistry::new();
-        let mut buffer = RecBuffer::new();
-        serialize_world(&self.world, &mut buffer, &mut shapes);
-        Saved {
-            tick: self.tick,
-            course: self.course,
-            states: self.marbles.iter().map(|m| m.state).collect(),
-            floor: self.floor.clone(),
-            pitch: self.pitch.clone(),
-            fuse: self.fuse.clone(),
-            paint: self.paint.clone(),
-            tied: self.tied,
-            world: buffer.data,
-            shapes,
-        }
-    }
-
-    /// Goes back to `saved`. False, with nothing changed, if it cannot be read.
-    pub fn restore(&mut self, saved: &Saved) -> bool {
-        let place = |c: Option<&'static Course>| c.map(std::ptr::from_ref);
-        let kind = |s: &Option<Pitch>| s.as_ref().map(|p| p.contest);
-        let same = saved.states.len() == self.marbles.len()
-            && place(saved.course) == place(self.course)
-            && saved.floor.is_some() == self.floor.is_some()
-            && saved.tied == self.tied
-            && saved.fuse.is_some() == self.fuse.is_some()
-            && kind(&saved.pitch) == kind(&self.pitch);
-        if !same {
-            return false;
-        }
-        let mut slots = saved.shapes.to_slots();
-        let mut world = World::new(&default_world_def());
-        if !deserialize_into_shell(&saved.world, &mut world, &mut slots) {
-            return false;
-        }
-        self.world = world;
-        self.tick = saved.tick;
-        self.floor.clone_from(&saved.floor);
-        self.pitch.clone_from(&saved.pitch);
-        self.fuse.clone_from(&saved.fuse);
-        self.paint.clone_from(&saved.paint);
-        for (marble, state) in self.marbles.iter_mut().zip(&saved.states) {
-            marble.state = *state;
-        }
-        self.events.clear();
-        true
     }
 
     /// Puts a marble somewhere, moving and rolling at `velocity`: for tests.

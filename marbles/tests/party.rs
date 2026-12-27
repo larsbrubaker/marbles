@@ -14,6 +14,7 @@ use marbles::controller::Controller;
 use marbles::course::Map;
 use marbles::hands::Steer;
 use marbles::mode::Mode;
+use marbles::night::Part;
 use marbles::run::{Action, Session, Stage};
 use marbles::view::{Shared, Site, State};
 use tungstenite::handshake::server::{Request, Response};
@@ -353,6 +354,52 @@ fn one_phone_plays_alone_and_may_start_over_or_change_the_game() {
     act(&table, 0, Action::Go);
     table.until("the other's match", |t| colors(&t.tv)[0] == 1);
     assert_eq!(bots(&tv), [false, true, true, true]);
+}
+
+#[test]
+fn a_party_night_is_begun_by_any_phone_and_picked_by_the_last() {
+    let (mut table, site) = table();
+    let night = |t: &Table| t.tv.borrow().session.night.as_ref().map(|n| n.part);
+    let offers = |t: &Table, phone: usize, what: Action| {
+        let p = t.phones[phone].borrow();
+        let c = p.controller.as_ref().unwrap();
+        let buttons = c.buttons(glam::Vec2::new(390.0, 780.0));
+        buttons.iter().any(|b| b.action == what)
+    };
+    table.join(&site);
+    table.until("the first phone", |t| offers(t, 0, Action::Go));
+    assert!(!offers(&table, 0, Action::Night), "one is not a party");
+    table.join(&site);
+    table.until("a night on offer", |t| offers(t, 1, Action::Night));
+    act(&table, 1, Action::Night);
+    table.until("the first card", |t| night(t) == Some(Part::Card));
+    // From here the night runs itself: no phone may start or change anything.
+    table.until("nothing to press", |t| !offers(t, 0, Action::Go));
+    act(&table, 0, Action::Go);
+    act(&table, 0, Action::Mode(Mode::Level(0)));
+    table.until("the first round", |t| {
+        night(t) == Some(Part::Round) && t.tv.borrow().session.stage == Stage::Play
+    });
+    {
+        let mut tv = table.tv.borrow_mut();
+        for (i, seat) in tv.session.seats.iter_mut().enumerate() {
+            seat.place = Some(i);
+        }
+        tv.session.stage = Stage::Done;
+        tv.session.stage_age = 60.0;
+    }
+    table.until("a pick", |t| matches!(night(t), Some(Part::Pick(..))));
+    let Some(Part::Pick(who, offer)) = night(&table) else {
+        unreachable!()
+    };
+    assert_eq!(who, 1);
+    table.until("its board", |t| offers(t, 1, Action::Mode(offer[2])));
+    assert!(!offers(&table, 0, Action::Mode(offer[2])));
+    act(&table, 0, Action::Mode(offer[0]));
+    act(&table, 1, Action::Mode(offer[2]));
+    table.until("the second card", |t| night(t) == Some(Part::Card));
+    assert_eq!(table.tv.borrow().session.mode, offer[2]);
+    table.until("the board gone", |t| !offers(t, 1, Action::Mode(offer[2])));
 }
 
 #[test]

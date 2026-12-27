@@ -19,6 +19,9 @@ pub(crate) const MARBLE_KG: f32 = 1.0;
 pub(crate) const COURSE: u64 = 0x1;
 /// The marble's shape category; everything else is the course.
 pub(crate) const MARBLE: u64 = 0x2;
+/// Walls that stop only the big ball of a hill (`climb`) and what rolls down at it.
+pub(crate) const BIG_ONLY: u64 = 0x4;
+
 pub(crate) fn bv(p: Vec3) -> BVec3 {
     BVec3 {
         x: p.x,
