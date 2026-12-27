@@ -473,7 +473,11 @@ pub fn over(session: &Session, signs: &Signs, who: usize, size: Vec2, alone: boo
         }
     };
 
-    if !session.mode.is_race() {
+    if let Some((what, _)) = session.notice {
+        let big = 1.7f32.min(f.wide() * 0.86 / signs.wide(what));
+        let at = Vec3::new(0.0, 0.0, f.at(size / 2.0).z + 0.3);
+        signs.write(&mut parts, what, &line(at, big, GOLD), still);
+    } else if !session.mode.is_race() {
         crate::scoreboard::over(session, signs, &mut parts, size);
     } else if session.stage == Stage::Play || !alone {
         let u = f.unit() * hud::unit(size);
@@ -567,7 +571,7 @@ fn buttons(
                     Stand::STILL
                 });
             }
-            Action::Together | Action::Games | Action::Next | Action::Night => {
+            Action::Together | Action::Games | Action::Next | Action::Night | Action::Friends => {
                 let grow = ease::pop((age - 0.7) / 0.5);
                 if grow < 0.01 {
                     continue;
@@ -576,6 +580,7 @@ fn buttons(
                     Action::Games => ("ALL GAMES", CREAM),
                     Action::Next => ("NEXT LEVEL", GOLD),
                     Action::Night => ("PARTY NIGHT", RED),
+                    Action::Friends => ("WITH FRIENDS", TEAL),
                     _ => ("USE PHONES", GOLD),
                 };
                 signs.tile(parts, b, f, tint, Quat::IDENTITY, grow);
@@ -585,19 +590,29 @@ fn buttons(
                 let at = f.toward(middle - Vec3::Z * big * 0.36, 0.1);
                 signs.write(parts, text, &line(at, big, tint, PLUM), still);
             }
-            Action::Measure | Action::Go | Action::Mode(_) | Action::Levels | Action::Page(_) => {}
+            Action::Measure
+            | Action::Go
+            | Action::Mode(_)
+            | Action::Levels
+            | Action::Page(_)
+            | Action::Invite
+            | Action::Steer => {}
         }
+    }
+    if session.notice.is_some() {
+        return;
     }
     if session.stage == Stage::Choose {
         let top = f.at(Vec2::new(0.0, hud::cards_top(size, Stage::Choose))).z;
-        let title = 0.98f32.min(f.wide() * 0.9 / signs.wide(session.mode.name()) / 1.9) * 1.9;
+        let name = match session.bound {
+            true => "WITH FRIENDS",
+            false => session.mode.name(),
+        };
+        let title = 0.98f32.min(f.wide() * 0.9 / signs.wide(name) / 1.9) * 1.9;
         let at = Vec3::new(0.0, 0.0, top + 44.0 * u);
-        signs.write(
-            parts,
-            session.mode.name(),
-            &line(at, title, GOLD, PLUM),
-            |i| arrive(i, age, 1e9),
-        );
+        signs.write(parts, name, &line(at, title, GOLD, PLUM), |i| {
+            arrive(i, age, 1e9)
+        });
         stars(
             signs,
             parts,

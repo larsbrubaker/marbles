@@ -25,6 +25,8 @@
 //!   they say to each other. `lobby`: the big screen while they gather.
 //! - `hill`: what The Big One is pushed up; `climb`: the ball, its bridges and what rolls down at it;
 //!   `climb_look` draws them.
+//! - `friends`: a game with friends, each on their own screen: the host's end and a friend's;
+//!   `online`: the room they meet in; `turns`: what they tell each other. `ticking`: a session's frames and ticks.
 //! - `night`: party night, five rounds of different games; `night_look`: its big screen.
 //! - `level`: a long course written as a list of pieces; `levels`: all of them.
 //! - `mode`: the games there are. `picker`: the board every game is picked from.
@@ -44,6 +46,7 @@ mod course_look;
 mod course_set;
 pub mod courses;
 mod floor;
+pub mod friends;
 pub mod fuse;
 mod fuse_bot;
 pub mod gremlin;
@@ -59,6 +62,7 @@ pub mod look;
 pub mod mode;
 pub mod night;
 mod night_look;
+pub mod online;
 pub mod pad;
 pub mod paint;
 mod painting;
@@ -82,8 +86,10 @@ pub mod state;
 mod team_bot;
 pub mod teams;
 pub mod tether;
+mod ticking;
 mod together;
 mod told;
 mod toys;
+pub mod turns;
 pub mod view;
 pub mod wire;

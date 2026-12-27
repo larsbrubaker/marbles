@@ -99,7 +99,7 @@ impl Session {
                 // It moved in one step: nothing is drawn in between.
                 let m = &mut self.seats[who].marble;
                 m[0] = m[1];
-                if who == 0 {
+                if who == self.me {
                     self.hands.level();
                 }
             }

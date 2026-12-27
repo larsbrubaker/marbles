@@ -126,6 +126,65 @@ fn a_night_goes_on_without_whoever_leaves() {
     assert!(s.night.is_none());
 }
 
+/// A night whose first round is a race, under way.
+fn racing(here: &[usize]) -> Session {
+    let mut s = (0..99)
+        .map(|seed| begin(here, seed))
+        .find(|s| s.mode.is_race())
+        .unwrap();
+    while s.night.as_ref().unwrap().part == Part::Card {
+        s.night_on(DT, here);
+    }
+    s
+}
+
+/// Frames until the round is over, two minutes at the most.
+fn frames(s: &mut Session, here: &[usize], most: f32) -> bool {
+    (0..(most / DT) as u32).any(|_| {
+        s.advance(DT, &[], None, glam::Vec2::new(800.0, 400.0));
+        s.night_on(DT, here);
+        s.night.as_ref().unwrap().part != Part::Round
+    })
+}
+
+#[test]
+fn a_race_does_not_wait_for_ever_for_whoever_is_idle() {
+    let here = [0, 1, 2];
+    let mut s = racing(&here);
+    assert!(!frames(&mut s, &here, 10.0));
+    s.seats[1].place = Some(0);
+    assert!(
+        !frames(&mut s, &here, 10.0),
+        "the rest had no time to come in"
+    );
+    assert!(frames(&mut s, &here, 40.0));
+    // First is first, and the two who never came in share the rest.
+    assert_eq!(points(&s), [(0, 2), (1, 3), (2, 2)]);
+    // And if nobody ever comes in.
+    let mut s = racing(&here);
+    assert!(frames(&mut s, &here, 300.0));
+}
+
+#[test]
+fn a_round_everybody_in_it_has_left_is_over() {
+    let here = [0, 1];
+    let mut s = racing(&here);
+    for seat in &mut s.seats {
+        seat.away = true;
+    }
+    assert!(frames(&mut s, &[5], 10.0));
+}
+
+#[test]
+fn a_night_under_way_is_not_begun_again() {
+    let here = [0, 1, 2];
+    let mut s = begin(&here, 3);
+    play(&mut s, &here, &[0, 1, 2]);
+    let was = points(&s);
+    s.start_night(&here, 9);
+    assert_eq!(points(&s), was);
+}
+
 #[test]
 fn it_takes_two() {
     assert!(begin(&[0], 1).night.is_none());

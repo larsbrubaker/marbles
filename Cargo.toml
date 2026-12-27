@@ -32,7 +32,9 @@ agg-gui = { version = "0.9.0", default-features = false }
 agg-gui-wgpu = { version = "0.11.0", default-features = false }
 agg-gui-shell = { version = "0.11.0" }
 agg-gui-web-shell = { version = "0.10.0", default-features = false }
-glam = { version = "0.30", default-features = false, features = ["std"] }
+# The same sums on every machine: its fast ones on a Mac add in another order than a browser does,
+# and friends online must agree to the last bit.
+glam = { version = "0.30", default-features = false, features = ["std", "scalar-math"] }
 web-time = "1"
 serde_json = "1"
 png = "0.17"

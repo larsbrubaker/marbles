@@ -315,6 +315,10 @@ impl Sim {
             if s.started.is_none() && command != Command::default() {
                 s.started = Some(s.tick);
             }
+            if self.climb.is_some() && command != Command::default() {
+                self.bring_up(who);
+            }
+            let s = &mut self.marbles[who].state;
             if s.gone() {
                 self.haunt(who, command);
                 continue;

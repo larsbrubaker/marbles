@@ -19,5 +19,14 @@ web-time = { workspace = true }
 [dev-dependencies]
 tungstenite = "0.30"
 
+[[example]]
+name = "fingerprint"
+path = "examples/fingerprint/main.rs"
+
+[[example]]
+name = "fingerprint_web"
+path = "examples/fingerprint/web.rs"
+crate-type = ["cdylib"]
+
 [lints]
 workspace = true

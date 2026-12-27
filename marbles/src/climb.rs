@@ -6,8 +6,8 @@
 
 use box3d_rust::body::{
     body_apply_force_to_center, body_disable, body_enable, body_get_linear_velocity,
-    body_set_angular_velocity, body_set_linear_velocity, body_set_target_transform,
-    body_set_transform, create_body,
+    body_get_mass_data, body_set_angular_velocity, body_set_linear_velocity, body_set_mass_data,
+    body_set_target_transform, body_set_transform, create_body,
 };
 use box3d_rust::geometry::{Capsule, Sphere};
 use box3d_rust::hull::{make_box_hull, make_offset_box_hull};
@@ -27,6 +27,9 @@ use crate::state::Event;
 /// What the ball weighs for one player, and how much more for each other, in marbles.
 const BIG_KG: f32 = 1.5;
 const EACH_KG: f32 = 0.6;
+/// How near a marble counts as pushing it, and how far off is left behind.
+const BY: f32 = 1.9;
+pub(crate) const BEHIND: f32 = 14.0;
 /// It is slick, or it and a marble behind it would grind to a stop against each other. It still
 /// grips the road enough to roll.
 const SLICK: f32 = 0.04;
@@ -105,6 +108,11 @@ fn still(world: &mut World, pose: Pose) -> BodyId {
     create_body(world, &d)
 }
 
+/// The ball's, for this many beside it.
+fn weight(pushing: usize) -> f32 {
+    BIG_KG + EACH_KG * (pushing.max(1) - 1) as f32
+}
+
 /// 0 to 1, easing off at both ends.
 fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
@@ -147,7 +155,7 @@ impl Climb {
             def.base_material.friction = 0.05;
             create_hull_shape(world, body, &def, &hull.base);
         }
-        let kg = BIG_KG + EACH_KG * (players.max(1) - 1) as f32;
+        let kg = weight(players);
         let start = hill.rests[0].middle + Vec3::Z * BIG_R;
         let big = round(world, start, BIG_R, kg, SLICK);
         let gates = (hill.gates.iter())
@@ -292,9 +300,46 @@ impl Sim {
         for (i, rest) in c.hill.rests[1..].iter().enumerate() {
             drive(c.stops[i], posts(rest, c.up(i, tick)));
         }
+        self.weigh(&mut c);
         self.big_ball(&mut c);
         self.roll_down(&mut c);
         self.climb = Some(c);
+    }
+
+    /// The ball is as heavy as there are marbles against it to push: whoever is idle, gone or off to a
+    /// button leaves it lighter for the rest.
+    fn weigh(&mut self, c: &mut Climb) {
+        let ball = self.pose(c.big).at;
+        let by = |who: &usize| self.marble(*who).at.distance(ball) < BY;
+        let kg = weight((0..self.players()).filter(by).count());
+        if kg == c.kg {
+            return;
+        }
+        let mut mass = body_get_mass_data(&self.world, c.big);
+        let share = kg / c.kg;
+        mass.mass *= share;
+        for column in [
+            &mut mass.inertia.cx,
+            &mut mass.inertia.cy,
+            &mut mass.inertia.cz,
+        ] {
+            *column = bv(gv(*column) * share);
+        }
+        body_set_mass_data(&mut self.world, c.big, mass);
+        c.kg = kg;
+    }
+
+    /// Someone who hung back until the ball was off without them is beside where it rested last as
+    /// soon as they steer again. Until then they are in nobody's way, and in nobody's picture.
+    pub(crate) fn bring_up(&mut self, who: usize) {
+        let Some(c) = &self.climb else { return };
+        let (ball, own) = (self.pose(c.big).at, self.marble(who).at);
+        let back = c.hill.back(c.reached);
+        self.marbles[who].state.checkpoint = c.reached;
+        let nearer = back.distance(ball) + 3.0 < own.distance(ball);
+        if own.distance(ball) > BEHIND && nearer && !self.marbles[who].state.falling() {
+            self.put_back(who);
+        }
     }
 
     fn buttons(&mut self, c: &mut Climb) {
@@ -403,6 +448,7 @@ impl Sim {
         let mut add = |n: u32| hash = (hash ^ u64::from(n)).wrapping_mul(0x0100_0000_01B3);
         add(c.reached as u32);
         add(c.since);
+        add(c.kg.to_bits());
         add(c.sent);
         add(u32::from(c.live));
         add(c.home.map_or(0, |at| at + 1));

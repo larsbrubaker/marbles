@@ -107,22 +107,68 @@ mod browser {
         touch && small
     }
 
-    /// The phone's end of a game if the address asks for one, or else where this page is, for
-    /// phones to find it. The site this page came from has the relay.
+    /// The phone's end of a game if the address asks for one, or a friend's game, or else where
+    /// this page is, for phones and friends to find it. The site this page came from has the relay.
     fn settle(state: &Shared, window: &web_sys::Window) -> Result<(), JsValue> {
         let at = window.location();
         let origin = at.origin()?;
         let mut state = state.borrow_mut();
-        match gfg_pad::invited(&at.search()?) {
-            Some(room) => state.controller = Controller::join(&origin, &room),
-            // A phone cannot scan its own screen, nor be the one everybody watches.
-            None if is_phone(window) => {}
-            None => {
-                let path = at.pathname()?.trim_end_matches("index.html").to_string();
-                state.invite(Site { origin, path });
-            }
+        let search = at.search()?;
+        if let Some(room) = gfg_pad::invited(&search) {
+            state.controller = Controller::join(&origin, &room);
+            return Ok(());
+        }
+        let path = at.pathname()?.trim_end_matches("index.html").to_string();
+        let site = Site { origin, path };
+        // A phone cannot scan its own screen, nor be the one everybody watches.
+        if is_phone(window) {
+            state.meet(site);
+        } else {
+            state.invite(site);
+        }
+        if let Some(room) = marbles::online::invited(&search) {
+            state.join(&room);
         }
         Ok(())
+    }
+
+    /// Hands `page` to whatever this device sends things with, or puts it on the clipboard: true if
+    /// it did that. Browsers allow both only inside a finished tap.
+    fn send(window: &web_sys::Window, page: &str) -> bool {
+        let navigator = window.navigator();
+        let get = |on: &JsValue, name: &str| js_sys::Reflect::get(on, &name.into()).ok();
+        let share = get(&navigator, "share").and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+        if let (true, Some(share)) = (is_phone(window), share) {
+            let what = js_sys::Object::new();
+            for (name, text) in [
+                ("title", "Marbles"),
+                ("text", "Play Marbles with me"),
+                ("url", page),
+            ] {
+                let _ = js_sys::Reflect::set(&what, &name.into(), &text.into());
+            }
+            settled(share.call1(&navigator, &what).ok());
+            return false;
+        }
+        let board = get(&navigator, "clipboard").filter(|b| b.is_object());
+        let write = board.as_ref().and_then(|b| get(b, "writeText"));
+        let write = write.and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+        match (board, write) {
+            (Some(board), Some(write)) => {
+                settled(write.call1(&board, &page.into()).ok());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Lets a promise end as it will: someone who shares nothing after all is not an error.
+    fn settled(promise: Option<JsValue>) {
+        if let Some(p) = promise.and_then(|p| p.dyn_into::<js_sys::Promise>().ok()) {
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = wasm_bindgen_futures::JsFuture::from(p).await;
+            });
+        }
     }
 
     /// iOS gives the motion sensor only to a page that asks for it inside a finished tap. The
@@ -176,6 +222,11 @@ mod browser {
             }
             if let Some(s) = speaker.as_ref() {
                 s.wake();
+            }
+            let page = wanted.borrow_mut().to_send.take();
+            if let (Some(page), Some(window)) = (page, web_sys::window()) {
+                let copied = send(&window, &page);
+                wanted.borrow_mut().session.sent = copied;
             }
             // Only for someone who chose tilt, or it asks everyone for a sensor they won't use.
             if wanted.borrow().wants_tilt() {

@@ -83,6 +83,17 @@ pub(crate) fn cards_top(size: Vec2, stage: Stage) -> f32 {
         }
 }
 
+/// The way out of whatever is on.
+pub(crate) fn menu(size: Vec2) -> Button {
+    let u = unit(size);
+    let small = Vec2::new(78.0, 34.0) * u;
+    Button {
+        at: Vec2::new(10.0 * u, size.y - small.y - 10.0 * u),
+        size: small,
+        action: Action::Menu,
+    }
+}
+
 pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
     if let Some(board) = session.picking {
         return crate::picker::buttons(size, board);
@@ -94,33 +105,39 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
         size: small,
         action,
     };
-    // Phones play: this screen only shows, and has the way out.
-    if session.party && session.stage != Stage::Lobby {
+    // Phones play, or there is nothing to play yet: this screen only has the way out.
+    if session.notice.is_some() || session.party && session.stage != Stage::Lobby {
         return vec![corner(10.0 * u, Action::Menu)];
     }
     match session.stage {
         Stage::Choose => {
             let mut out = cards(size, cards_top(size, Stage::Choose)).to_vec();
+            if session.bound {
+                out.push(corner(10.0 * u, Action::Menu));
+                return out;
+            }
             let low = out[2].at.y;
             // The other games and the phones: side by side, or one under the other on a tall screen.
             let big = Vec2::new(250.0 * u, 54.0 * u);
             let (gap, y) = (14.0 * u, low - big.y - 16.0 * u);
-            let (left, right) = if size.x > size.y {
-                let x = size.x / 2.0;
-                (
-                    Vec2::new(x - gap / 2.0 - big.x, y),
-                    Vec2::new(x + gap / 2.0, y),
-                )
+            let mut under = vec![Action::Games];
+            under.extend(session.meets.then_some(Action::Friends));
+            under.extend(session.phones.then_some(Action::Together));
+            let many = under.len() as f32;
+            let big = Vec2::new(big.x.min((size.x - gap * (many + 1.0)) / many), big.y);
+            let big = if size.x > size.y {
+                big
             } else {
-                let x = (size.x - big.x) / 2.0;
-                (Vec2::new(x, y), Vec2::new(x, y - big.y - 30.0 * u))
+                Vec2::new(250.0 * u, big.y)
             };
-            let mut under = vec![(left, Action::Games), (right, Action::Together)];
-            if !session.phones {
-                let alone = Vec2::new((size.x - big.x) / 2.0, y);
-                under = vec![(alone, Action::Games)];
-            }
-            for (at, action) in under {
+            for (i, action) in under.into_iter().enumerate() {
+                let i = i as f32;
+                let at = if size.x > size.y {
+                    let left = (size.x - many * big.x - (many - 1.0) * gap) / 2.0;
+                    Vec2::new(left + i * (big.x + gap), y)
+                } else {
+                    Vec2::new((size.x - big.x) / 2.0, y - i * (big.y + 27.0 * u))
+                };
                 out.push(Button {
                     at,
                     size: big,
@@ -136,10 +153,14 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
             out
         }
         Stage::Lobby => crate::lobby::buttons(session, size),
-        Stage::Play => vec![
-            corner(10.0 * u, Action::Menu),
-            corner(size.x - small.x - 10.0 * u, Action::Restart),
-        ],
+        Stage::Play => {
+            let mut out = vec![corner(10.0 * u, Action::Menu)];
+            // A game with friends is the host's to start over.
+            if session.online.is_none_or(|color| color == 0) {
+                out.push(corner(size.x - small.x - 10.0 * u, Action::Restart));
+            }
+            out
+        }
         Stage::Done => {
             let mut out = cards(size, cards_top(size, Stage::Done)).to_vec();
             out.push(corner(10.0 * u, Action::Menu));
@@ -201,12 +222,13 @@ fn card_print(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
         let (cx, middle) = (b.at.x + b.size.x / 2.0, b.at.y + b.size.y / 2.0);
         let t = session.tally(steer);
         if !session.mode.is_race() {
+            let big = fit(ctx, steer.how(), 12.5 * u, b.size.x * 0.88);
             text(
                 ctx,
                 steer.how(),
                 cx,
                 middle - 17.0 * u,
-                12.5 * u,
+                big,
                 faded(BARK, alpha),
             );
             continue;
@@ -220,14 +242,8 @@ fn card_print(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
                 time(best)
             ),
         };
-        text(
-            ctx,
-            &line,
-            cx,
-            middle - 17.0 * u,
-            12.5 * u,
-            faded(BARK, alpha),
-        );
+        let big = fit(ctx, &line, 12.5 * u, b.size.x * 0.88);
+        text(ctx, &line, cx, middle - 17.0 * u, big, faded(BARK, alpha));
     }
 }
 
@@ -238,22 +254,31 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
     }
     let u = unit(size);
     let cx = size.x / 2.0;
+    if let Some((_, why)) = session.notice {
+        let big = fit(ctx, why, 17.0 * u, size.x * 0.92);
+        return banner(ctx, why, cx, size.y * 0.42, big, PAPER);
+    }
     match session.stage {
         Stage::Choose => {
             card_print(ctx, session, size);
             let top = cards_top(size, Stage::Choose);
             let alpha = shown(session.stage_age, 0.9);
-            let how = format!("{}. Pick how you steer", session.mode.rule());
+            let how = match session.bound {
+                true => "Pick how you steer, and in you go".to_string(),
+                false => format!("{}. Pick how you steer", session.mode.rule()),
+            };
             let big = fit(ctx, &how, 16.0 * u, size.x * 0.94);
             banner(ctx, &how, cx, top + 16.0 * u, big, faded(PAPER, alpha));
             for b in buttons(session, size) {
                 let how = match b.action {
                     Action::Together => "Steer with your phone, alone or together",
+                    Action::Friends => "Each on their own screen, anywhere",
                     Action::Games => "Long levels, races, brawls and teams",
                     _ => "",
                 };
                 let (x, y) = (b.at.x + b.size.x / 2.0, b.at.y - 15.0 * u);
-                banner(ctx, how, x, y, 11.5 * u, faded(PAPER, alpha));
+                let big = fit(ctx, how, 11.5 * u, b.size.x);
+                banner(ctx, how, x, y, big, faded(PAPER, alpha));
                 if b.action == Action::Measure {
                     let y = b.at.y + 11.0 * u;
                     text(ctx, "Time this device", cx, y, 12.0 * u, faded(PAPER, 0.85));
@@ -278,7 +303,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
         Stage::Done => {
             card_print(ctx, session, size);
             let top = cards_top(size, Stage::Done);
-            let falls = match session.sim.state(0).falls {
+            let falls = match session.sim.state(session.me).falls {
                 _ if session.mode.is_together() => match session.team_falls() {
                     0 => "nobody fell".to_string(),
                     1 => "1 fall".to_string(),
@@ -316,6 +341,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
 /// brightest thing there.
 pub fn dim(session: &Session) -> f32 {
     match session.stage {
+        _ if session.notice.is_some() => 0.45,
         _ if session.picking.is_some() => 0.5 * shown(session.stage_age, 0.0),
         Stage::Play | Stage::Lobby => 0.0,
         _ => 0.35 * shown(session.stage_age, 0.0),
@@ -327,9 +353,8 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
     let cx = size.x / 2.0;
     if let Some(contest) = session.mode.contest() {
         // Whose side they are on, and what to do, while they find their marble.
-        if session.is_solo() && session.sim.state(0).clock() < 240 {
-            let me = session.seats.iter().position(|s| !s.bot).unwrap_or(0);
-            let side = NAMES[COLORS[team(me)]];
+        if session.is_own() && session.sim.state(0).clock() < 240 {
+            let side = NAMES[COLORS[team(session.me)]];
             let how = match contest {
                 Contest::Heist => "Touch their gold core, drag it to your ring. First to 3",
                 _ => "Knock the big ball into the other net. Burst to shoot",
@@ -362,9 +387,9 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             banner(ctx, how, cx, y - 20.0 * u, big, PAPER);
         }
     } else if session.mode == Mode::Paint {
-        if session.is_solo() && session.sim.state(0).clock() < 240 {
+        if session.is_own() && session.sim.state(0).clock() < 240 {
             let y = size.y * if size.x > size.y { 0.13 } else { 0.80 };
-            let who = format!("You are {}", NAMES[session.seats[0].color % 8]);
+            let who = format!("You are {}", NAMES[session.seats[session.me].color % 8]);
             banner(ctx, &who, cx, y, 19.0 * u, GOLD);
             let how = "Your paint is fast, theirs is sticky. Burst to splash";
             banner(
@@ -377,7 +402,7 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             );
         }
     } else if session.mode.is_arena() {
-        if !session.party && session.gremlin(0).is_some() {
+        if !session.party && session.gremlin(session.me).is_some() {
             let y = size.y * if size.x > size.y { 0.10 } else { 0.80 };
             let how = "Steer your gremlin, press for its trick";
             banner(ctx, how, cx, y, (size.x / 26.0).min(15.0 * u), PAPER);
@@ -388,8 +413,11 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             banner(ctx, power.how(), cx, y, fit, GOLD);
         }
         // Which marble is theirs, while they find it.
-        if session.is_solo() && session.sim.state(0).clock() < 90 && session.bout.scores[0] == 0 {
-            let who = format!("You are {}", NAMES[session.seats[0].color % 8]);
+        if session.is_own()
+            && session.sim.state(0).clock() < 90
+            && session.bout.scores[session.me] == 0
+        {
+            let who = format!("You are {}", NAMES[session.seats[session.me].color % 8]);
             let how = match session.mode {
                 Mode::Fuse => format!("Lit? Touch someone before it goes off. First to {FIRST_TO}"),
                 _ => format!("Knock them off: 1 point. Last one rolling: 2. First to {FIRST_TO}"),
@@ -423,7 +451,9 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
         let why = "Allow motion if the phone asks. Needs a phone and an https page.";
         let fit = (size.x / 32.0).min(12.0 * u);
         banner(ctx, why, cx, y - 20.0 * u, fit, PAPER);
-    } else if session.sim.state(0).started.is_none() && session.seats[0].word.is_none() {
+    } else if session.sim.state(session.me).started.is_none()
+        && session.seats[session.me].word.is_none()
+    {
         let y = size.y * 0.27;
         banner(ctx, session.hands.steer.how(), cx, y, 19.0 * u, PAPER);
         let button = match session.hands.steer {
@@ -436,8 +466,8 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
 
 /// What the only person here has just become, while they read what it is for.
 fn new_power(session: &Session) -> Option<Power> {
-    let reading = session.sim.power_left(0) + 3 * HZ > LASTS;
-    (session.sim.power(0)).filter(|_| !session.party && reading)
+    let reading = session.sim.power_left(session.me) + 3 * HZ > LASTS;
+    (session.sim.power(session.me)).filter(|_| !session.party && reading)
 }
 
 #[cfg(test)]

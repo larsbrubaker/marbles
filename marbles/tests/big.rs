@@ -26,8 +26,8 @@ fn shut(sim: &Sim, hill: &Hill, rest: usize) -> Option<usize> {
     hill.ways_out[rest].filter(|i| !sim.is_open(*i))
 }
 
-/// One of `sim.players()` pushing: one of them runs ahead when a bridge is shut.
-fn hand(sim: &Sim, who: usize) -> Command {
+/// One of the first `many` pushing, the rest being idle: one of them runs ahead when a bridge is shut.
+fn hand(sim: &Sim, who: usize, many: usize) -> Command {
     let hill = sim.hill().unwrap();
     let (reached, _) = sim.climbed();
     let ball = sim.things()[0].at.truncate();
@@ -48,7 +48,7 @@ fn hand(sim: &Sim, who: usize) -> Command {
         let plank = hinge + near(g.way) * BESIDE;
         // Whoever is nearest the button goes for it.
         let far = |i: &usize| sim.marble(*i).at.distance(g.button);
-        let runner = (0..sim.players()).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let runner = (0..many).min_by(|a, b| far(a).total_cmp(&far(b)));
         if Some(who) == runner {
             // Along the deck's near side, clear of the ball, and only then ahead.
             let aside = (own - plank).dot(near(g.way)).abs();
@@ -100,12 +100,12 @@ fn hand(sim: &Sim, who: usize) -> Command {
 }
 
 /// Ticks to get the ball home, or None if it is not there in four minutes.
-fn run(hill: usize, players: usize) -> Option<u32> {
-    let mut sim = Sim::climb(hill::get(hill), players);
+fn run(hill: usize, players: usize, idle: usize) -> Option<u32> {
+    let mut sim = Sim::climb(hill::get(hill), players + idle);
     sim.go();
     let mut last = 0;
     for tick in 0..HZ * 240 {
-        let commands: Vec<Command> = (0..players).map(|i| hand(&sim, i)).collect();
+        let commands: Vec<Command> = (0..players).map(|i| hand(&sim, i, players)).collect();
         sim.step(&commands);
         let (reached, home) = sim.climbed();
         if reached != last {
@@ -137,12 +137,50 @@ fn one_hand_or_eight_get_it_home_on_every_hill() {
     let mut stuck = Vec::new();
     for n in 0..hill::many() {
         for players in [1, 2, 4, 8] {
-            if run(n, players).is_none() {
+            if run(n, players, 0).is_none() {
                 stuck.push((n, players));
             }
         }
     }
     assert!(stuck.is_empty(), "{stuck:?}");
+}
+
+#[test]
+fn whoever_is_left_pushing_can_still_do_it() {
+    let mut stuck = Vec::new();
+    for n in 0..hill::many() {
+        for (players, idle) in [(1, 2), (1, 7), (2, 6)] {
+            if run(n, players, idle).is_none() {
+                stuck.push((n, players, idle));
+            }
+        }
+    }
+    assert!(stuck.is_empty(), "{stuck:?}");
+}
+
+#[test]
+fn whoever_hung_back_is_with_the_rest_once_they_steer() {
+    let mut sim = Sim::climb(hill::get(0), 3);
+    sim.go();
+    let rest = sim.hill().unwrap().rests[2];
+    // The ball has got on without the last of them.
+    for r in 1..3 {
+        let at = sim.hill().unwrap().rests[r].middle;
+        sim.place_big(at + Vec3::Z * BIG_R);
+        sim.step(&[]);
+    }
+    for i in 0..2 {
+        sim.place(
+            i,
+            rest.middle - (rest.way * 2.0).extend(-MARBLE_R),
+            Vec3::ZERO,
+        );
+    }
+    let was = sim.marble(2).at;
+    sim.step(&[]);
+    assert!(sim.marble(2).at.distance(was) < 0.1);
+    sim.step(&[to(Vec2::X); 3]);
+    assert!(sim.marble(2).at.distance(rest.middle) < 5.0);
 }
 
 /// A ball on the first climb, with nobody near.
@@ -209,7 +247,7 @@ fn a_shut_bridge_stops_the_ball_and_not_a_marble() {
     sim.place(0, behind, Vec3::ZERO);
     sim.place_big(rest.middle + Vec3::Z * BIG_R);
     for _ in 0..HZ * 4 {
-        sim.step(&[hand(&sim, 0)]);
+        sim.step(&[hand(&sim, 0, 1)]);
     }
     let on = (sim.things()[0].at - gate.hinge).truncate().dot(gate.way);
     assert!(on > GAP, "{on}");
@@ -221,7 +259,7 @@ fn a_climb_winds_back_to_the_bit() {
     sim.go();
     let play = |sim: &mut Sim, ticks: u32| {
         for _ in 0..ticks {
-            let commands: Vec<Command> = (0..3).map(|i| hand(sim, i)).collect();
+            let commands: Vec<Command> = (0..3).map(|i| hand(sim, i, 3)).collect();
             sim.step(&commands);
         }
         sim.hash()

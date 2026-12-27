@@ -20,6 +20,8 @@ use web_time::Instant;
 
 use crate::controller::Controller;
 use crate::hands::{Finger, Steer};
+use crate::night::Part;
+use crate::online::Online;
 use crate::party::Party;
 use crate::run::{Action, Session, Sound, Stage};
 use crate::{hud, lobby, look, night_look, pad, picker};
@@ -84,6 +86,12 @@ pub struct State {
     /// Where a party's phones go; the shell knows.
     pub site: Option<Site>,
     party: Option<Party>,
+    /// The friends' game they are on their way to, once they have picked how to steer.
+    bound: Option<Bound>,
+    /// A game with friends on their own screens.
+    online: Option<Online>,
+    /// An address the player wants to send someone: the shell knows how.
+    pub to_send: Option<String>,
     /// This is a phone that joined someone else's game, and only a controller for it.
     pub controller: Option<Controller>,
     started: Instant,
@@ -99,6 +107,14 @@ pub struct State {
     landed: Option<Vec2>,
 }
 
+/// Where someone who wants to play with friends is going.
+enum Bound {
+    /// Their own room.
+    Open,
+    /// The room a friend sent them.
+    Join(String),
+}
+
 pub type Shared = Rc<RefCell<State>>;
 
 impl State {
@@ -107,6 +123,9 @@ impl State {
             session: Session::new(),
             site: None,
             party: None,
+            bound: None,
+            online: None,
+            to_send: None,
             controller: None,
             started: Instant::now(),
             size: Vec2::new(1280.0, 720.0),
@@ -147,6 +166,13 @@ impl State {
         if let Some(party) = &mut self.party {
             party.listen(&mut self.session, now);
         }
+        if let Some(online) = &mut self.online {
+            let ticks = self.session.read(dt, &fingers, tilt, self.size);
+            let mut sound = online.advance(&mut self.session, ticks, now);
+            self.session.look_on(dt.clamp(0.0, 0.1), &mut sound);
+            self.session.notice = online.notice();
+            return sound;
+        }
         let sound = self.session.advance(dt, &fingers, tilt, self.size);
         if let Some(party) = &mut self.party {
             party.tell(&self.session, now);
@@ -163,9 +189,45 @@ impl State {
         self.party.as_ref().map(Party::room)
     }
 
+    /// Where friends can be met.
+    pub fn meet(&mut self, site: Site) {
+        self.site = Some(site);
+        self.session.meets = true;
+    }
+
+    /// Goes to a friend's game in `room`, once the player has picked how to steer.
+    pub fn join(&mut self, room: &str) {
+        self.set_out(Bound::Join(room.to_string()));
+    }
+
+    fn set_out(&mut self, bound: Bound) {
+        self.bound = Some(bound);
+        self.session.bound = true;
+        self.session.stage_age = 0.0;
+    }
+
+    /// They steer this way: in they go.
+    fn arrive(&mut self, bound: &Bound, steer: Steer) {
+        self.session.bound = false;
+        let Some(Site { origin, path }) = &self.site else {
+            return;
+        };
+        self.session.hands.use_steer(steer);
+        self.online = match bound {
+            Bound::Open => Online::open(&mut self.session, origin, path),
+            Bound::Join(room) => Online::join(&mut self.session, origin, path, room),
+        };
+        self.session.notice = self.online.as_ref().and_then(Online::notice);
+    }
+
+    /// The game with friends, while there is one.
+    pub fn online(&self) -> Option<&Online> {
+        self.online.as_ref()
+    }
+
     /// Lets phones join this screen, from the page at `site`.
     pub fn invite(&mut self, site: Site) {
-        self.site = Some(site);
+        self.meet(site);
         self.session.phones = true;
     }
 
@@ -174,7 +236,41 @@ impl State {
         if let Some(c) = &mut self.controller {
             return c.act(action);
         }
+        if let Some(online) = &mut self.online {
+            match action {
+                Action::Pick(steer) => {
+                    self.session.hands.use_steer(steer);
+                    online.act(&mut self.session, Action::Go);
+                }
+                Action::Go | Action::Restart | Action::Next => {
+                    online.act(&mut self.session, action);
+                }
+                Action::Mode(_) => {
+                    self.session.picking = None;
+                    online.act(&mut self.session, action);
+                }
+                Action::Invite => self.to_send = Some(online.invitation.page.clone()),
+                Action::Games | Action::Levels | Action::Page(_) | Action::Steer => {
+                    self.session.act(action);
+                }
+                Action::Menu => {
+                    self.online = None;
+                    self.session.act(action);
+                }
+                Action::Together | Action::Friends | Action::Night | Action::Measure => {}
+            }
+            return;
+        }
         match (action, &mut self.party) {
+            (Action::Friends, _) => {
+                if self.site.is_some() {
+                    self.set_out(Bound::Open);
+                }
+                return;
+            }
+            (Action::Pick(steer), _) if let Some(bound) = self.bound.take() => {
+                return self.arrive(&bound, steer);
+            }
             (Action::Together, _) => {
                 let site = self.site.as_ref();
                 self.party = site.and_then(|s| Party::open(&s.origin, &s.path));
@@ -189,10 +285,30 @@ impl State {
                 return party.night(&mut self.session, now);
             }
             (Action::Next, Some(party)) => return party.next(&mut self.session),
-            (Action::Menu, _) => self.party = None,
+            (Action::Menu, _) => {
+                self.party = None;
+                self.bound = None;
+            }
             _ => {}
         }
         self.session.act(action);
+    }
+
+    /// The way into the room this screen has open, whichever kind it is.
+    fn door(&self) -> Option<lobby::Door<'_>> {
+        match (&self.party, &self.online) {
+            (Some(p), _) => Some(lobby::Door {
+                code: &p.code,
+                page: &p.page,
+                open: p.is_open(),
+            }),
+            (_, Some(o)) => Some(lobby::Door {
+                code: &o.invitation.code,
+                page: &o.invitation.page,
+                open: o.is_open(),
+            }),
+            _ => None,
+        }
     }
 
     /// Whether the screen has a button for it now.
@@ -200,9 +316,16 @@ impl State {
         self.buttons().iter().any(|b| b.action == action)
     }
 
+    fn in_night(&self) -> bool {
+        let night = self.session.night.as_ref();
+        night.is_some_and(|n| n.is_up() && n.part != Part::Over)
+    }
+
     fn buttons(&self) -> Vec<hud::Button> {
         match &self.controller {
             Some(c) => c.buttons(self.size),
+            // A night's own picture is all that is up, and it goes on by itself.
+            None if self.in_night() => vec![hud::menu(self.size)],
             // Whoever sits at the big screen has the keys: R, Enter and Escape.
             None if self.party.is_some() && !self.session.is_shared() => match self.session.stage {
                 Stage::Lobby => hud::buttons(&self.session, self.size),
@@ -260,7 +383,10 @@ impl State {
             .map(|b| b.action);
         let steers = match &self.controller {
             Some(c) => c.picked,
-            None => self.session.stage == Stage::Play,
+            None => {
+                let stage = self.session.stage;
+                stage == Stage::Play || self.online.is_some() && stage == Stage::Lobby
+            }
         };
         if hit.is_some() || !steers {
             self.spent.push(f.id);
@@ -283,6 +409,29 @@ impl State {
                 (_, Some(tile)) => self.act(tile.action),
                 (Key::Escape | Key::Char('m' | 'M'), _) => self.act(Action::Games),
                 _ => {}
+            }
+            return;
+        }
+        if self.online.is_some() {
+            let host = self.session.online == Some(0);
+            match (key, self.session.stage) {
+                (Key::Enter, Stage::Done) if self.session.mode.next_level().is_some() => {
+                    self.act(Action::Next);
+                }
+                (Key::Char('r' | 'R'), Stage::Play) if host => self.act(Action::Restart),
+                (Key::Enter | Key::Char('r' | 'R'), Stage::Lobby | Stage::Done) => {
+                    self.act(Action::Go);
+                }
+                (Key::Char('m' | 'M'), Stage::Lobby) => self.act(Action::Games),
+                (Key::Char('t' | 'T'), Stage::Lobby) => self.act(Action::Steer),
+                (Key::Escape, _) => self.act(Action::Menu),
+                _ => {}
+            }
+            return;
+        }
+        if self.in_night() {
+            if *key == Key::Escape {
+                self.act(Action::Menu);
             }
             return;
         }
@@ -309,6 +458,7 @@ impl State {
             Key::Char('r' | 'R') if self.session.stage != Stage::Choose => {
                 self.act(Action::Restart)
             }
+            Key::Char('f' | 'F') if self.offers(Action::Friends) => self.act(Action::Friends),
             Key::Char('t' | 'T') if self.offers(Action::Together) => self.act(Action::Together),
             Key::Enter if self.session.stage == Stage::Done => {
                 let next = self.offers(Action::Next);
@@ -398,7 +548,12 @@ impl Widget for RollView {
         let shared = !session.mode.is_race();
         // One picture is everyone's in an arena, whichever screen is asked for.
         let seats = if shared { 1 } else { session.seats.len() };
-        let places = state.screen.places(match state.screen {
+        // With friends, each on their own screen, this one is its own player's.
+        let screen = match state.online {
+            Some(_) => Screen::Of(session.me),
+            None => state.screen,
+        };
+        let places = screen.places(match screen {
             Screen::Pad(_) => session.seats.len(),
             _ => seats,
         });
@@ -423,10 +578,10 @@ impl Widget for RollView {
             })
         } else if let Some(night) = session.night.as_ref().filter(|n| n.is_up()) {
             whole(night_look::toy(session, &self.set, night, state.size))
-        } else if session.stage == Stage::Lobby {
+        } else if session.stage == Stage::Lobby && session.notice.is_none() {
             whole(lobby::toy(session, &self.set, state.size))
         } else {
-            let spare = state.screen.spare(seats).map(|place| {
+            let spare = screen.spare(seats).map(|place| {
                 let size = state.size * Vec2::new(place[2], place[3]);
                 let toy = look::overview(session, &self.set, size);
                 View { toy, place }
@@ -461,8 +616,10 @@ impl Widget for RollView {
             c.print(ctx, state.size);
         } else if let Some(night) = state.session.night.as_ref().filter(|n| n.is_up()) {
             night_look::print(ctx, &state.session, night, state.size);
-        } else if let (Some(p), Stage::Lobby) = (&state.party, state.session.stage) {
-            lobby::print(ctx, &state.session, p, state.size);
+        } else if let (Some(door), Stage::Lobby, None) =
+            (state.door(), state.session.stage, state.session.notice)
+        {
+            lobby::print(ctx, &state.session, &door, state.size);
         } else if alone && !matches!(state.screen, Screen::Pad(_)) && state.session.eye.is_none() {
             hud::draw(ctx, &state.session, state.size);
         }

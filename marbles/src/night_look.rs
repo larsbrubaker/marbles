@@ -183,6 +183,13 @@ pub fn toy(session: &Session, set: &look::Set, night: &Night, size: Vec2) -> Toy
         Part::Round => {}
     }
     let camera = Overlay::facing(f.wide(), size.x / size.y.max(1.0), 0.0);
+    // The way out, as over any game.
+    let menu = hud::menu(size);
+    signs.tile(&mut parts, &menu, &f, TEAL, Quat::IDENTITY, 1.0);
+    let at = menu.at + menu.size / 2.0;
+    let high = 0.37 * menu.size.y / size.y;
+    let (x, y) = (at.x / size.x, at.y / size.y - high * 0.36);
+    write(&mut parts, "MENU", x, y, high, 0.3, CREAM, 9.0);
     toy.overlay = Some(Overlay { camera, parts });
     toy
 }

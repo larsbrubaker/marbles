@@ -6,7 +6,7 @@
 use crate::course::Map;
 use crate::mode::Mode;
 use crate::pitch::Contest;
-use crate::run::{Action, Session, Stage};
+use crate::run::{Action, Session, Stage, Word};
 
 pub const ROUNDS: usize = 5;
 /// The fewest it is any fun for.
@@ -15,6 +15,9 @@ pub const FEWEST: usize = 2;
 const CARD: f32 = 5.0;
 pub const RESULT: f32 = 4.5;
 const PATIENCE: f32 = 25.0;
+/// Seconds the rest have once the first is in, and the longest a race takes with nobody in.
+const HURRY: f32 = 30.0;
+const LONGEST: f32 = 240.0;
 
 /// The games it deals from, a kind to a row: an offer has one of each while there are any left.
 const DECK: [&[Mode]; 3] = [
@@ -51,8 +54,9 @@ pub struct Night {
     /// What the last round gave, in the same order.
     pub gained: Vec<u32>,
     pub part: Part,
-    /// Seconds this part has lasted.
+    /// Seconds this part has lasted, and since the first was in of a race.
     pub age: f32,
+    since_first: f32,
     seed: u64,
 }
 
@@ -65,6 +69,7 @@ impl Night {
             gained: vec![0; colors.len()],
             part: Part::Card,
             age: 0.0,
+            since_first: 0.0,
             seed,
         };
         let first = night.offer(colors.len());
@@ -151,6 +156,7 @@ impl Night {
     fn go_to(&mut self, part: Part) {
         self.part = part;
         self.age = 0.0;
+        self.since_first = 0.0;
     }
 
     /// Whether its own picture is up in place of the game's.
@@ -162,7 +168,8 @@ impl Night {
 impl Session {
     /// Begins a night for these colours; `seed` is any number.
     pub fn start_night(&mut self, colors: &[usize], seed: u64) {
-        if self.party && colors.len() >= FEWEST {
+        let on = self.night.as_ref().is_some_and(|n| n.part != Part::Over);
+        if self.party && !on && colors.len() >= FEWEST {
             let night = Night::new(colors, seed);
             self.deal(night.played[0], colors);
             self.night = Some(night);
@@ -193,8 +200,43 @@ impl Session {
         true
     }
 
+    /// Ends a night's round that would not end by itself: a race whose last ones are idle or never
+    /// get there, or a game everybody in it has left.
+    fn hurry(&mut self, dt: f32, here: &[usize]) {
+        let playing = self.stage == Stage::Play && !here.is_empty();
+        let race = self.mode.is_race();
+        let Some(night) = self
+            .night
+            .as_mut()
+            .filter(|n| playing && n.part == Part::Round)
+        else {
+            return;
+        };
+        let mut people = self.seats.iter().filter(|s| !s.bot);
+        let left = people.clone().all(|s| s.away);
+        let mut late = false;
+        if race && people.any(|s| s.place.is_some()) {
+            let was = HURRY - night.since_first;
+            night.since_first += dt;
+            let now = HURRY - night.since_first;
+            late = now <= 0.0;
+            // The last three seconds are counted.
+            if now.ceil() < was.ceil() && (0.0..=3.0).contains(&now) && !late {
+                let word = Word::new(&(now.ceil() as u32).to_string(), 0.9);
+                for seat in self.seats.iter_mut().filter(|s| s.place.is_none()) {
+                    seat.word.clone_from(&word);
+                }
+            }
+        }
+        if left || late || (race && night.age > LONGEST) {
+            self.stage = Stage::Done;
+            self.stage_age = 0.0;
+        }
+    }
+
     /// Runs a night on by a frame, with these phones here: with none, it waits for them.
     pub fn night_on(&mut self, dt: f32, here: &[usize]) {
+        self.hurry(dt, here);
         let done = self.stage == Stage::Done && self.stage_age > RESULT;
         let people = self.seats.iter().filter(|s| !s.bot);
         let places: Vec<_> = people.map(|s| (s.color, s.place)).collect();

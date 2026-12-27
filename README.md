@@ -68,6 +68,12 @@ the big screen Enter starts too, R starts over, M changes the game and Escape le
 relay on greatfriendsgames.com; `MARBLES_SITE=http://localhost:8787` names another, such as the
 site's own `wrangler dev`. `web/serve.py` has no relay, so there it stays at "Opening a room".
 
+**With friends** (or F) is for people who are not in the room: each plays on their own screen, from
+anywhere. Pick how you steer, then send the link or show the code; up to eight can come in, and any
+of them can start or change the game. Every device runs the whole game itself and is sent only what
+everyone pressed, so your own marble answers at once and a match is about 2 KB a second. Someone who
+joins while a game is on plays from the next one. The game ends if whoever opened it leaves.
+
 **Party night** (PARTY on a phone, or P on the big screen, with two or more in) is five rounds of
 different games. A card says what is next, everyone gets points for their place, and whoever is last
 picks the next round from three on their phone. The last round counts double.
@@ -113,6 +119,7 @@ all in one folder:
 for r in marbles GFG-Engine box3d-rust agg-gui agg-rust tess2-rust; do git clone https://github.com/larsbrubaker/$r.git; done
 ```
 
-`scripts/gates.sh` is every check. The lettering is Titan One (SIL Open Font License, beside it).
+`scripts/gates.sh` is every check; it needs `node` too, to see that a browser's wasm plays every
+game to the same last bit as this machine, which friends online depend on. The lettering is Titan One (SIL Open Font License, beside it).
 The first prototype (Rapier, a phone tilt controller over WebRTC and peerjs) is in this
 repository's history up to `715289d`.

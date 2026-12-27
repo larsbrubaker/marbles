@@ -2,6 +2,7 @@
 //! of the course, where everyone who has joined is already rolling about.
 
 use agg_gui::draw_ctx::DrawCtx;
+use gfg_pad::qr::QrCode;
 use gfg_scene::srgb;
 use gfg_toy::{upright, Overlay, Toy};
 use glam::{Quat, Vec2};
@@ -9,7 +10,6 @@ use glam::{Quat, Vec2};
 use crate::hud::{self, unit, Button, INK, PAPER};
 use crate::look;
 use crate::mode::Mode;
-use crate::party::Party;
 use crate::run::{Action, Session};
 use crate::signs::{self, Frame, Line, Stand};
 
@@ -44,6 +44,31 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
         size: other,
         action: Action::Games,
     });
+    if session.online.is_some() {
+        let small = Vec2::new(92.0, 34.0) * u;
+        out.push(Button {
+            at: Vec2::new(10.0 * u, size.y - small.y - 10.0 * u),
+            size: small,
+            action: Action::Steer,
+        });
+        // Over START, or at the foot of an upright screen.
+        let (size, at) = match size.x > size.y {
+            true => {
+                let big = Vec2::new(200.0, 44.0) * u;
+                let y = size.y * 0.10 + 74.0 * u;
+                (big, Vec2::new(size.x * 0.73 - big.x / 2.0, y))
+            }
+            false => {
+                let big = Vec2::new(200.0, 38.0) * u;
+                (big, Vec2::new((size.x - big.x) / 2.0, 8.0 * u))
+            }
+        };
+        out.push(Button {
+            at,
+            size,
+            action: Action::Invite,
+        });
+    }
     if !session.seats.is_empty() {
         let big = Vec2::new(200.0, 62.0) * u;
         let at = if size.x > size.y {
@@ -57,7 +82,7 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
             size: big,
             action: Action::Go,
         });
-        if session.seats.len() >= crate::night::FEWEST {
+        if session.party && session.seats.len() >= crate::night::FEWEST {
             // Over START, or beside it on an upright screen.
             let small = Vec2::new(200.0, 44.0) * u;
             let at = match size.x > size.y {
@@ -164,6 +189,11 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
             Action::Go => ("START", signs::GOLD),
             Action::Games => ("ALL GAMES", signs::RED),
             Action::Night => ("PARTY NIGHT", signs::RED),
+            Action::Invite => ("SEND THE LINK", signs::TEAL),
+            Action::Steer => {
+                let steer = session.hands.steer;
+                (steer.name(), signs::steer_tint(steer))
+            }
             _ => ("MENU", signs::TEAL),
         };
         let beat = 1.0 + f32::from(go) * 0.03 * (now * 4.0).sin();
@@ -178,8 +208,16 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
     toy
 }
 
+/// The way into the room.
+pub struct Door<'a> {
+    pub code: &'a QrCode,
+    pub page: &'a str,
+    /// Whether anyone can come in yet.
+    pub open: bool,
+}
+
 /// The code itself, and the small print.
-pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2) {
+pub fn print(ctx: &mut dyn DrawCtx, session: &Session, door: &Door, size: Vec2) {
     if let Some(board) = session.picking {
         return crate::picker::print(ctx, size, board, Some(&session.record));
     }
@@ -187,20 +225,20 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
     let (at, side) = square(size);
     let middle = at + Vec2::splat(side / 2.0);
     let (from, long) = (at.as_dvec2(), f64::from(side));
-    ctx.set_fill_color(if party.is_open() { PAPER } else { INK });
+    ctx.set_fill_color(if door.open { PAPER } else { INK });
     ctx.begin_path();
     ctx.rect(from.x, from.y, long, long);
     ctx.fill();
-    if party.is_open() {
+    if door.open {
         // Four squares of light all round, as cameras expect. Whole pixels, so none shows a seam.
-        let n = party.code.size;
+        let n = door.code.size;
         let one = (side / (n + 8) as f32).floor().max(1.0);
         let left = (middle.x - one * n as f32 / 2.0).round();
         let top = (middle.y + one * n as f32 / 2.0).round();
         ctx.set_fill_color(INK);
         ctx.begin_path();
         for y in 0..n {
-            for x in (0..n).filter(|x| party.code.is_dark(*x, y)) {
+            for x in (0..n).filter(|x| door.code.is_dark(*x, y)) {
                 ctx.rect(
                     f64::from(left + x as f32 * one),
                     f64::from(top - (y + 1) as f32 * one),
@@ -223,7 +261,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
         );
     }
     let below = at.y - side * 0.09 - 22.0 * u;
-    let address = party.page.trim_start_matches("https://");
+    let address = door.page.trim_start_matches("https://");
     let fit = (size.x * 0.45 / (address.len() as f32 * 0.6)).min(12.0 * u);
     hud::banner(ctx, address, middle.x, below, fit, PAPER);
     let side_x = if size.x > size.y {
@@ -232,6 +270,14 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
         size.x / 2.0
     };
     let (what, y) = match session.seats.len() {
+        n if session.online.is_some() => (
+            match (session.sent, n) {
+                (true, _) => "Link copied. Send it to your friends".to_string(),
+                (_, 0 | 1) => "Friends scan this, or send them the link".to_string(),
+                (_, n) => format!("{n} players in. Any of you can start"),
+            },
+            size.y * 0.05,
+        ),
         0 => (
             "Point your phone's camera at the code".to_string(),
             size.y * 0.13,
@@ -252,8 +298,15 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
         ),
     };
     if size.x > size.y {
-        hud::banner(ctx, &what, side_x, y, 16.0 * u, PAPER);
+        let big = hud::fit(ctx, &what, 16.0 * u, size.x * 0.5);
+        hud::banner(ctx, &what, side_x, y, big, PAPER);
     } else {
-        hud::banner(ctx, &what, side_x, below - 24.0 * u, 14.0 * u, PAPER);
+        // With friends, SEND THE LINK has the foot: this goes above START.
+        let y = match session.online {
+            Some(_) => size.y * 0.80,
+            None => below - 24.0 * u,
+        };
+        let big = hud::fit(ctx, &what, 14.0 * u, size.x * 0.92);
+        hud::banner(ctx, &what, side_x, y, big, PAPER);
     }
 }

@@ -7,10 +7,11 @@ use gfg_toy::mesh::{frame, At};
 use gfg_toy::{Material, Mesh, MeshId, Part, Toy, ToyRenderer};
 use glam::{Mat4, Vec2, Vec3};
 
+use crate::climb::BEHIND;
 use crate::course_look::turned_peg;
 use crate::hill::{Hill, BIG_R, BOARD_HALF, BOARD_THICK, GAP, LOG_R};
 use crate::look::{self, brass, paint, wood, RED, TEAL, YELLOW};
-use crate::run::Session;
+use crate::run::{Seat, Session};
 use crate::signs::{CREAM, GOLD, PLUM};
 use crate::together;
 
@@ -197,7 +198,9 @@ impl HillSet {
 /// Everyone and the ball on one picture, moved `aside` in shares of half of it.
 pub fn toy(session: &Session, set: &look::Set, size: Vec2, aside: Vec2, dim: f32) -> Toy {
     let ball = session.thing(0).at;
-    let mut at: Vec<Vec3> = session.seats.iter().map(|s| s.focus).collect();
+    // Whoever has gone, or hangs back, does not take the ball off the picture.
+    let with = |s: &&Seat| !s.away && s.focus.distance(ball) < BEHIND;
+    let mut at: Vec<Vec3> = session.seats.iter().filter(with).map(|s| s.focus).collect();
     at.push(ball - Vec3::Z * (BIG_R - 0.36));
     // A little of what is coming.
     let next = session.sim.hill().map(|h| {
