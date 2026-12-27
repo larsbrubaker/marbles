@@ -78,6 +78,7 @@ impl Map {
 pub type Line = &'static [(f32, f32, f32)];
 
 pub struct Course {
+    pub map: Map,
     pub roads: Vec<Road>,
     pub rails: Vec<Rail>,
     pub pegs: Vec<Peg>,

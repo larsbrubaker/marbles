@@ -37,6 +37,14 @@ impl Bot {
         Command::new((want * 1.2 + (want - v) * 6.0) / 9.0, false)
     }
 
+    /// Takes up its line where it passes nearest a checkpoint.
+    fn again(&mut self, checkpoint: usize) {
+        let home = self.map.course().checkpoints[checkpoint].at.truncate();
+        let far = |i: &usize| Vec2::new(self.path[*i].0, self.path[*i].1).distance(home);
+        let near = (0..self.path.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
+        self.next = near.unwrap_or(0);
+    }
+
     /// Where to go instead, waiting for a platform that lies on the way or riding on it.
     fn ride(&self, sim: &Sim, at: Vec2) -> Option<Vec2> {
         let course = self.map.course();
@@ -266,4 +274,93 @@ fn four_marbles_race_and_the_race_can_be_wound_back() {
     assert!(again.restore(&saved));
     commands[half..].iter().for_each(|c| again.step(c));
     assert_eq!(again.hash(), sim.hash());
+}
+
+#[test]
+fn a_flipper_bats_up_its_table_and_stays_on_it() {
+    for map in Map::ALL {
+        let course = map.course();
+        for toy in &course.toys {
+            let Toy::Flipper { at, long, .. } = *toy else {
+                continue;
+            };
+            let tip = |tick: u32| {
+                let pose = toy.pose(tick);
+                pose.at + pose.turn * Vec3::X * long
+            };
+            let on = |at: Vec3| {
+                let mut roads = course.roads.iter();
+                let near = |r: &marbles::course::Road| r.nearest(at.truncate());
+                roads.any(|r| near(r).truncate().distance(at.truncate()) < 0.01)
+            };
+            for tick in 0..400 {
+                assert!(on(tip(tick)), "{map:?}: {at} reaches off its table");
+            }
+            // At its quickest it carries a marble toward where the table is higher.
+            let fast = |t: u32| tip(t + 1) - tip(t);
+            let quick = (0..400).max_by(|a, b| fast(*a).length().total_cmp(&fast(*b).length()));
+            let way = fast(quick.unwrap()).truncate().normalize();
+            let table = course.roads.iter().find(|r| {
+                r.kind == marbles::course::Kind::Ramp
+                    && r.nearest(at.truncate()).distance(at) < 0.01
+            });
+            let table = table.unwrap();
+            let up = (table.a - table.b).truncate().normalize();
+            assert!(way.dot(up) > 0.3, "{map:?}: {at} bats {way}, up is {up}");
+        }
+    }
+}
+
+#[test]
+fn nobody_comes_back_under_a_toy() {
+    for map in Map::ALL {
+        let course = map.course();
+        for c in &course.checkpoints {
+            for toy in &course.toys {
+                if let Toy::Sweeper { at, arm, .. } = *toy {
+                    let far = c.at.distance(at);
+                    assert!(far > arm + 2.0 * MARBLE_R, "{map:?}: {} is {far} off", c.at);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tick_of_one_course_is_not_another_courses() {
+    let mut sim = Sim::on(Map::Tin, 1);
+    let before = sim.hash();
+    assert!(!sim.restore(&Sim::on(Map::Timber, 1).save()));
+    assert_eq!(sim.hash(), before);
+}
+
+#[test]
+fn whoever_has_finished_is_out_of_the_way_of_the_rest() {
+    for map in Map::ALL {
+        for many in [6, 8] {
+            let lines = &map.course().lines;
+            let mut sim = Sim::on(map, many);
+            let mut bots: Vec<Bot> = (0..many).map(|_| Bot::new(map, lines[0])).collect();
+            let done = |sim: &Sim| {
+                (0..many)
+                    .filter(|i| sim.state(*i).finished.is_some())
+                    .count()
+            };
+            for _ in 0..120 * HZ {
+                let c: Vec<Command> = (0..many).map(|i| bots[i].command(&sim, i)).collect();
+                sim.step(&c);
+                // One that fell starts its line again from where it is put.
+                for i in 0..many {
+                    if sim.state(i).falling() {
+                        bots[i].again(sim.state(i).checkpoint);
+                    }
+                }
+                if done(&sim) == many {
+                    break;
+                }
+            }
+            eprintln!("{map:?}, {many}: {} s", sim.state(0).tick / HZ);
+            assert_eq!(done(&sim), many, "{map:?} of {many}");
+        }
+    }
 }

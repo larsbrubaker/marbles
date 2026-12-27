@@ -121,6 +121,7 @@ pub fn course() -> Course {
         },
     ];
     Course {
+        map: Map::Timber,
         roads,
         rails,
         pegs: pegs.into_iter().map(Peg::wood).collect(),

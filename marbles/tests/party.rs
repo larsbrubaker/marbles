@@ -286,6 +286,10 @@ fn one_phone_plays_alone_and_may_start_over_or_change_the_game() {
         shown.place.is_none() && shown.clock.is_some_and(|c| Some(c) == tally.best)
     });
 
+    // The same course again, from the phone, goes back to the lobby as it does on the big screen.
+    act(&table, 0, Action::Mode(Mode::default()));
+    table.until("the lobby again", |t| stage(t) == Stage::Lobby);
+
     // The other game, from the phone; alone it has bots, and the phone shows the points.
     act(&table, 0, Action::Mode(Mode::Knockout));
     table.until("the other game", |t| {

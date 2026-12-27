@@ -55,6 +55,7 @@ pub fn course() -> Course {
         .map(|(x, y)| Peg::wood(hall.nearest(glam::Vec2::new(x, y))));
     let decks = [start, corner, fork, north, far, meet, low, end];
     Course {
+        map: Map::Glass,
         roads: (decks.iter().chain(&railed).chain(&bare))
             .copied()
             .collect(),

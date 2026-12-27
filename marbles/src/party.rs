@@ -99,7 +99,9 @@ impl Party {
         }
         let here = self.here();
         session.gather(&here);
-        if let Some(mode) = mode.filter(|m| *m != session.mode) {
+        // Between games even the one just played is worth picking: it goes back to the lobby.
+        let again = session.stage == Stage::Done;
+        if let Some(mode) = mode.filter(|m| again || *m != session.mode) {
             session.act(Action::Mode(mode));
         }
         if go {

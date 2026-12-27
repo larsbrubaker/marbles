@@ -54,10 +54,21 @@ pub fn course() -> Course {
         side: true,
     };
     Course {
+        map: Map::Tin,
         roads: decks.iter().chain(&railed).copied().collect(),
         rails,
         pegs: Vec::new(),
-        checkpoints: [start, landing, far, meet, low].iter().map(whole).collect(),
+        checkpoints: vec![
+            whole(&start),
+            // In the corner on the way in: the sweeper has the middle.
+            Checkpoint {
+                at: p(-1.9, 8.6, 8.0),
+                ..whole(&landing)
+            },
+            whole(&far),
+            whole(&meet),
+            whole(&low),
+        ],
         ring: p(13.0, -13.0, 5.85),
         toys: vec![
             Toy::Sweeper {

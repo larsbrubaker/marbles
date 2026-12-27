@@ -57,6 +57,7 @@ pub fn course() -> Course {
     round(&end, &[(Side::North, -4.7, 3.0)]);
     let decks = [start, fork, round_it, long, landing, end];
     Course {
+        map: Map::Jelly,
         roads: (decks.iter().chain(&railed).chain(&pads))
             .copied()
             .collect(),

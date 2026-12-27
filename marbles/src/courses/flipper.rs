@@ -68,6 +68,7 @@ pub fn course() -> Course {
     };
     let decks = [start, foot, turn, well, end];
     Course {
+        map: Map::Flipper,
         roads: (decks.iter().chain(&railed))
             .chain(&[first, second, plank])
             .copied()
@@ -82,8 +83,8 @@ pub fn course() -> Course {
             // Each rests down the table and bats across and back up it.
             bat(on(&first, 18.2, -3.2), 0.7, 1.5, 0),
             bat(on(&first, 18.2, 3.2), -0.7, -1.5, 55),
-            bat(on(&second, 0.8, 16.0), -2.45, -1.4, 0),
-            bat(on(&second, 0.8, 10.4), 2.45, 1.4, 55),
+            bat(on(&second, 0.8, 16.0), -2.45, 1.4, 0),
+            bat(on(&second, 0.8, 10.4), 2.45, -1.4, 55),
         ],
         bridge: None,
         gears: Vec::new(),

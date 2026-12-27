@@ -185,6 +185,8 @@ impl Pose {
 /// The whole simulation at one tick.
 pub struct Saved {
     tick: u32,
+    /// Where it was: a tick of one course means nothing on another.
+    map: Option<Map>,
     states: Vec<State>,
     floor: Option<Floor>,
     world: Vec<u8>,
@@ -408,7 +410,7 @@ impl Sim {
             if s.finished.is_none() {
                 self.drive(who, command);
             } else {
-                self.brake(who);
+                self.park(who);
             }
         }
         self.world.step(DT, SUBSTEPS);
@@ -449,6 +451,27 @@ impl Sim {
         match self.surface(who) {
             Surface::Belt(flow) => (flow, DRAG),
             _ => (Vec2::ZERO, DRAG),
+        }
+    }
+
+    /// Rolls a marble that has finished out of the way of the rest, to its place in a row behind
+    /// the ring: the first two to the ends, the last to the middle.
+    fn park(&mut self, who: usize) {
+        let Some(course) = self.course.filter(|_| self.marbles.len() > 1) else {
+            return self.brake(who);
+        };
+        let came = |i: usize| self.marbles[i].state.finished.map(|t| (t, i));
+        let place = (0..self.marbles.len())
+            .filter(|i| came(*i).is_some_and(|c| Some(c) < came(who)))
+            .count();
+        let out = 2.7 - (place / 2) as f32 * 0.77;
+        let side = if place % 2 == 0 { -out } else { out };
+        let to = course.ring.truncate() + Vec2::new(side, -1.55);
+        let off = to - self.marble(who).at.truncate();
+        let want = (off * 3.0).clamp_length_max(3.0);
+        let push = (want - self.velocity(who).truncate()) * 5.0;
+        if self.marbles[who].state.grounded {
+            self.force(who, push.clamp_length_max(BRAKE) * ROLLING);
         }
     }
 
@@ -686,6 +709,7 @@ impl Sim {
         serialize_world(&self.world, &mut buffer, &mut shapes);
         Saved {
             tick: self.tick,
+            map: self.course.map(|c| c.map),
             states: self.marbles.iter().map(|m| m.state).collect(),
             floor: self.floor.clone(),
             world: buffer.data,
@@ -695,7 +719,8 @@ impl Sim {
 
     /// Goes back to `saved`. False, with nothing changed, if it cannot be read.
     pub fn restore(&mut self, saved: &Saved) -> bool {
-        if saved.states.len() != self.marbles.len() || saved.floor.is_some() != self.is_arena() {
+        let here = self.course.map(|c| c.map);
+        if saved.states.len() != self.marbles.len() || saved.map != here {
             return false;
         }
         let mut slots = saved.shapes.to_slots();
