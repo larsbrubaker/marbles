@@ -1,6 +1,6 @@
-//! Marbles on Timber Run or in the Knockout arena, moved in numbered ticks of a sixtieth of a second. A tick's only
-//! input is one `Command` of whole numbers for each marble, and nothing here reads a clock, a random number or the
-//! platform's trigonometry, so the same commands give the same run, bit for bit, on every
+//! Marbles on a course or in the Knockout arena, moved in numbered ticks of a sixtieth of a
+//! second. A tick's only input is one `Command` of whole numbers for each marble, and nothing here
+//! reads a clock, a random number or the platform's trigonometry, so the same commands give the same run, bit for bit, on every
 //! machine; `Sim::hash` is how a test (and later a server) checks that. `Sim::save` and
 //! `Sim::restore` go back to an earlier tick, which is what a networked game will do when a
 //! correction arrives.
@@ -13,45 +13,46 @@
 use box3d_rust::body::{
     body_apply_force_to_center, body_disable, body_get_angular_velocity, body_get_contact_data,
     body_get_linear_velocity, body_get_transform, body_set_angular_velocity,
-    body_set_linear_velocity, body_set_target_transform, body_set_transform, create_body,
+    body_set_linear_velocity, body_set_transform, create_body,
 };
-use box3d_rust::geometry::{Capsule, Sphere};
 use box3d_rust::hull::make_box_hull;
-use box3d_rust::math_functions::compute_cos_sin;
 use box3d_rust::mesh::create_mesh;
 use box3d_rust::recording::hash_world_state;
 use box3d_rust::recording::snapshot::{deserialize_into_shell, serialize_world};
 use box3d_rust::recording::{GeometryRegistry, RecBuffer};
-use box3d_rust::shape::{
-    create_capsule_shape, create_hull_shape, create_mesh_shape, create_sphere_shape, shape_get_body,
-};
-use box3d_rust::types::{
-    default_body_def, default_query_filter, default_shape_def, default_world_def, BodyType,
-    ShapeDef,
-};
+use box3d_rust::shape::{create_hull_shape, create_mesh_shape, shape_get_body};
+use box3d_rust::types::{default_body_def, default_query_filter, default_world_def};
 use box3d_rust::world::{world_cast_ray_closest, world_get_contact_events, World};
-use box3d_rust::{BodyId, Quat as BQuat, ShapeId, Transform, Vec3 as BVec3};
-use glam::{Mat3, Quat, Vec2, Vec3};
+use box3d_rust::{BodyId, ShapeId};
+use glam::{Quat, Vec2, Vec3};
 
 use crate::arena::{self, Tile};
-use crate::course::{self, MARBLE_R};
+use crate::course::{self, Course, Map, Peg, Surface, MARBLE_R};
 use crate::floor::Floor;
 use crate::gremlin::{Gremlin, Trick, GRIP};
+use crate::physics::{
+    add_marble, add_post, bq, bv, empty_world, frame, gq, gv, wood, COURSE, MARBLE_KG,
+};
 use crate::roads;
+use crate::toys;
 
 /// Ticks a second.
 pub const HZ: u32 = 60;
 pub const DT: f32 = 1.0 / HZ as f32;
 const SUBSTEPS: i32 = 4;
 
-/// m/s²: heavier than Earth, so a drop at this size reads as quick, not floaty.
-const GRAVITY: f32 = 14.0;
 /// A full push speeds a rolling marble up by this, m/s².
 const PUSH: f32 = 9.0;
 /// The share of that in the air.
 const AIR_PUSH: f32 = 0.3;
 /// Drag on the ground, per second: with `PUSH`, a top speed of 7.5 m/s on the flat.
 const DRAG: f32 = 1.2;
+/// The same on a platform, which takes its marbles with it.
+const CARRY: f32 = 5.0;
+/// The share of its push and brake a marble has on glass.
+const GLASS: f32 = 0.45;
+/// How fast jelly throws a marble up, m/s.
+const THROW: f32 = 5.5;
 /// The brake, m/s².
 const BRAKE: f32 = 13.0;
 /// Ticks of holding for a full burst, and the least that bursts at all.
@@ -61,7 +62,6 @@ const WIND_LEAST: u32 = 8;
 const BURST: (f32, f32) = (1.5, 6.0);
 /// Rolling, a solid ball's force moves 7/5 of its mass.
 const ROLLING: f32 = 1.4;
-const MARBLE_KG: f32 = 1.0;
 /// Ticks from falling to being put back.
 const BACK_AFTER: u32 = 40;
 
@@ -72,10 +72,6 @@ const BURST_SHOVE: f32 = 0.6;
 /// Ticks a burst counts for, and that a touch counts as the reason for a fall.
 const BURSTING: u32 = 30;
 const BLAMED: u32 = 180;
-
-/// The marble's shape category; everything else is the course.
-const MARBLE: u64 = 0x2;
-const COURSE: u64 = 0x1;
 
 /// What a player's hands say in one tick: three bytes, so a run is small to record and to send.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -116,6 +112,10 @@ pub enum Event {
     Back,
     Checkpoint(usize),
     Finish,
+    /// A bumper threw it: where that stands.
+    Bumped(Vec3),
+    /// Jelly threw it up.
+    Bounced,
     /// It met another marble in an arena: where, and at what speed.
     Met(Vec3, f32),
     /// Out of the round, and who knocked it off, if anyone had touched it lately.
@@ -205,71 +205,15 @@ pub(crate) struct Marble {
 pub struct Sim {
     pub(crate) world: World,
     pub(crate) marbles: Vec<Marble>,
-    /// The course's; an arena has none.
-    hammer: Option<BodyId>,
+    /// None in an arena.
+    course: Option<&'static Course>,
+    /// The course's, in its order.
+    toys: Vec<BodyId>,
+    bumpers: Vec<(ShapeId, Peg)>,
     pub(crate) floor: Option<Floor>,
     pub(crate) tick: u32,
     /// Whose event it is, and what happened.
     pub(crate) events: Vec<(usize, Event)>,
-}
-
-pub(crate) fn bv(p: Vec3) -> BVec3 {
-    BVec3 {
-        x: p.x,
-        y: p.y,
-        z: p.z,
-    }
-}
-
-fn gv(p: BVec3) -> Vec3 {
-    Vec3::new(p.x, p.y, p.z)
-}
-
-fn bq(r: Quat) -> BQuat {
-    BQuat {
-        v: bv(Vec3::new(r.x, r.y, r.z)),
-        s: r.w,
-    }
-}
-
-fn gq(r: BQuat) -> Quat {
-    Quat::from_xyzw(r.v.x, r.v.y, r.v.z, r.s)
-}
-
-/// The turn that takes x along `along` and keeps y level, from square roots alone.
-pub(crate) fn frame(along: Vec3) -> Quat {
-    let x = along.normalize();
-    let y = Vec3::Z.cross(x).normalize();
-    Quat::from_mat3(&Mat3::from_cols(x, y, x.cross(y)))
-}
-
-pub(crate) fn wood() -> ShapeDef {
-    let mut d = default_shape_def();
-    d.base_material.friction = 0.9;
-    d.base_material.restitution = 0.1;
-    d.filter.category_bits = COURSE;
-    d
-}
-
-/// A post for marbles to bounce off, its round top clear of any marble so one only meets its side.
-pub(crate) fn add_post(world: &mut World, body: BodyId, foot: Vec3, bounce: f32) -> ShapeId {
-    let c = Capsule {
-        center1: bv(foot - Vec3::Z * 0.1),
-        center2: bv(foot + Vec3::Z * course::PEG_HIGH),
-        radius: course::PEG_R,
-    };
-    let mut def = wood();
-    def.base_material.friction = 0.2;
-    def.base_material.restitution = bounce;
-    create_capsule_shape(world, body, &def, &c)
-}
-
-fn empty_world() -> World {
-    let mut def = default_world_def();
-    def.gravity = bv(Vec3::new(0.0, 0.0, -GRAVITY));
-    // The marble never rests for long, and a sleeping body would answer a push a tick late.
-    def.enable_sleep = false;
-    World::new(&def)
 }
 
 fn add_marbles(world: &mut World, at: impl Iterator<Item = Vec3>) -> Vec<Marble> {
@@ -281,14 +225,6 @@ fn add_marbles(world: &mut World, at: impl Iterator<Item = Vec3>) -> Vec<Marble>
         },
     })
     .collect()
-}
-
-/// The hammer's turn at a tick: a pendulum's, from Box3D's own sine.
-fn hammer_turn(tick: u32) -> Quat {
-    let phase = (tick % course::HAMMER_TICKS) as f32 / course::HAMMER_TICKS as f32;
-    let swing = compute_cos_sin(phase * std::f32::consts::TAU).sine * course::HAMMER_SWING;
-    let half = compute_cos_sin(swing / 2.0);
-    Quat::from_xyzw(0.0, half.sine, 0.0, half.cosine).normalize()
 }
 
 impl Default for Sim {
@@ -303,13 +239,19 @@ impl Sim {
         Sim::with(1)
     }
 
-    /// `players` marbles on the start deck: one in the middle, or rows of four.
+    /// `players` marbles on Timber Run.
     pub fn with(players: usize) -> Sim {
+        Sim::on(Map::Timber, players)
+    }
+
+    /// `players` marbles on a course's start deck: one in the middle, or rows of four.
+    pub fn on(map: Map, players: usize) -> Sim {
+        let course = map.course();
         let mut world = empty_world();
         let ground = create_body(&mut world, &default_body_def());
-        let mesh = create_mesh(&roads::mesh(), None).expect("the roads make a mesh");
+        let mesh = create_mesh(&roads::mesh(course), None).expect("the roads make a mesh");
         create_mesh_shape(&mut world, ground, &wood(), &mesh, bv(Vec3::ONE));
-        for r in course::rails() {
+        for r in &course.rails {
             let along = r.b - r.a;
             let mut d = default_body_def();
             d.position = bv((r.a + r.b) / 2.0 + Vec3::Z * (course::RAIL_HIGH / 2.0));
@@ -321,30 +263,18 @@ impl Sim {
             def.base_material.restitution = 0.35;
             create_hull_shape(&mut world, body, &def, &hull.base);
         }
-        for peg in course::pegs() {
-            add_post(&mut world, ground, peg, 0.7);
-        }
-
-        let mut d = default_body_def();
-        d.type_ = BodyType::Kinematic;
-        d.position = bv(course::HAMMER_AXLE);
-        d.rotation = bq(hammer_turn(0));
-        let hammer = create_body(&mut world, &d);
-        let head = Vec3::new(0.0, 0.0, -course::HAMMER_ARM);
-        let c = Capsule {
-            center1: bv(head - Vec3::X * course::HAMMER_HALF),
-            center2: bv(head + Vec3::X * course::HAMMER_HALF),
-            radius: course::HAMMER_R,
-        };
-        let mut def = wood();
-        def.base_material.restitution = 0.4;
-        create_capsule_shape(&mut world, hammer, &def, &c);
-
-        let starts = (0..players.max(1)).map(|i| course::start(i, players));
+        let bumpers = (course.pegs.iter())
+            .map(|peg| (add_post(&mut world, ground, peg.at, 0.7), *peg))
+            .filter(|(_, peg)| peg.kick > 0.0)
+            .collect();
+        let toys = course.toys.iter().map(|t| t.add(&mut world)).collect();
+        let starts = (0..players.max(1)).map(|i| course.start(i, players));
         Sim {
             marbles: add_marbles(&mut world, starts),
             world,
-            hammer: Some(hammer),
+            course: Some(course),
+            toys,
+            bumpers,
             floor: None,
             tick: 0,
             events: Vec::new(),
@@ -361,7 +291,9 @@ impl Sim {
         Sim {
             marbles: add_marbles(&mut world, starts),
             world,
-            hammer: None,
+            course: None,
+            toys: Vec::new(),
+            bumpers: Vec::new(),
             floor: Some(floor),
             tick: 0,
             events: Vec::new(),
@@ -370,9 +302,9 @@ impl Sim {
 
     /// Where marble `i` of `players` starts here.
     pub fn start(&self, i: usize, players: usize) -> Vec3 {
-        match self.is_arena() {
-            true => arena::start(i, players).extend(arena::TOP + MARBLE_R),
-            false => course::start(i, players),
+        match self.course {
+            None => arena::start(i, players).extend(arena::TOP + MARBLE_R),
+            Some(course) => course.start(i, players),
         }
     }
 
@@ -403,13 +335,9 @@ impl Sim {
         self.pose(self.marbles[who].body)
     }
 
-    /// The hammer's axle and turn; its head hangs `HAMMER_ARM` below.
-    pub fn hammer(&self) -> Pose {
-        let still = Pose {
-            at: course::HAMMER_AXLE,
-            turn: Quat::IDENTITY,
-        };
-        self.hammer.map_or(still, |h| self.pose(h))
+    /// Where the course's toys are, in its order.
+    pub fn toys(&self) -> Vec<Pose> {
+        self.toys.iter().map(|t| self.pose(*t)).collect()
     }
 
     fn pose(&self, body: BodyId) -> Pose {
@@ -458,12 +386,12 @@ impl Sim {
     /// Runs one tick; a marble with no command is left alone.
     pub fn step(&mut self, commands: &[Command]) {
         self.tick += 1;
-        if let Some(hammer) = self.hammer {
-            let target = Transform {
-                p: bv(course::HAMMER_AXLE),
-                q: bq(hammer_turn(self.tick)),
-            };
-            body_set_target_transform(&mut self.world, hammer, target, DT, true);
+        for (body, toy) in self
+            .toys
+            .iter()
+            .zip(self.course.iter().flat_map(|c| &c.toys))
+        {
+            toys::drive(&mut self.world, *body, toy, self.tick);
         }
         self.crumble();
         for who in 0..self.marbles.len() {
@@ -493,6 +421,9 @@ impl Sim {
     /// The share of its push and brake a marble has where it is: little on grease, whose layer is
     /// to blame if it slides off with nobody else touching it.
     fn grip(&mut self, who: usize) -> f32 {
+        if self.surface(who) == Surface::Glass {
+            return GLASS;
+        }
         let Some(by) = self.greased(self.marble(who).at.truncate()) else {
             return 1.0;
         };
@@ -502,12 +433,31 @@ impl Sim {
         GRIP
     }
 
+    /// What the road under a marble does to it.
+    fn surface(&self, who: usize) -> Surface {
+        let road = self.course.and_then(|c| c.under(self.marble(who).at));
+        road.map_or(Surface::Grip, |r| r.surface)
+    }
+
+    /// How fast the floor under a marble moves, and how firmly it takes the marble along.
+    fn flow(&self, who: usize) -> (Vec2, f32) {
+        let at = self.marble(who).at;
+        let mut toys = self.course.iter().flat_map(|c| &c.toys);
+        if let Some(flow) = toys.find_map(|t| t.carries(at, self.tick)) {
+            return (flow, CARRY);
+        }
+        match self.surface(who) {
+            Surface::Belt(flow) => (flow, DRAG),
+            _ => (Vec2::ZERO, DRAG),
+        }
+    }
+
     /// Slows a marble, never past a stop.
     fn brake(&mut self, who: usize) {
         if !self.marbles[who].state.grounded {
             return;
         }
-        let v = self.velocity(who).truncate();
+        let v = self.velocity(who).truncate() - self.flow(who).0;
         let grip = self.grip(who);
         let slow = v.clamp_length_max(BRAKE * grip * DT) / DT;
         self.force(who, -slow * ROLLING);
@@ -537,7 +487,8 @@ impl Sim {
         let wind = std::mem::take(&mut s.wind);
         let v = self.velocity(who).truncate();
         let grip = self.grip(who);
-        self.force(who, (push * PUSH - v * DRAG) * ROLLING * grip);
+        let (flow, drag) = self.flow(who);
+        self.force(who, (push * PUSH - (v - flow) * drag) * ROLLING * grip);
         let way = if push.length() > 0.2 { push } else { v };
         if wind >= WIND_LEAST && way.length() > 0.2 {
             let share = (wind - WIND_LEAST) as f32 / (WIND_UP - WIND_LEAST) as f32;
@@ -590,11 +541,19 @@ impl Sim {
     fn knocks(&mut self) {
         let mut hardest = vec![0.0f32; self.marbles.len()];
         let mut met = Vec::new();
+        let mut kicked: Vec<(usize, Peg)> = Vec::new();
         for h in world_get_contact_events(&self.world).hit_events.iter() {
             let pair = [h.shape_id_a, h.shape_id_b].map(|shape| {
                 let body = shape_get_body(&self.world, shape);
                 self.marbles.iter().position(|m| m.body == body)
             });
+            if let Some(who) = pair.into_iter().flatten().next() {
+                let peg = self
+                    .bumpers
+                    .iter()
+                    .find(|(s, _)| [h.shape_id_a, h.shape_id_b].contains(s));
+                kicked.extend(peg.map(|(_, peg)| (who, *peg)));
+            }
             for who in pair.into_iter().flatten() {
                 hardest[who] = hardest[who].max(h.approach_speed);
             }
@@ -606,6 +565,13 @@ impl Sim {
             for (pair, way, speed) in met {
                 self.shove(pair, way, speed);
             }
+        }
+        for (who, peg) in kicked {
+            let way = (self.marble(who).at - peg.at)
+                .truncate()
+                .normalize_or_zero();
+            self.kick(who, way * peg.kick);
+            self.events.push((who, Event::Bumped(peg.at)));
         }
         for (who, speed) in hardest.into_iter().enumerate().filter(|(_, s)| *s > 0.0) {
             self.events.push((who, Event::Knock(speed)));
@@ -638,9 +604,9 @@ impl Sim {
             }
             return;
         }
-        let fallen = match &self.floor {
-            Some(_) => at.z < arena::OUT,
-            None => course::fallen(at),
+        let fallen = match self.course {
+            None => at.z < arena::OUT,
+            Some(course) => course.fallen(at),
         };
         if fallen {
             state.fell_at = Some(state.tick);
@@ -653,10 +619,10 @@ impl Sim {
             }
             return;
         }
-        if !grounded || self.floor.is_some() {
+        let Some(course) = self.course.filter(|_| grounded) else {
             return;
-        }
-        for (i, c) in course::checkpoints().iter().enumerate() {
+        };
+        for (i, c) in course.checkpoints.iter().enumerate() {
             let d = at - c.at;
             if i > state.checkpoint
                 && d.x.abs() < c.half[0]
@@ -667,7 +633,7 @@ impl Sim {
                 events.push((who, Event::Checkpoint(i)));
             }
         }
-        let ring = at - course::RING;
+        let ring = at - course.ring;
         if state.finished.is_none()
             && ring.y < 0.0
             && ring.x.abs() < course::RING_R
@@ -676,13 +642,23 @@ impl Sim {
             state.finished = Some(state.tick);
             events.push((who, Event::Finish));
         }
+        let jelly = course
+            .under(at)
+            .is_some_and(|r| r.surface == Surface::Jelly);
+        let v = self.velocity(who);
+        if jelly && v.z < 1.0 {
+            let body = self.marbles[who].body;
+            body_set_linear_velocity(&mut self.world, body, bv(v.with_z(THROW)));
+            self.marbles[who].state.grounded = false;
+            self.events.push((who, Event::Bounced));
+        }
     }
 
     /// Back to the last checkpoint, or beside it if another marble stands there.
     fn put_back(&mut self, who: usize) {
-        let home = match &self.floor {
-            Some(_) => arena::start(who, self.marbles.len()).extend(arena::TOP),
-            None => course::checkpoints()[self.marbles[who].state.checkpoint].at,
+        let home = match self.course {
+            None => arena::start(who, self.marbles.len()).extend(arena::TOP),
+            Some(course) => course.checkpoints[self.marbles[who].state.checkpoint].at,
         };
         let free = |at: Vec3| {
             (0..self.marbles.len())
@@ -745,26 +721,4 @@ impl Sim {
         body_set_linear_velocity(&mut self.world, body, bv(velocity));
         body_set_angular_velocity(&mut self.world, body, bv(spin));
     }
-}
-
-/// A marble at `at`, at rest.
-pub(crate) fn add_marble(world: &mut World, at: Vec3) -> BodyId {
-    let mut d = default_body_def();
-    d.type_ = BodyType::Dynamic;
-    d.position = bv(at);
-    d.is_bullet = true;
-    d.allow_fast_rotation = true;
-    let body = create_body(world, &d);
-    let ball = Sphere {
-        center: bv(Vec3::ZERO),
-        radius: MARBLE_R,
-    };
-    let mut def = default_shape_def();
-    def.density = MARBLE_KG / (4.0 / 3.0 * std::f32::consts::PI * MARBLE_R.powi(3));
-    def.base_material.friction = 0.9;
-    def.base_material.restitution = 0.1;
-    def.filter.category_bits = MARBLE;
-    def.enable_hit_events = true;
-    create_sphere_shape(world, body, &def, &ball);
-    body
 }

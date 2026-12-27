@@ -3,8 +3,9 @@
 //! numbered ticks fed by small whole-number commands (`sim`), so the same commands give the same
 //! run on every machine.
 //!
-//! - `course`: Timber Run, as data: roads, rails, pegs, the hammer, checkpoints, the finish.
-//! - `sim`: the marble on the course (`roads`: its surface in the physics) or in the arena, one tick at a time.
+//! - `course`: what a course is, as data; `courses`: each of them; `course_look`: drawn.
+//!   `toys`: what moves on them, in the physics.
+//! - `sim`: the marble on the course (`roads`: its surface in the physics; `physics`: what everything in it is made with) or in the arena, one tick at a time.
 //! - `arena`: the Knockout floor, as data; `floor`: the same in the physics; `arena_look`: drawn.
 //! - `knockout`: a match, round by round. `bot`: who one player alone plays it with.
 //!   `scoreboard`: the points and words over it.
@@ -15,6 +16,7 @@
 //!   for each player.
 //! - `party`: phones as controllers, the big screen's end; `controller`: the phone's; `wire`: what
 //!   they say to each other. `lobby`: the big screen while they gather.
+//! - `mode`: the games there are. `picker`: the board every game is picked from.
 //! - `look`: the 3D picture of a run. `signs`: the solid lettering and buttons over it. `hud`:
 //!   where the buttons are, and the small print. `pad`: a phone as the controller. `view`: the
 //!   widget, and which of these a screen shows.
@@ -25,6 +27,8 @@ pub mod bench;
 pub mod bot;
 pub mod controller;
 pub mod course;
+mod course_look;
+pub mod courses;
 mod floor;
 pub mod gremlin;
 pub mod hands;
@@ -32,12 +36,16 @@ mod hud;
 pub mod knockout;
 mod lobby;
 pub mod look;
+pub mod mode;
 pub mod pad;
 pub mod party;
+mod physics;
+mod picker;
 mod roads;
 pub mod run;
 mod scoreboard;
 pub mod signs;
 pub mod sim;
+mod toys;
 pub mod view;
 pub mod wire;

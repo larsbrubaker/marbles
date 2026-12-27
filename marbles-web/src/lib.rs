@@ -69,6 +69,17 @@ mod browser {
         }
     }
 
+    /// Whether this is a phone: fingers only, on a screen too small to share.
+    fn is_phone(window: &web_sys::Window) -> bool {
+        let touch = window.match_media("(hover: none) and (pointer: coarse)");
+        let touch = touch.ok().flatten().is_some_and(|m| m.matches());
+        let small = window.screen().is_ok_and(|s| {
+            let side = |v: Result<i32, JsValue>| v.unwrap_or(i32::MAX);
+            side(s.width()).min(side(s.height())) < 600
+        });
+        touch && small
+    }
+
     /// The phone's end of a game if the address asks for one, or else where this page is, for
     /// phones to find it. The site this page came from has the relay.
     fn settle(state: &Shared, window: &web_sys::Window) -> Result<(), JsValue> {
@@ -77,9 +88,11 @@ mod browser {
         let mut state = state.borrow_mut();
         match gfg_pad::invited(&at.search()?) {
             Some(room) => state.controller = Controller::join(&origin, &room),
+            // A phone cannot scan its own screen, nor be the one everybody watches.
+            None if is_phone(window) => {}
             None => {
                 let path = at.pathname()?.trim_end_matches("index.html").to_string();
-                state.site = Some(Site { origin, path });
+                state.invite(Site { origin, path });
             }
         }
         Ok(())

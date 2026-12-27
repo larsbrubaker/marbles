@@ -1,10 +1,13 @@
-//! Timber Run as data, in metres, z up. The layout is the design plan's (its Blender source is
-//! GreatFriendsGames/Docs/marbles/source/first-course.py), adjusted so that roads meet edge to
-//! edge: a marble crosses the joints without a step.
-//!
-//! The rope bridge is one smooth sagging road here; its planks are only drawn. It does not sway.
+//! What a course is made of, as data, in metres, z up: roads that meet edge to edge, so a marble
+//! crosses the joints without a step, rails, pegs, moving toys, and one rule of the world it is
+//! in, which its roads' surfaces carry. `courses` holds each one; `roads`, `toys` and `sim` put
+//! one in the physics, and `course_look` draws it.
 
-use glam::Vec3;
+use std::sync::OnceLock;
+
+use glam::{Vec2, Vec3};
+
+use crate::courses;
 
 /// The marble's radius.
 pub const MARBLE_R: f32 = 0.36;
@@ -12,6 +15,113 @@ pub const MARBLE_R: f32 = 0.36;
 pub const ROAD_THICK: f32 = 0.3;
 /// How high a rail stands over its road.
 pub const RAIL_HIGH: f32 = 0.5;
+pub const PEG_R: f32 = 0.3;
+pub const PEG_HIGH: f32 = 0.6;
+/// The finish ring's radius, and how high its middle is over the deck.
+pub const RING_R: f32 = 1.35;
+pub const RING_OVER: f32 = 1.35;
+pub const BRIDGE_WIDE: f32 = 2.0;
+
+/// Which course.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Map {
+    #[default]
+    Timber,
+    Tin,
+    Flipper,
+    Glass,
+    Jelly,
+}
+
+impl Map {
+    pub const ALL: [Map; 5] = [Map::Timber, Map::Tin, Map::Flipper, Map::Glass, Map::Jelly];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Map::Timber => "TIMBER RUN",
+            Map::Tin => "TIN WORKS",
+            Map::Flipper => "FLIPPER ALLEY",
+            Map::Glass => "GLASSHOUSE",
+            Map::Jelly => "JELLY PIER",
+        }
+    }
+
+    /// The rule of its world.
+    pub fn rule(self) -> &'static str {
+        match self {
+            Map::Timber => "Wood grips. The place to learn",
+            Map::Tin => "The floor moves. Learn the beat",
+            Map::Flipper => "Everything bounces you",
+            Map::Glass => "Glass slides. Brake early",
+            Map::Jelly => "Jelly throws you. Aim first",
+        }
+    }
+
+    /// The colour its name goes by: its room's.
+    pub fn course_tint(self) -> u32 {
+        self.course().look.back
+    }
+
+    pub fn course(self) -> &'static Course {
+        static ALL: [OnceLock<Course>; Map::ALL.len()] = [const { OnceLock::new() }; 5];
+        ALL[self as usize].get_or_init(|| match self {
+            Map::Timber => courses::timber::course(),
+            Map::Tin => courses::tin::course(),
+            Map::Flipper => courses::flipper::course(),
+            Map::Glass => courses::glass::course(),
+            Map::Jelly => courses::jelly::course(),
+        })
+    }
+}
+
+/// A way round for a marble nobody steers: x, y and the speed to pass each point at.
+pub type Line = &'static [(f32, f32, f32)];
+
+pub struct Course {
+    pub roads: Vec<Road>,
+    pub rails: Vec<Rail>,
+    pub pegs: Vec<Peg>,
+    /// In the order they are reached; the first is where a run starts.
+    pub checkpoints: Vec<Checkpoint>,
+    /// The middle of the finish ring; it faces along y and is passed toward -y.
+    pub ring: Vec3,
+    pub toys: Vec<Toy>,
+    /// The surface of a rope bridge, 0 to 1 of the way across, to hang its ropes by.
+    pub bridge: Option<fn(f32) -> Vec3>,
+    /// Where big gears turn, for show.
+    pub gears: Vec<Vec3>,
+    /// The safe way, then the bold one.
+    pub lines: Vec<Line>,
+    pub look: Look,
+}
+
+/// The colours of its world.
+pub struct Look {
+    pub top: Top,
+    pub blocks: [u32; 3],
+    /// The room it stands in.
+    pub back: u32,
+}
+
+/// What its roads are topped with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Top {
+    Maple,
+    Tin,
+    Enamel,
+}
+
+/// What a road does to a marble on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Surface {
+    #[default]
+    Grip,
+    /// It moves this fast, m/s.
+    Belt(Vec2),
+    Glass,
+    /// It throws up whatever touches it.
+    Jelly,
+}
 
 /// A flat or sloping road; `a` and `b` are on its top surface, on its centre line.
 #[derive(Clone, Copy, Debug)]
@@ -20,6 +130,7 @@ pub struct Road {
     pub b: Vec3,
     pub width: f32,
     pub kind: Kind,
+    pub surface: Surface,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,10 +145,27 @@ pub enum Kind {
 }
 
 impl Road {
+    pub fn on(self, surface: Surface) -> Road {
+        Road { surface, ..self }
+    }
+
     /// The corners of its top, counter-clockwise from above.
     pub fn corners(&self) -> [Vec3; 4] {
         let side = Vec3::Z.cross(self.b - self.a).normalize() * (self.width / 2.0);
         [self.a - side, self.b - side, self.b + side, self.a + side]
+    }
+
+    /// The nearest point of its top to one over or beside it, seen from above.
+    pub fn nearest(&self, at: Vec2) -> Vec3 {
+        let along = (self.b - self.a).truncate();
+        let long = along.length();
+        let way = along / long;
+        let off = at - self.a.truncate();
+        let run = off.dot(way).clamp(0.0, long);
+        let half = self.width / 2.0;
+        let side = off.dot(way.perp()).clamp(-half, half);
+        let flat = self.a.truncate() + way * run + way.perp() * side;
+        flat.extend(self.a.z + (self.b.z - self.a.z) * run / long)
     }
 }
 
@@ -48,6 +176,23 @@ pub struct Rail {
     pub b: Vec3,
 }
 
+/// A post to weave round; one that kicks throws back whatever hits it, this fast.
+#[derive(Clone, Copy, Debug)]
+pub struct Peg {
+    pub at: Vec3,
+    pub kick: f32,
+}
+
+impl Peg {
+    pub fn wood(at: Vec3) -> Peg {
+        Peg { at, kick: 0.0 }
+    }
+
+    pub fn bumper(at: Vec3) -> Peg {
+        Peg { at, kick: 4.5 }
+    }
+}
+
 /// Where a fallen marble comes back, and the box that counts as having reached it.
 #[derive(Clone, Copy, Debug)]
 pub struct Checkpoint {
@@ -55,201 +200,166 @@ pub struct Checkpoint {
     pub half: [f32; 2],
 }
 
-pub const PEG_R: f32 = 0.3;
-pub const PEG_HIGH: f32 = 0.6;
+/// Something that moves on a fixed beat, the same for everyone and every replay. Times are ticks;
+/// `phase` is how far through its beat it starts.
+#[derive(Clone, Copy, Debug)]
+pub enum Toy {
+    /// Swings along x, or along y with `side`.
+    Hammer {
+        axle: Vec3,
+        ticks: u32,
+        phase: u32,
+        side: bool,
+    },
+    /// A bar turning flat over the floor at `at`, `arm` long to each side.
+    Sweeper { at: Vec3, arm: f32, ticks: u32 },
+    /// A paddle on the floor that bats round from `rest` by `swing`, radians.
+    Flipper {
+        at: Vec3,
+        long: f32,
+        rest: f32,
+        swing: f32,
+        ticks: u32,
+        phase: u32,
+    },
+    /// A platform that waits at `a`, goes to `b`, waits, and comes back.
+    Shuttle {
+        a: Vec3,
+        b: Vec3,
+        half: Vec2,
+        ticks: u32,
+    },
+}
 
-/// The hammer: its axle, how far below it the head hangs, and its swing.
-pub const HAMMER_AXLE: Vec3 = Vec3::new(11.0, 14.0, 8.3);
+/// A hammer: how far below its axle the head hangs, and its size.
 pub const HAMMER_ARM: f32 = 2.35;
 pub const HAMMER_R: f32 = 0.5;
 /// Half the head's length, along the swing, without its round ends.
 pub const HAMMER_HALF: f32 = 0.35;
 /// Radians either side of straight down.
 pub const HAMMER_SWING: f32 = 1.05;
-/// Ticks for a whole swing, there and back.
-pub const HAMMER_TICKS: u32 = 156;
+/// How high a hammer's axle is over the road it sweeps.
+pub const HAMMER_OVER: f32 = 3.3;
 
-/// The finish ring: centre and radius; it faces along y and is passed toward -y.
-pub const RING: Vec3 = Vec3::new(-6.2, 0.6, 3.35);
-pub const RING_R: f32 = 1.35;
-
-const fn p(x: f32, y: f32, z: f32) -> Vec3 {
+pub const fn p(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
 /// A level deck centred on `(x, y)`, `sx` by `sy`.
-fn deck(x: f32, y: f32, z: f32, sx: f32, sy: f32) -> Road {
+pub fn deck(x: f32, y: f32, z: f32, sx: f32, sy: f32) -> Road {
+    ramp(p(x - sx / 2.0, y, z), p(x + sx / 2.0, y, z), sy, Kind::Deck)
+}
+
+pub fn ramp(a: Vec3, b: Vec3, width: f32, kind: Kind) -> Road {
     Road {
-        a: p(x - sx / 2.0, y, z),
-        b: p(x + sx / 2.0, y, z),
-        width: sy,
-        kind: Kind::Deck,
+        a,
+        b,
+        width,
+        kind,
+        surface: Surface::Grip,
     }
 }
 
-fn ramp(a: Vec3, b: Vec3, width: f32, kind: Kind) -> Road {
-    Road { a, b, width, kind }
+/// How far in from a road's edge a rail stands.
+const INSET: f32 = 0.05;
+
+/// Rails along both sides of a road.
+pub fn both_sides(road: &Road) -> [Rail; 2] {
+    let side = Vec3::Z.cross(road.b - road.a).normalize() * (road.width / 2.0 - INSET);
+    [side, -side].map(|s| Rail {
+        a: road.a + s,
+        b: road.b + s,
+    })
 }
 
-pub const BRIDGE_X: f32 = -6.2;
-pub const BRIDGE_Y: (f32, f32) = (11.8, 4.6);
-pub const BRIDGE_WIDE: f32 = 2.0;
-const BRIDGE_PIECES: u32 = 15;
-
-/// The bridge's surface `t` of the way across (0 to 1): a rope's sag and a gentle fall. The sag
-/// is a parabola, not a sine, so every machine computes the same heights.
-pub fn bridge(t: f32) -> Vec3 {
-    let (y0, y1) = BRIDGE_Y;
-    p(
-        BRIDGE_X,
-        y0 + (y1 - y0) * t,
-        2.3 - 2.0 * t * (1.0 - t) - 0.3 * t,
-    )
+/// A side of a deck.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    North,
+    East,
+    South,
+    West,
 }
 
-pub fn roads() -> Vec<Road> {
-    let mut roads = vec![
-        // The start.
-        deck(0.0, 0.0, 8.0, 6.0, 6.0),
-        ramp(p(3.0, 0.0, 8.0), p(9.0, 0.0, 6.0), 3.0, Kind::Ramp),
-        // The fork: the plank straight on, the safe road round the outside.
-        deck(11.0, 0.0, 6.0, 4.0, 4.0),
-        ramp(p(11.0, 2.0, 6.0), p(11.0, 11.8, 5.0), 0.75, Kind::Plank),
-        deck(15.5, 0.0, 6.0, 5.0, 3.6),
-        ramp(p(16.5, 1.8, 6.0), p(16.5, 12.1, 5.0), 2.8, Kind::Ramp),
-        deck(16.0, 13.8, 5.0, 4.0, 3.4),
-        // Under the hammer.
-        deck(11.0, 14.0, 5.0, 6.0, 4.4),
-        ramp(p(8.0, 14.0, 5.0), p(1.0, 14.0, 3.0), 4.0, Kind::Ramp),
-        deck(-0.65, 14.0, 3.0, 3.3, 4.0),
-        // Past the gap.
-        deck(-6.2, 14.0, 2.3, 4.2, 4.4),
-        // The finish.
-        deck(-6.2, 1.5, 2.0, 6.4, 6.2),
-    ];
-    for i in 0..BRIDGE_PIECES {
-        let at = |k: u32| bridge(k as f32 / BRIDGE_PIECES as f32);
-        roads.push(ramp(at(i), at(i + 1), BRIDGE_WIDE, Kind::Bridge));
-    }
-    roads
-}
-
-pub fn rails() -> Vec<Rail> {
+/// Rails round a deck, but for gaps: each a side, where on it the middle is (x or y), and how wide.
+pub fn fence(deck: &Road, gaps: &[(Side, f32, f32)]) -> Vec<Rail> {
+    let half = Vec2::new((deck.b.x - deck.a.x) / 2.0, deck.width / 2.0) - INSET;
+    let middle = ((deck.a + deck.b) / 2.0).truncate();
+    let z = deck.a.z;
     let mut out = Vec::new();
-    let mut line = |points: &[Vec3]| {
-        out.extend(points.windows(2).map(|w| Rail { a: w[0], b: w[1] }));
-    };
-    // The start: closed but for the ramp.
-    line(&[
-        p(2.95, 1.55, 8.0),
-        p(2.95, 2.95, 8.0),
-        p(-2.95, 2.95, 8.0),
-        p(-2.95, -2.95, 8.0),
-        p(2.95, -2.95, 8.0),
-        p(2.95, -1.55, 8.0),
-    ]);
-    line(&[p(3.0, -1.45, 8.0), p(9.0, -1.45, 6.0)]);
-    // The outside of the first corner and of the safe road.
-    line(&[p(9.0, -1.75, 6.0), p(17.95, -1.75, 6.0), p(17.95, 1.8, 6.0)]);
-    line(&[p(17.95, 1.8, 6.0), p(17.95, 12.1, 5.0)]);
-    line(&[
-        p(17.95, 12.1, 5.0),
-        p(17.95, 15.45, 5.0),
-        p(14.0, 15.45, 5.0),
-    ]);
-    // The peg ramp.
-    line(&[p(8.0, 15.95, 5.0), p(1.0, 15.95, 3.0)]);
-    line(&[p(8.0, 12.05, 5.0), p(1.0, 12.05, 3.0)]);
-    // Past the gap: open where the marble lands and where the bridge leaves.
-    line(&[
-        p(-7.25, 11.85, 2.3),
-        p(-8.25, 11.85, 2.3),
-        p(-8.25, 16.15, 2.3),
-        p(-4.15, 16.15, 2.3),
-    ]);
-    // The finish.
-    line(&[
-        p(-5.1, 4.55, 2.0),
-        p(-3.05, 4.55, 2.0),
-        p(-3.05, -1.55, 2.0),
-        p(-9.35, -1.55, 2.0),
-        p(-9.35, 4.55, 2.0),
-        p(-7.3, 4.55, 2.0),
-    ]);
+    for side in [Side::North, Side::East, Side::South, Side::West] {
+        let flat = matches!(side, Side::North | Side::South);
+        let (from, to) = match flat {
+            true => (middle.x - half.x, middle.x + half.x),
+            false => (middle.y - half.y, middle.y + half.y),
+        };
+        let at = |t: f32| match side {
+            Side::North => p(t, middle.y + half.y, z),
+            Side::South => p(t, middle.y - half.y, z),
+            Side::East => p(middle.x + half.x, t, z),
+            Side::West => p(middle.x - half.x, t, z),
+        };
+        let mut open: Vec<(f32, f32)> = (gaps.iter().filter(|g| g.0 == side))
+            .map(|g| (g.1 - g.2 / 2.0, g.1 + g.2 / 2.0))
+            .collect();
+        open.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut start = from;
+        for (low, high) in open.into_iter().chain([(to, to)]) {
+            if low - start > 0.15 {
+                out.push(Rail {
+                    a: at(start),
+                    b: at(low.min(to)),
+                });
+            }
+            start = start.max(high);
+        }
+    }
     out
 }
 
-/// The foot of each peg, on the peg ramp's surface. A marble fits between any two and between
-/// each and the rail, so none can hold it.
-pub fn pegs() -> Vec<Vec3> {
-    [
-        (6.6, 13.2),
-        (6.6, 14.8),
-        (5.0, 14.0),
-        (3.4, 13.2),
-        (3.4, 14.8),
-    ]
-    .iter()
-    .map(|&(x, y)| p(x, y, 3.0 + (x - 1.0) * 2.0 / 7.0))
-    .collect()
-}
-
-/// In the order they are reached; the first is where a run starts.
-pub fn checkpoints() -> Vec<Checkpoint> {
-    vec![
-        Checkpoint {
-            at: p(-1.0, 0.0, 8.0),
-            half: [2.0, 3.0],
-        },
-        Checkpoint {
-            at: p(11.0, 0.0, 6.0),
-            half: [2.0, 2.0],
-        },
-        // The south end of the landing deck, off the hammer's line.
-        Checkpoint {
-            at: p(12.8, 15.4, 5.0),
-            half: [4.8, 3.6],
-        },
-        Checkpoint {
-            at: p(-0.2, 14.0, 3.0),
-            half: [1.3, 2.0],
-        },
-        Checkpoint {
-            at: p(-6.2, 14.0, 2.3),
-            half: [2.1, 2.2],
-        },
-    ]
-}
-
-/// Where marble `i` of `players` starts: alone in the middle, or in rows of four.
-pub fn start(i: usize, players: usize) -> Vec3 {
-    let middle = checkpoints()[0].at + Vec3::Z * MARBLE_R;
-    if players <= 1 {
-        return middle;
+/// A checkpoint that is all of a deck.
+pub fn whole(deck: &Road) -> Checkpoint {
+    Checkpoint {
+        at: (deck.a + deck.b) / 2.0,
+        half: [(deck.b.x - deck.a.x) / 2.0, deck.width / 2.0],
     }
-    let (row, place) = ((i / 4) as f32, (i % 4) as f32);
-    let in_row = (players - i / 4 * 4).min(4) as f32;
-    middle + p(0.9 - row * 1.1, (place - (in_row - 1.0) / 2.0) * 1.2, 0.0)
 }
 
-/// The height below which a marble has fallen off, everywhere on the course.
-pub fn fallen(at: Vec3) -> bool {
-    // The course drops as it goes, so "off" is measured from the lowest road near the marble:
-    // the two halves of the course are 14 m apart along y or 10 m along x.
-    let floor = if at.x > 8.0 {
-        5.0
-    } else if at.x > 2.0 && at.y < 7.0 {
-        6.0
-    } else if at.x > -3.2 {
-        if at.y < 7.0 {
-            8.0
-        } else {
-            3.0
+impl Course {
+    /// Where marble `i` of `players` starts: alone in the middle, or in rows of four.
+    pub fn start(&self, i: usize, players: usize) -> Vec3 {
+        let middle = self.checkpoints[0].at + Vec3::Z * MARBLE_R;
+        if players <= 1 {
+            return middle;
         }
-    } else if at.y < 9.0 && at.y > -3.0 {
-        1.5
-    } else {
-        2.3
-    };
-    at.z < floor - 2.5
+        let (row, place) = ((i / 4) as f32, (i % 4) as f32);
+        let in_row = (players - i / 4 * 4).min(4) as f32;
+        middle + p(0.9 - row * 1.1, (place - (in_row - 1.0) / 2.0) * 1.2, 0.0)
+    }
+
+    /// Whether a marble here has fallen off: well below every road it is near.
+    pub fn fallen(&self, at: Vec3) -> bool {
+        const NEAR: f32 = 4.5;
+        let flat = at.truncate();
+        let (mut near, mut low) = ((f32::MAX, 0.0), f32::MAX);
+        for road in &self.roads {
+            let top = road.nearest(flat);
+            let far = top.truncate().distance(flat);
+            if far < near.0 {
+                near = (far, top.z);
+            }
+            if far < NEAR {
+                low = low.min(top.z);
+            }
+        }
+        at.z < low.min(near.1) - 2.5
+    }
+
+    /// The road a marble whose middle is `at` stands on.
+    pub fn under(&self, at: Vec3) -> Option<&Road> {
+        self.roads.iter().find(|road| {
+            let top = road.nearest(at.truncate());
+            top.truncate().distance(at.truncate()) < 0.01 && (at.z - MARBLE_R - top.z).abs() < 0.12
+        })
+    }
 }

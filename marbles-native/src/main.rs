@@ -36,7 +36,7 @@ fn main() -> Result<(), ShellError> {
         .with_redraw_policy(RedrawPolicy::Continuous)
         .with_device_label("marbles");
     let state = State::share();
-    state.borrow_mut().site = Some(Site {
+    state.borrow_mut().invite(Site {
         origin: std::env::var("MARBLES_SITE").unwrap_or_else(|_| SITE.to_string()),
         path: PAGE.to_string(),
     });

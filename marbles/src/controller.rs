@@ -12,7 +12,7 @@ use glam::{Quat, Vec2, Vec3};
 use crate::hands::{Finger, Hands, Steer};
 use crate::hud::{self, unit, Button, GOLD, PAPER};
 use crate::pad::Shown;
-use crate::run::{Action, Mode, Sound, Stage, Word, HZ};
+use crate::run::{Action, Sound, Stage, Word, HZ};
 use crate::signs::{self, Frame, Line, Signs, Stand};
 use crate::wire::{Face, ToGame, ToPad};
 
@@ -45,6 +45,8 @@ pub struct Controller {
     /// The marble in the dish, as swiping has spun it.
     spin: Quat,
     foreign: bool,
+    /// Whether the board of games is up on this phone, and for how long it has been.
+    picking: Option<f32>,
 }
 
 impl Controller {
@@ -66,6 +68,7 @@ impl Controller {
             ask_age: 0.0,
             spin: Quat::IDENTITY,
             foreign: false,
+            picking: None,
         })
     }
 
@@ -88,6 +91,11 @@ impl Controller {
         self.face_age += dt;
         self.fall_age += dt;
         self.ask_age += dt;
+        // The game began without this phone: its board is no use now.
+        self.picking = self
+            .picking
+            .filter(|_| self.is_between())
+            .map(|age| age + dt);
         if let Some(word) = &mut self.word {
             word.age += dt;
             if word.age >= word.life {
@@ -100,6 +108,9 @@ impl Controller {
                 Some(ToPad::Face(f)) => {
                     if f.falling && !self.face.falling {
                         self.fall_age = 0.0;
+                    }
+                    if self.face.falling && !f.falling {
+                        self.hands.level();
                     }
                     if f.run != self.face.run {
                         // Level is however the phone is held as each run begins.
@@ -115,6 +126,8 @@ impl Controller {
         }
         self.hands.dome = Some(crate::pad::dome(size));
         self.hand = match (self.picked, self.held) {
+            // A thumb on the board steers nothing.
+            (true, None) if self.picking.is_some() => (Vec2::ZERO, false),
             (true, Some(held)) => held,
             (true, None) => self.hands.read(fingers, tilt, size, dt.min(0.1)),
             (false, _) => (Vec2::ZERO, false),
@@ -146,7 +159,14 @@ impl Controller {
             Action::Go => {
                 self.pad.say(&ToGame::Go.bytes());
             }
+            Action::Games => {
+                self.picking = match self.picking {
+                    Some(_) => None,
+                    None => Some(0.0),
+                };
+            }
             Action::Mode(mode) => {
+                self.picking = None;
                 self.pad.say(&ToGame::Mode(mode).bytes());
             }
             _ => {}
@@ -181,6 +201,9 @@ impl Controller {
                 ),
             ];
         }
+        if self.picking.is_some() {
+            return crate::picker::buttons(size);
+        }
         let small = Vec2::new(92.0, 40.0) * u;
         let y = size.y - small.y - 12.0 * u;
         let mut out = vec![Button {
@@ -197,10 +220,16 @@ impl Controller {
         }
         if self.is_between() {
             let wide = (size.x - 2.0 * small.x - 48.0 * u).min(150.0 * u);
+            // Held sideways, the player's plaque has the middle.
+            let x = match size.x > size.y {
+                true => small.x + 20.0 * u,
+                false => (size.x - wide) / 2.0,
+            };
+            let wide = if size.x > size.y { small.x } else { wide };
             out.push(Button {
-                at: Vec2::new((size.x - wide) / 2.0, y),
+                at: Vec2::new(x, y),
                 size: Vec2::new(wide, small.y),
-                action: Action::Mode(self.face.mode.other()),
+                action: Action::Games,
             });
         }
         out
@@ -246,7 +275,7 @@ impl Controller {
             word: self.word.as_ref(),
             place: self.face.place,
             score: self.face.score,
-            clock: (self.face.mode == Mode::Race
+            clock: (self.face.mode.is_race()
                 && self.face.stage != Stage::Lobby
                 && self.face.playing)
                 .then_some(self.face.clock + on),
@@ -264,6 +293,18 @@ impl Controller {
     pub fn over(&self, signs: &Signs, size: Vec2) -> Overlay {
         let f = Frame { size };
         let mut parts: Vec<Part> = Vec::new();
+        let camera = Overlay::facing(f.wide(), size.x / size.y.max(1.0), 0.0);
+        if let (true, Some(age)) = (self.picked, self.picking) {
+            crate::picker::over(
+                signs,
+                &mut parts,
+                size,
+                self.face.mode,
+                age,
+                size.y > size.x,
+            );
+            return Overlay { camera, parts };
+        }
         for (i, b) in self.buttons(size).iter().enumerate() {
             let (text, tint) = match b.action {
                 Action::Pick(steer) => (steer.name(), signs::steer_tint(steer)),
@@ -271,7 +312,7 @@ impl Controller {
                     ("AGAIN", signs::RED)
                 }
                 Action::Go if self.face.stage == Stage::Done => ("AGAIN", signs::GOLD),
-                Action::Mode(m) => (m.name(), signs::CREAM),
+                Action::Games => ("GAMES", signs::CREAM),
                 Action::Go => ("START", signs::GOLD),
                 _ => (self.hands.steer.name(), signs::steer_tint(self.hands.steer)),
             };
@@ -307,10 +348,7 @@ impl Controller {
             };
             signs.write(&mut parts, text, &line, |_| Stand::STILL);
         }
-        Overlay {
-            camera: Overlay::facing(f.wide(), size.x / size.y.max(1.0), 0.0),
-            parts,
-        }
+        Overlay { camera, parts }
     }
 
     /// The small print.
@@ -335,6 +373,9 @@ impl Controller {
             };
             hud::banner(ctx, what, cx, y, fit(19.0, 18.0), color);
             return;
+        }
+        if self.picking.is_some() {
+            return crate::picker::print(ctx, size);
         }
         // Clear of the dish and the dome: between them, or on an upright phone over the plaque.
         let y = if size.x > size.y {

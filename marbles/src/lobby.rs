@@ -7,11 +7,11 @@ use gfg_toy::{upright, Overlay, Toy};
 use glam::{Quat, Vec2};
 
 use crate::arena_look;
-use crate::course;
 use crate::hud::{self, unit, Button, INK, PAPER};
 use crate::look;
+use crate::mode::Mode;
 use crate::party::Party;
-use crate::run::{Action, Mode, Session};
+use crate::run::{Action, Session};
 use crate::signs::{self, Frame, Line, Stand};
 
 /// The square the code is on: a share of the screen on the left, or low on an upright one.
@@ -24,11 +24,14 @@ fn square(size: Vec2) -> (Vec2, f32) {
         )
     } else {
         let side = (size.x * 0.62).min(size.y * 0.36);
-        (Vec2::new((size.x - side) / 2.0, size.y * 0.11), side)
+        (Vec2::new((size.x - side) / 2.0, size.y * 0.15), side)
     }
 }
 
 pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
+    if session.picking {
+        return crate::picker::buttons(size);
+    }
     let u = unit(size);
     let small = Vec2::new(78.0, 34.0) * u;
     let mut out = vec![Button {
@@ -40,14 +43,15 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
     out.push(Button {
         at: out[0].at - Vec2::X * (other.x + 8.0 * u),
         size: other,
-        action: Action::Mode(session.mode.other()),
+        action: Action::Games,
     });
     if !session.seats.is_empty() {
         let big = Vec2::new(200.0, 62.0) * u;
         let at = if size.x > size.y {
             Vec2::new(size.x * 0.73 - big.x / 2.0, size.y * 0.10)
         } else {
-            Vec2::new((size.x - big.x) / 2.0, size.y * 0.52)
+            let (at, side) = square(size);
+            Vec2::new((size.x - big.x) / 2.0, at.y + side * 1.34)
         };
         out.push(Button {
             at,
@@ -59,7 +63,7 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
 }
 
 pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
-    let start = course::start(0, 1);
+    let start = session.mode.map().course().start(0, 1);
     // The start sits clear of the code.
     let aside = if size.x > size.y {
         Vec2::new(-2.9, 0.4)
@@ -68,18 +72,31 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
     };
     let focus = start + look::to_world(aside).extend(0.0);
     let mut toy = match session.mode {
-        Mode::Race => look::scene(session, set, focus, size, 1.0),
+        Mode::Race(_) => look::scene(session, set, focus, size, 1.0 - hud::dim(session)),
         Mode::Knockout => {
             let aside = if size.x > size.y {
                 Vec2::new(-0.95, 0.0)
             } else {
                 Vec2::new(0.0, -0.9)
             };
-            arena_look::toy(session, set, size, aside, 1.0)
+            arena_look::toy(session, set, size, aside, 1.0 - hud::dim(session))
         }
     };
     let f = Frame { size };
     let mut parts = Vec::new();
+    let camera = Overlay::facing(f.wide(), size.x / size.y.max(1.0), 0.0);
+    if session.picking {
+        crate::picker::over(
+            &set.signs,
+            &mut parts,
+            size,
+            session.mode,
+            session.stage_age,
+            true,
+        );
+        toy.overlay = Some(Overlay { camera, parts });
+        return toy;
+    }
     let (at, side) = square(size);
     let card = Button {
         at: at - Vec2::splat(side * 0.09),
@@ -101,6 +118,20 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
         turn: Quat::from_rotation_y(0.16 * (now * 1.7 + i as f32 * 0.6).sin()),
         ..Stand::STILL
     };
+    let name = session.mode.name();
+    let over = Vec2::new(
+        size.x * if size.x > size.y { 0.73 } else { 0.5 },
+        size.y - 74.0 * unit(size),
+    );
+    let l = line(
+        name,
+        over,
+        30.0 * unit(size),
+        size.x * 0.4,
+        signs::GOLD,
+        signs::PLUM,
+    );
+    set.signs.write(&mut parts, name, &l, still);
     let title = "SCAN TO PLAY";
     let over = at + Vec2::new(side / 2.0, side * 1.17);
     let l = line(
@@ -116,7 +147,7 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
         let go = b.action == Action::Go;
         let (text, tint) = match b.action {
             Action::Go => ("START", signs::GOLD),
-            Action::Mode(m) => (m.name(), signs::RED),
+            Action::Games => ("ALL GAMES", signs::RED),
             _ => ("MENU", signs::TEAL),
         };
         let beat = 1.0 + f32::from(go) * 0.03 * (now * 4.0).sin();
@@ -127,15 +158,15 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
         let l = line(text, middle, high, b.size.x * 0.84, tint, back);
         set.signs.write(&mut parts, text, &l, |_| Stand::STILL);
     }
-    toy.overlay = Some(Overlay {
-        camera: Overlay::facing(f.wide(), size.x / size.y.max(1.0), 0.0),
-        parts,
-    });
+    toy.overlay = Some(Overlay { camera, parts });
     toy
 }
 
 /// The code itself, and the small print.
 pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2) {
+    if session.picking {
+        return crate::picker::print(ctx, size);
+    }
     let u = unit(size);
     let (at, side) = square(size);
     let middle = at + Vec2::splat(side / 2.0);
@@ -191,7 +222,7 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
         ),
         1 => (
             match session.mode {
-                Mode::Race => "1 player in. START to race the clock",
+                Mode::Race(_) => "1 player in. START to race the clock",
                 Mode::Knockout => "1 player in. START to play three bots",
             }
             .to_string(),
@@ -205,6 +236,6 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
     if size.x > size.y {
         hud::banner(ctx, &what, side_x, y, 16.0 * u, PAPER);
     } else {
-        hud::banner(ctx, &what, side_x, size.y * 0.05, 14.0 * u, PAPER);
+        hud::banner(ctx, &what, side_x, below - 24.0 * u, 14.0 * u, PAPER);
     }
 }

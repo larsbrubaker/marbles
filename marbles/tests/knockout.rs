@@ -7,7 +7,8 @@ use marbles::course::MARBLE_R;
 use marbles::gremlin::{Trick, SLICK};
 use marbles::hands::Steer;
 use marbles::knockout::{FIRST_TO, LAST};
-use marbles::run::{Action, Mode, Session, Stage};
+use marbles::mode::Mode;
+use marbles::run::{Action, Session, Stage};
 use marbles::sim::{Command, Event, Sim, HZ};
 
 fn bots(sim: &Sim) -> Vec<Command> {

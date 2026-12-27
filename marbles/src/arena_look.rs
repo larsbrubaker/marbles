@@ -8,8 +8,9 @@ use gfg_toy::{ease, Ball, Material, Mesh, MeshId, Overlay, Part, Toy, ToyRendere
 use glam::{Mat4, Quat, Vec2, Vec3};
 
 use crate::arena::{self, Tile, THICK, TOP, WARNING};
+use crate::course_look::turned_peg;
 use crate::gremlin::SLICK;
-use crate::look::{self, paint, turned_peg, wood, FLOOR, FOV, FROM, RED, TEAL, YELLOW};
+use crate::look::{self, paint, wood, FLOOR, FOV, FROM, RED, TEAL, YELLOW};
 use crate::run::{Session, Spark, Stage, HZ, SPARK};
 use crate::signs::{CREAM, GOLD};
 use crate::sim::Sim;
@@ -89,6 +90,21 @@ impl ArenaSet {
             eyes: renderer.add(eyes()),
             grease: renderer.add(grease()),
         }
+    }
+
+    pub fn meshes(&self) -> Vec<MeshId> {
+        let own = [
+            self.middle,
+            self.going,
+            self.post,
+            self.stand,
+            self.gremlin,
+            self.eyes,
+            self.grease,
+        ];
+        own.into_iter()
+            .chain(self.tiles.into_iter().flatten())
+            .collect()
     }
 
     fn of(&self, t: Tile) -> MeshId {
@@ -225,7 +241,7 @@ fn grease() -> Mesh {
 }
 
 /// Little stars thrown up where two marbles met, more and faster the harder they did.
-fn burst(parts: &mut Vec<Part>, star: MeshId, spark: &Spark) {
+pub(crate) fn burst(parts: &mut Vec<Part>, star: MeshId, spark: &Spark) {
     let hard = (spark.speed / 8.0).min(1.0);
     let many = 6 + (10.0 * hard) as usize;
     let t = spark.age;
@@ -295,8 +311,11 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2, aside: Vec2, dim: f32
         near: 1.0,
         far: distance + 60.0,
     });
-    let mut parts = set.arena.parts(&session.sim);
-    set.arena.mischief(session, set.signs.hoop, &mut parts);
+    let mut parts = Vec::new();
+    if let Some(arena) = set.arena() {
+        parts = arena.parts(&session.sim);
+        arena.mischief(session, set.signs.hoop, &mut parts);
+    }
     for spark in &session.sparks {
         burst(&mut parts, set.signs.star, spark);
     }

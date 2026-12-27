@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 
 use agg_gui::event::Key;
 use marbles::controller::Controller;
+use marbles::course::Map;
 use marbles::hands::Steer;
-use marbles::run::{Action, Mode, Session, Stage};
+use marbles::mode::Mode;
+use marbles::run::{Action, Session, Stage};
 use marbles::view::{Shared, Site, State};
 use tungstenite::handshake::server::{Request, Response};
 use tungstenite::{Error, Message, WebSocket};
@@ -147,7 +149,7 @@ fn colors(tv: &Shared) -> Vec<usize> {
 fn table() -> (Table, String) {
     let site = relay();
     let tv = State::share();
-    tv.borrow_mut().site = Some(Site {
+    tv.borrow_mut().invite(Site {
         origin: site.clone(),
         path: "/play/marbles/".into(),
     });
@@ -210,7 +212,7 @@ fn phones_join_steer_their_own_marbles_and_may_leave() {
     assert_eq!(tv.borrow().session.stage, Stage::Play);
     assert!(tv.borrow().session.sim.state(1).started.is_some());
     assert_eq!(colors(&tv), [0, 1]);
-    let ring = marbles::course::RING;
+    let ring = Map::Timber.course().ring;
     let v = -glam::Vec3::Y * 3.0;
     tv.borrow_mut().session.place(0, ring - v * 0.3, v);
     table.until("the end", |t| t.tv.borrow().session.stage == Stage::Done);
@@ -272,7 +274,7 @@ fn one_phone_plays_alone_and_may_start_over_or_change_the_game() {
     table.until("the clock again", running);
     up(&table.phones[0], false);
     let v = -glam::Vec3::Y * 3.0;
-    let ring = marbles::course::RING;
+    let ring = Map::Timber.course().ring;
     tv.borrow_mut().session.place(0, ring - v * 0.3, v);
     table.until("the finish", |t| stage(t) == Stage::Done);
     let tally = *tv.borrow().session.own_tally();
@@ -304,7 +306,7 @@ fn one_phone_plays_alone_and_may_start_over_or_change_the_game() {
     // Someone who comes now, in a bot's colour, neither steers that bot nor stops the match.
     table.join(&site);
     act(&table, 1, Action::Go);
-    act(&table, 1, Action::Mode(Mode::Race));
+    act(&table, 1, Action::Mode(Mode::default()));
     let start = tv.borrow().session.sim.state(0).tick;
     table.until("a while of it", |t| {
         t.tv.borrow().session.sim.state(0).tick > start + 90
@@ -325,7 +327,7 @@ fn one_phone_plays_alone_and_may_start_over_or_change_the_game() {
 
 #[test]
 fn everyone_who_joins_a_lobby_has_room() {
-    for mode in [Mode::Race, Mode::Knockout] {
+    for mode in Mode::ALL {
         let mut s = Session::new();
         s.act(Action::Mode(mode));
         s.act(Action::Together);
@@ -339,4 +341,17 @@ fn everyone_who_joins_a_lobby_has_room() {
             }
         }
     }
+}
+
+#[test]
+fn only_a_screen_phones_can_join_offers_them() {
+    let state = State::share();
+    let offered = |state: &Shared| state.borrow().offers(Action::Together);
+    // A phone's own menu.
+    assert!(!offered(&state));
+    state.borrow_mut().invite(Site {
+        origin: "https://site".into(),
+        path: "/play/marbles/".into(),
+    });
+    assert!(offered(&state));
 }

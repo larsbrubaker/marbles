@@ -2,7 +2,8 @@
 //! for being the last one rolling, and first to ten with nobody level wins. Everyone shares one
 //! picture. One player alone gets three bots to play with.
 
-use crate::run::{Hit, Mode, Session, Sound, Stage, Word, COUNT, HZ};
+use crate::mode::Mode;
+use crate::run::{Hit, Session, Sound, Stage, Word, COUNT, HZ};
 use crate::sim::Sim;
 
 /// The points that win a match, and what the last marble rolling is worth.
@@ -71,6 +72,7 @@ impl Session {
 
     fn next_round(&mut self) {
         self.bout.round += 1;
+        self.hands.level();
         self.bout.over = None;
         self.sim = Sim::arena(self.seats.len(), Some(self.bout.round));
         self.rest_marbles();

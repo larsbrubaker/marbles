@@ -12,8 +12,8 @@ use glam::Vec3;
 
 use crate::arena::{self, Tile};
 use crate::gremlin::Mischief;
+use crate::physics::{add_post, bv, wood};
 use crate::roads::TOUCHING;
-use crate::sim::{add_post, bv, wood};
 
 #[derive(Clone)]
 pub(crate) struct Floor {

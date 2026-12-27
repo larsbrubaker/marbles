@@ -14,7 +14,8 @@ use gfg_scene::Camera;
 use glam::{Vec2, Vec3};
 use marbles::controller::Controller;
 use marbles::hands::Steer;
-use marbles::run::{Action, Mode, Session, Stage};
+use marbles::mode::Mode;
+use marbles::run::{Action, Session, Stage};
 use marbles::sim::{Saved, HZ};
 use marbles::view::{RollView, Screen, Shared, Site, State};
 use serde_json::{json, Value};
@@ -133,10 +134,10 @@ impl Game {
             "new_game" => {
                 let players = whole(v, "players").unwrap_or(1).clamp(1, 8);
                 let mut session = Session::with(players);
-                match text(v, "mode").as_str() {
-                    "" | "race" => {}
-                    "knockout" => session.act(Action::Mode(Mode::Knockout)),
-                    other => return Err(format!("no mode {other:?}: race or knockout")),
+                let mode = text(v, "mode").to_uppercase();
+                if !mode.is_empty() {
+                    let found = Mode::ALL.into_iter().find(|m| m.name() == mode);
+                    session.act(Action::Mode(found.ok_or(format!("no game {mode:?}"))?));
                 }
                 if v.get("menu").and_then(Value::as_bool) != Some(true) {
                     session.act(Action::Pick(Steer::Stick));
@@ -272,7 +273,7 @@ impl Game {
         self.phones.clear();
         let mut state = self.state.borrow_mut();
         state.act(Action::Menu);
-        state.site = Some(Site {
+        state.invite(Site {
             origin: origin.clone(),
             path: "/play/marbles/".into(),
         });

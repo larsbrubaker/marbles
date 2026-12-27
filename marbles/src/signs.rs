@@ -20,7 +20,8 @@ use crate::hands::{Hands, Steer};
 use crate::hud;
 use crate::knockout::NAMES;
 use crate::look::color;
-use crate::run::{time, Action, Mode, Seat, Session, Stage, Word};
+use crate::mode::Mode;
+use crate::run::{time, Action, Seat, Session, Stage, Word};
 
 const HIGH: f32 = 10.0;
 const CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:!";
@@ -36,6 +37,8 @@ pub const PLUM: u32 = 0x3A1030;
 const CARD: Vec2 = Vec2::new(5.0, 2.48);
 const BAR: Vec2 = Vec2::new(7.6, 1.86);
 const SMALL: Vec2 = Vec2::new(2.4, 1.05);
+/// One of the picker's.
+const GAME: Vec2 = Vec2::new(5.6, 2.15);
 const SQUARE: Vec2 = Vec2::new(6.0, 6.0);
 
 struct Glyph {
@@ -56,7 +59,7 @@ struct Tile {
 pub struct Signs {
     glyphs: HashMap<char, Glyph>,
     pub star: MeshId,
-    tiles: [Tile; 4],
+    tiles: [Tile; 5],
     pub ring: MeshId,
     /// The same ring in lacquer, to be any colour.
     pub hoop: MeshId,
@@ -185,7 +188,7 @@ impl Signs {
         Signs {
             glyphs,
             star: renderer.add(cut),
-            tiles: [CARD, BAR, SMALL, SQUARE].map(|own| Tile {
+            tiles: [CARD, BAR, SMALL, GAME, SQUARE].map(|own| Tile {
                 own,
                 frame: renderer.add(frame(own.x, own.y)),
                 maple: renderer.add(inset(own.x, own.y)),
@@ -511,6 +514,10 @@ fn buttons(
     still: &dyn Fn(usize) -> Stand,
 ) {
     let size = f.size;
+    if session.picking {
+        let age = session.stage_age;
+        return crate::picker::over(signs, parts, size, session.mode, age, true);
+    }
     let u = f.unit() * hud::unit(size);
     let age = session.stage_age;
     let line = |at: Vec3, size: f32, face: u32, back: u32| Line {
@@ -561,13 +568,13 @@ fn buttons(
                     Stand::STILL
                 });
             }
-            Action::Together | Action::Mode(_) => {
+            Action::Together | Action::Games => {
                 let grow = ease::pop((age - 0.7) / 0.5);
                 if grow < 0.01 {
                     continue;
                 }
                 let (text, tint) = match b.action {
-                    Action::Mode(m) => (m.name(), CREAM),
+                    Action::Games => ("ALL GAMES", CREAM),
                     _ => ("USE PHONES", GOLD),
                 };
                 signs.tile(parts, b, f, tint, Quat::IDENTITY, grow);
@@ -577,16 +584,16 @@ fn buttons(
                 let at = f.toward(middle - Vec3::Z * big * 0.36, 0.1);
                 signs.write(parts, text, &line(at, big, tint, PLUM), still);
             }
-            Action::Measure | Action::Go => {}
+            Action::Measure | Action::Go | Action::Mode(_) => {}
         }
     }
     if session.stage == Stage::Choose {
         let top = f.at(Vec2::new(0.0, hud::cards_top(size, Stage::Choose))).z;
-        let title = 0.98f32.min(f.wide() * 0.9 / signs.wide(session.mode.title()) / 1.9) * 1.9;
+        let title = 0.98f32.min(f.wide() * 0.9 / signs.wide(session.mode.name()) / 1.9) * 1.9;
         let at = Vec3::new(0.0, 0.0, top + 44.0 * u);
         signs.write(
             parts,
-            session.mode.title(),
+            session.mode.name(),
             &line(at, title, GOLD, PLUM),
             |i| arrive(i, age, 1e9),
         );

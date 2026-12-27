@@ -4,11 +4,12 @@
 
 Glass marbles on toy-box courses, after Marble Madness. Two games so far:
 
-- **Race** down Timber Run: a safe road and a plank, a swinging hammer, a rope bridge and a finish
-  arch. Alone against the clock, or up to eight against each other.
+- **Race**, alone against the clock or up to eight against each other, on five courses, each a
+  world with one rule and with a safe and a bold way round: Timber Run (wood grips), Tin Works (the
+  floor moves), Flipper Alley (everything bounces you), Glasshouse (glass slides) and Jelly Pier
+  (jelly throws you).
 - **Knockout**, up to eight in one arena whose floor falls away: a point for each marble you knock
-  off, two for being the last one rolling, first to ten. Whoever
-  falls comes back as a gremlin over the arena, with a bump, a pot of grease and a tile to drop, and
+  off, two for being the last one rolling, first to ten. Whoever falls comes back as a gremlin over the arena, with a bump, a pot of grease and a tile to drop, and
   still scores. Alone, you play three bots.
 
 Steer on the phone or desktop you play on, or put the game on a big screen and use phones as the

@@ -7,7 +7,8 @@ use glam::Vec2;
 
 use crate::hands::Steer;
 use crate::knockout::{FIRST_TO, NAMES};
-use crate::run::{time, Action, Mode, Session, Stage};
+use crate::mode::Mode;
+use crate::run::{time, Action, Session, Stage};
 
 pub(crate) const INK: Color = Color::rgba(0.07, 0.09, 0.15, 1.0);
 pub(crate) const PAPER: Color = Color::rgba(0.97, 0.98, 1.0, 1.0);
@@ -80,6 +81,9 @@ pub(crate) fn cards_top(size: Vec2, stage: Stage) -> f32 {
 }
 
 pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
+    if session.picking {
+        return crate::picker::buttons(size);
+    }
     let u = unit(size);
     let small = Vec2::new(78.0 * u, 34.0 * u);
     let corner = |x: f32, action| Button {
@@ -95,10 +99,9 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
         Stage::Choose => {
             let mut out = cards(size, cards_top(size, Stage::Choose)).to_vec();
             let low = out[2].at.y;
-            // The other game and the phones: side by side, or one under the other on a tall screen.
+            // The other games and the phones: side by side, or one under the other on a tall screen.
             let big = Vec2::new(250.0 * u, 54.0 * u);
             let (gap, y) = (14.0 * u, low - big.y - 16.0 * u);
-            let other = Action::Mode(session.mode.other());
             let (left, right) = if size.x > size.y {
                 let x = size.x / 2.0;
                 (
@@ -109,7 +112,12 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
                 let x = (size.x - big.x) / 2.0;
                 (Vec2::new(x, y), Vec2::new(x, y - big.y - 30.0 * u))
             };
-            for (at, action) in [(left, other), (right, Action::Together)] {
+            let mut under = vec![(left, Action::Games), (right, Action::Together)];
+            if !session.phones {
+                let alone = Vec2::new((size.x - big.x) / 2.0, y);
+                under = vec![(alone, Action::Games)];
+            }
+            for (at, action) in under {
                 out.push(Button {
                     at,
                     size: big,
@@ -138,6 +146,13 @@ pub(crate) fn text(ctx: &mut dyn DrawCtx, s: &str, cx: f32, y: f32, size: f32, c
     let w = ctx.measure_text(s).map_or(0.0, |m| m.width);
     ctx.set_fill_color(color);
     ctx.fill_text(s, f64::from(cx) - w / 2.0, f64::from(y));
+}
+
+/// How big `s` is written to be `size` or fit `wide`, whichever is smaller.
+pub(crate) fn fit(ctx: &mut dyn DrawCtx, s: &str, size: f32, wide: f32) -> f32 {
+    ctx.set_font_size(f64::from(size));
+    let w = ctx.measure_text(s).map_or(0.0, |m| m.width as f32);
+    size * (wide / w.max(1.0)).min(1.0)
 }
 
 /// Text that reads over anything.
@@ -194,8 +209,10 @@ fn card_print(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
 }
 
 /// The small print over a player's own screen. The solid things, words and buttons, are `signs`'.
-/// `together`: phones have somewhere to join from, so the menu offers it.
-pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2, together: bool) {
+pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
+    if session.picking {
+        return crate::picker::print(ctx, size);
+    }
     let u = unit(size);
     let cx = size.x / 2.0;
     match session.stage {
@@ -203,19 +220,13 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2, together: bool
             card_print(ctx, session, size);
             let top = cards_top(size, Stage::Choose);
             let alpha = shown(session.stage_age, 0.9);
-            banner(
-                ctx,
-                "Pick how you steer",
-                cx,
-                top + 16.0 * u,
-                16.0 * u,
-                faded(PAPER, alpha),
-            );
+            let how = format!("{}. Pick how you steer", session.mode.rule());
+            let big = fit(ctx, &how, 16.0 * u, size.x * 0.94);
+            banner(ctx, &how, cx, top + 16.0 * u, big, faded(PAPER, alpha));
             for b in buttons(session, size) {
                 let how = match b.action {
-                    Action::Together if together => "Steer with your phone, alone or together",
-                    Action::Mode(Mode::Knockout) => "Shove everyone else off",
-                    Action::Mode(Mode::Race) => "Down the course, against the clock",
+                    Action::Together => "Steer with your phone, alone or together",
+                    Action::Games => "Five courses and Knockout",
                     _ => "",
                 };
                 let (x, y) = (b.at.x + b.size.x / 2.0, b.at.y - 15.0 * u);
@@ -276,6 +287,7 @@ pub fn draw(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2, together: bool
 /// brightest thing there.
 pub fn dim(session: &Session) -> f32 {
     match session.stage {
+        _ if session.picking => 0.5 * shown(session.stage_age, 0.0),
         Stage::Play | Stage::Lobby => 0.0,
         _ => 0.35 * shown(session.stage_age, 0.0),
     }

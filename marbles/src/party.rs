@@ -6,7 +6,8 @@ use gfg_pad::qr::QrCode;
 use gfg_pad::{Heard, Host, State, SEATS};
 use glam::Vec2;
 
-use crate::run::{Action, Hit, Mode, Seat, Session, Stage, WIND_LAMPS};
+use crate::mode::Mode;
+use crate::run::{Action, Hit, Seat, Session, Stage, WIND_LAMPS};
 use crate::wire::{self, Face, ToGame, ToPad};
 
 /// Seconds without a word from a phone before its hand counts as open: phones say something

@@ -11,11 +11,12 @@ use glam::{Vec2, Vec3};
 use crate::arena;
 use crate::bench::{self, Cost};
 use crate::bot;
-use crate::course::MARBLE_R;
+use crate::course::{Map, MARBLE_R};
 use crate::gremlin::{Gremlin, Trick, REST};
 use crate::hands::{Finger, Hands, Steer};
 use crate::knockout::Bout;
 use crate::look;
+use crate::mode::Mode;
 pub use crate::sim::HZ;
 use crate::sim::{Command, Event, Pose, Saved, Sim, WIND_UP};
 
@@ -40,40 +41,6 @@ pub struct Spark {
     pub age: f32,
 }
 
-/// What is being played.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Mode {
-    /// Down Timber Run, against the clock or each other.
-    #[default]
-    Race,
-    /// Shoving each other off an arena that falls away (`knockout`).
-    Knockout,
-}
-
-impl Mode {
-    pub fn title(self) -> &'static str {
-        match self {
-            Mode::Race => "TIMBER RUN",
-            Mode::Knockout => "KNOCKOUT",
-        }
-    }
-
-    /// What a button that picks it says.
-    pub fn name(self) -> &'static str {
-        match self {
-            Mode::Race => "RACE",
-            Mode::Knockout => "KNOCKOUT",
-        }
-    }
-
-    pub fn other(self) -> Mode {
-        match self {
-            Mode::Race => Mode::Knockout,
-            Mode::Knockout => Mode::Race,
-        }
-    }
-}
-
 /// What a button on the screen does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -88,6 +55,8 @@ pub enum Action {
     Go,
     /// Play this instead.
     Mode(Mode),
+    /// Open the board of every game, or shut it (`picker`).
+    Games,
 }
 
 /// How one way of steering has done.
@@ -152,8 +121,9 @@ pub struct Session {
     pub sparks: Vec<Spark>,
     pub hands: Hands,
     pub sim: Sim,
-    /// One for each way of steering here, and the last for a phone's, whichever way it steers.
-    pub tally: [Tally; 4],
+    /// By course: one for each way of steering here, and the last for a phone's, whichever way it
+    /// steers.
+    pub tally: [[Tally; 4]; Map::ALL.len()],
     pub cost: Option<Cost>,
     /// Seconds a frame has been taking lately, as this device really draws them.
     pub frame: f32,
@@ -163,6 +133,8 @@ pub struct Session {
     pub seats: Vec<Seat>,
     /// Whether phones play, rather than this device's own hands.
     pub party: bool,
+    /// Whether phones can join this screen: it is one people share, and has a site to join from.
+    pub phones: bool,
     /// A camera to use in place of every seat's own, for looking at the art.
     pub eye: Option<gfg_scene::Camera>,
     /// Seconds this session has run, and this stage: what everything that sways goes by.
@@ -170,8 +142,11 @@ pub struct Session {
     pub stage_age: f32,
     /// Seconds until a race may start: 0 for one player, who starts when they like.
     pub(crate) count: f32,
+    /// Whether the board of games is up.
+    pub picking: bool,
     ticks: FixedTicks,
-    hammer: [Pose; 2],
+    /// The course's toys one tick ago and now.
+    toys: [Vec<Pose>; 2],
 }
 
 /// One player.
@@ -230,12 +205,12 @@ impl Session {
         let sim = Sim::with(players);
         Session {
             stage: Stage::Choose,
-            mode: Mode::Race,
+            mode: Mode::default(),
             bout: Bout::default(),
             run: 0,
             sparks: Vec::new(),
             hands: Hands::new(Steer::Stick),
-            tally: [Tally::default(); 4],
+            tally: Default::default(),
             cost: None,
             frame: 1.0 / 60.0,
             best_yet: false,
@@ -243,12 +218,14 @@ impl Session {
                 .map(|i| Seat::new(i, sim.marble(i)))
                 .collect(),
             party: false,
+            phones: false,
             eye: None,
             seconds: 0.0,
             stage_age: 0.0,
             count: 0.0,
             ticks: FixedTicks::new(1.0 / f64::from(HZ), 6),
-            hammer: [sim.hammer(); 2],
+            picking: false,
+            toys: [sim.toys(), sim.toys()],
             sim,
         }
     }
@@ -279,12 +256,17 @@ impl Session {
                     false => Stage::Choose,
                 });
             }
+            Action::Games => {
+                self.picking = !self.picking;
+                self.stage_age = 0.0;
+            }
             Action::Measure => self.cost = Some(bench::measure()),
         }
     }
 
     fn begin(&mut self, stage: Stage) {
         self.stage = stage;
+        self.picking = false;
         self.run = self.run.wrapping_add(1);
         self.stage_age = 0.0;
         self.count = 0.0;
@@ -293,7 +275,7 @@ impl Session {
         let people = self.seats.iter().filter(|s| !s.bot);
         let colors: Vec<usize> = people.map(|s| s.color).collect();
         self.seat(&colors);
-        self.hammer = [self.sim.hammer(); 2];
+        self.toys = [self.sim.toys(), self.sim.toys()];
         if stage == Stage::Play && self.mode == Mode::Knockout {
             self.start_match();
         } else if stage == Stage::Play && self.seats.len() > 1 {
@@ -305,7 +287,7 @@ impl Session {
     /// Puts new marbles at the start, one of each of these colours.
     pub(crate) fn seat(&mut self, colors: &[usize]) {
         self.sim = match self.mode {
-            Mode::Race => Sim::with(colors.len()),
+            Mode::Race(map) => Sim::on(map, colors.len()),
             Mode::Knockout => Sim::arena(colors.len(), None),
         };
         self.seats = (colors.iter().enumerate())
@@ -338,7 +320,7 @@ impl Session {
 
     /// How the player alone here is doing, the way they steer.
     pub fn own_tally(&self) -> &Tally {
-        &self.tally[self.steering()]
+        &self.tally[self.mode.map() as usize][self.steering()]
     }
 
     fn steering(&self) -> usize {
@@ -399,7 +381,7 @@ impl Session {
     }
 
     pub fn tally(&self, steer: Steer) -> &Tally {
-        &self.tally[steer as usize]
+        &self.tally[self.mode.map() as usize][steer as usize]
     }
 
     /// A marble as it is now, between two ticks.
@@ -408,17 +390,19 @@ impl Session {
         from.toward(to, self.ticks.alpha() as f32)
     }
 
-    pub fn hammer(&self) -> Pose {
-        self.hammer[0].toward(self.hammer[1], self.ticks.alpha() as f32)
+    /// One of the course's toys, between two ticks.
+    pub fn toy(&self, i: usize) -> Pose {
+        let [from, to] = &self.toys;
+        from[i].toward(to[i], self.ticks.alpha() as f32)
     }
 
-    /// How far a burst is wound up, 0 to 1.
     /// The gremlin `who` has in hand: none once the round is won.
     pub fn gremlin(&self, who: usize) -> Option<&Gremlin> {
         let live = self.stage == Stage::Play && !self.bout.is_over();
         self.sim.gremlin(who).filter(|_| live)
     }
 
+    /// How far a burst is wound up, 0 to 1.
     pub fn wound(&self, who: usize) -> f32 {
         // A gremlin's button fills up as it rests.
         if let Some(g) = self.gremlin(who) {
@@ -464,7 +448,7 @@ impl Session {
         for seat in &mut self.seats {
             seat.marble[0] = seat.marble[1];
         }
-        self.hammer[0] = self.hammer[1];
+        self.toys[0] = self.toys[1].clone();
         self.look_on(1.0 / HZ as f32, &mut sound);
         sound
     }
@@ -483,7 +467,7 @@ impl Session {
             seat.word = None;
         }
         self.rest_marbles();
-        self.hammer = [self.sim.hammer(); 2];
+        self.toys = [self.sim.toys(), self.sim.toys()];
         true
     }
 
@@ -531,16 +515,17 @@ impl Session {
                 (false, _) => Command::default(),
             })
             .collect();
-        let race = self.stage == Stage::Play && self.mode == Mode::Race;
+        let race = self.stage == Stage::Play && self.mode.is_race();
         let waiting = race && self.is_solo() && self.sim.state(0).started.is_none();
         self.sim.step(&commands);
         if waiting && self.sim.state(0).started.is_some() {
-            self.tally[self.steering()].runs += 1;
+            self.tally[self.mode.map() as usize][self.steering()].runs += 1;
         }
         for (i, seat) in self.seats.iter_mut().enumerate() {
             seat.marble = [seat.marble[1], self.sim.marble(i)];
         }
-        self.hammer = [self.hammer[1], self.sim.hammer()];
+        let now = self.sim.toys();
+        self.toys[0] = std::mem::replace(&mut self.toys[1], now);
         for (who, event) in self.sim.take_events() {
             self.on_event(who, event, sound);
         }
@@ -612,6 +597,9 @@ impl Session {
                 // It moved in one step: nothing is drawn in between.
                 let m = &mut self.seats[who].marble;
                 m[0] = m[1];
+                if who == 0 {
+                    self.hands.level();
+                }
             }
             Event::Checkpoint(_) => {
                 sound.hits.push(Hit::Checkpoint);
@@ -639,6 +627,12 @@ impl Session {
                     });
                 }
             }
+            Event::Bumped(at) => {
+                sound.hits.push(Hit::Knock(0.9));
+                let (speed, age) = (5.0, 0.0);
+                self.sparks.push(Spark { at, speed, age });
+            }
+            Event::Bounced => sound.hits.push(Hit::Burst(0.4)),
             Event::Finish => {
                 sound.hits.push(Hit::Finish);
                 if self.seats.len() > 1 {
@@ -649,7 +643,8 @@ impl Session {
                     return;
                 }
                 let time = self.sim.state(0).clock();
-                let t = &mut self.tally[self.steering()];
+                let steering = self.steering();
+                let t = &mut self.tally[self.mode.map() as usize][steering];
                 t.finishes += 1;
                 self.best_yet = t.best.is_none_or(|b| time < b);
                 if self.best_yet {
@@ -708,6 +703,30 @@ mod tests {
         // Up the screen is away from the camera: +x and +y alike.
         let v = s.sim.velocity(0);
         assert!(v.x > 1.0 && (v.x - v.y).abs() < 0.05, "{v}");
+    }
+
+    #[test]
+    fn a_marble_put_back_finds_the_phone_level_however_it_is_held() {
+        let mut s = Session::new();
+        let size = Vec2::new(390.0, 780.0);
+        let hold = |s: &mut Session, lean: (f64, f64)| {
+            s.advance(1.0 / 60.0, &[], Some(lean), size);
+            s.seats[0].hand.0
+        };
+        s.act(Action::Pick(Steer::Tilt));
+        assert_eq!(hold(&mut s, (0.0, 40.0)), Vec2::ZERO);
+        assert!(hold(&mut s, (12.0, 30.0)).length() > 0.5);
+        // Off the edge, still leaning.
+        s.place(0, Vec3::new(13.0, 5.0, 6.0), Vec3::ZERO);
+        let mut ticks = 0;
+        while s.sim.state(0).falls == 0 || s.sim.state(0).falling() {
+            hold(&mut s, (12.0, 30.0));
+            ticks += 1;
+            assert!(ticks < 300, "it never came back");
+        }
+        assert_eq!(hold(&mut s, (12.0, 30.0)), Vec2::ZERO);
+        // And leaning from there steers.
+        assert!(hold(&mut s, (0.0, 30.0)).x < -0.5);
     }
 
     #[test]

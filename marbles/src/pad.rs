@@ -15,7 +15,8 @@ use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
 use crate::gremlin::Trick;
 use crate::look::{color, COLORS};
-use crate::run::{time, Mode, Session, Stage, Word};
+use crate::mode::Mode;
+use crate::run::{time, Session, Stage, Word};
 use crate::signs::{self, Line, Signs, Stand, CREAM, GOLD, PLUM, RED};
 
 const LAMPS: usize = 12;
@@ -58,7 +59,7 @@ pub fn of(session: &Session, who: usize) -> Shown<'_> {
         score: (session.mode == Mode::Knockout && session.stage == Stage::Play)
             .then(|| session.bout.scores.get(who).copied())
             .flatten(),
-        clock: (state.started.filter(|_| session.mode == Mode::Race)).map(|_| state.clock()),
+        clock: (state.started.filter(|_| session.mode.is_race())).map(|_| state.clock()),
         wound: session.wound(who),
         falling: state.falling() && state.gremlin.is_none(),
         trick: session.gremlin(who).map(|g| g.trick),

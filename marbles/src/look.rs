@@ -1,19 +1,20 @@
 //! The picture of a game: a toy-box course of maple, lacquered blocks and brass over a coral
-//! floor, with glass marbles (gfg-toy draws it). `build` makes the course's meshes once; `toy`
-//! is one player's view of a frame. The camera never turns: it looks from one corner, so a
+//! floor, with glass marbles (gfg-toy draws it). `Set` has the meshes, made as they are wanted
+//! (`course_look`, `arena_look`, `pad`); `toy` is one player's view of a frame. The camera never turns: it looks from one corner, so a
 //! direction on the screen is always the same direction on the course.
 
 use agg_gui::text::Font;
 use gfg_scene::{srgb, Camera};
-use gfg_toy::mesh::{frame, At};
-use gfg_toy::{Ball, Material, Mesh, MeshId, Part, Toy, ToyRenderer};
-use glam::{Mat4, Quat, Vec2, Vec3};
+use gfg_toy::{Ball, Material, Toy, ToyRenderer};
+use glam::{Vec2, Vec3};
 
 use crate::arena_look::{self, ArenaSet};
-use crate::course::{self, Kind, Road, MARBLE_R};
+use crate::course::MARBLE_R;
+use crate::course_look::CourseSet;
 use crate::hud;
+use crate::mode::Mode;
 use crate::pad::Pad;
-use crate::run::{Mode, Session};
+use crate::run::Session;
 use crate::signs::{self, Signs};
 
 /// From what the camera looks at toward its eye.
@@ -55,12 +56,12 @@ fn camera(focus: Vec3, aspect: f32) -> Camera {
     }
 }
 
-const MAPLE: u32 = 0xE8B68C;
+pub(crate) const MAPLE: u32 = 0xE8B68C;
 pub(crate) const RED: u32 = 0xD9302B;
 pub(crate) const YELLOW: u32 = 0xF7B512;
 pub(crate) const TEAL: u32 = 0x118C86;
-const BRASS: u32 = 0xDDAE58;
-const ROPE: u32 = 0xD9B27C;
+pub(crate) const BRASS: u32 = 0xDDAE58;
+pub(crate) const ROPE: u32 = 0xD9B27C;
 const CORAL: u32 = 0xF4574B;
 
 pub(crate) fn wood() -> (Material, Vec3) {
@@ -71,433 +72,68 @@ pub(crate) fn paint(c: u32) -> (Material, Vec3) {
     (Material::Lacquer, srgb(c))
 }
 
-fn brass() -> (Material, Vec3) {
+pub(crate) fn brass() -> (Material, Vec3) {
     (Material::Metal, srgb(BRASS))
 }
 
-/// The course's meshes.
+/// The meshes. Lettering is always here; the place being played in, and a phone's controller, are
+/// made when they are first wanted and the place is let go when another takes over, so a page
+/// starts, and stays, with only what it shows.
 pub struct Set {
-    course: MeshId,
-    hammer: MeshId,
-    gear: MeshId,
     pub signs: Signs,
-    pub pad: Pad,
-    pub arena: ArenaSet,
+    /// What a controller is drawn with, once one has been.
+    pub held: Option<Pad>,
+    place: Option<Place>,
 }
 
-/// Makes everything and gives it to `renderer`.
+enum Place {
+    Course(CourseSet),
+    Arena(ArenaSet),
+}
+
+impl Set {
+    /// Has the controller ready.
+    pub fn hold(&mut self, renderer: &mut ToyRenderer) {
+        self.held.get_or_insert_with(|| Pad::new(renderer));
+    }
+
+    /// Has the place `mode` is played in ready, and only that one.
+    pub fn go_to(&mut self, mode: Mode, renderer: &mut ToyRenderer) {
+        let here = match (&self.place, mode) {
+            (Some(Place::Course(c)), Mode::Race(map)) => c.map == map,
+            (Some(Place::Arena(_)), Mode::Knockout) => true,
+            _ => false,
+        };
+        if here {
+            return;
+        }
+        let old = match self.place.take() {
+            Some(Place::Course(c)) => c.meshes(),
+            Some(Place::Arena(a)) => a.meshes(),
+            None => Vec::new(),
+        };
+        old.into_iter().for_each(|m| renderer.remove(m));
+        self.place = Some(match mode {
+            Mode::Race(map) => Place::Course(CourseSet::new(map, renderer)),
+            Mode::Knockout => Place::Arena(ArenaSet::new(renderer)),
+        });
+    }
+
+    /// The arena, while that is the place.
+    pub(crate) fn arena(&self) -> Option<&ArenaSet> {
+        match &self.place {
+            Some(Place::Arena(a)) => Some(a),
+            _ => None,
+        }
+    }
+}
+
+/// The lettering, which every screen has.
 pub fn build(renderer: &mut ToyRenderer, font: &Font) -> Set {
     Set {
         signs: Signs::new(renderer, font),
-        pad: Pad::new(renderer),
-        arena: ArenaSet::new(renderer),
-        course: renderer.add(course_mesh()),
-        hammer: renderer.add(hammer_mesh()),
-        gear: renderer.add(gear_mesh()),
-    }
-}
-
-fn course_mesh() -> Mesh {
-    let mut m = Mesh::new();
-    let roads = course::roads();
-    for (n, r) in roads.iter().enumerate() {
-        match r.kind {
-            Kind::Bridge => {}
-            Kind::Plank => plank(&mut m, r),
-            _ => road(&mut m, r, n),
-        }
-    }
-    legs(&mut m, &roads);
-    rails(&mut m);
-    for (i, peg) in course::pegs().iter().enumerate() {
-        turned_peg(&mut m, *peg, [RED, TEAL][i % 2]);
-    }
-    gallows(&mut m);
-    bridge(&mut m);
-    arch(&mut m);
-    gear_stand(&mut m);
-    m
-}
-
-const TOP: f32 = 0.16;
-
-/// A road: a boarded maple top over a row of painted blocks.
-fn road(m: &mut Mesh, r: &Road, n: usize) {
-    let along = r.b - r.a;
-    let turn = frame(along);
-    let up = turn * Vec3::Z;
-    let long = along.length();
-    let middle = (r.a + r.b) / 2.0;
-    let at = At::new(middle - up * (TOP / 2.0), turn);
-    let first = m.vertices.len();
-    m.rounded_box(
-        at,
-        Vec3::new(long + 0.004, r.width, TOP),
-        0.045,
-        (Material::Boards, srgb(MAPLE)),
-    );
-    // Its boards start where no other road's do.
-    for v in &mut m.vertices[first..] {
-        v.grain[0] += 3.7 * n as f32;
-        v.grain[1] += 1.13 * n as f32;
-    }
-    // Blocks round the edge, inset, each its own colour, with maple between now and then.
-    let high = 0.52;
-    let sides = [(Vec3::X, long, r.width), (Vec3::Y, r.width, long)];
-    for (axis, (way, run, over)) in sides.into_iter().enumerate() {
-        let count = (run / 1.9).round().max(1.0) as usize;
-        let piece = run / count as f32;
-        let across = if axis == 0 { Vec3::Y } else { Vec3::X };
-        for side in [-1.0f32, 1.0] {
-            for i in 0..count {
-                let c = -run / 2.0 + piece * (i as f32 + 0.5);
-                let local = way * c + across * side * (over / 2.0 - 0.15)
-                    - Vec3::Z * (TOP + high / 2.0 - 0.01);
-                let size = way * (piece - 0.012) + across * 0.26 + Vec3::Z * high;
-                let pick = (i + n * 2 + axis + usize::from(side > 0.0) * 2) % 5;
-                let look = match pick {
-                    0 => paint(RED),
-                    1 => paint(TEAL),
-                    2 => paint(YELLOW),
-                    3 => paint(RED),
-                    _ => wood(),
-                };
-                m.rounded_box(At::new(middle + turn * local, turn), size, 0.035, look);
-            }
-        }
-    }
-    // Just under the top and as long as it, so where two roads meet there is a shallow groove
-    // and not a slot.
-    let lining = Vec3::new(long + 0.01, r.width - 0.1, 0.12);
-    m.rounded_box(
-        At::new(middle - up * (0.03 + 0.06), turn),
-        lining,
-        0.002,
-        wood(),
-    );
-    // The middle is filled, so the sun does not shine up between the blocks.
-    let core = Vec3::new(long - 0.4, r.width - 0.4, high - 0.1);
-    let under = middle - up * (TOP + high / 2.0);
-    m.rounded_box(At::new(under, turn), core, 0.02, wood());
-}
-
-/// The narrow way: one long beam, painted yellow so the risk is plain, with a maple tread.
-fn plank(m: &mut Mesh, r: &Road) {
-    let along = r.b - r.a;
-    let turn = frame(along);
-    let up = turn * Vec3::Z;
-    let long = along.length();
-    let middle = (r.a + r.b) / 2.0;
-    let tread = Vec3::new(long + 0.02, r.width, 0.12);
-    m.rounded_box(At::new(middle - up * 0.06, turn), tread, 0.04, wood());
-    let beam = Vec3::new(long + 0.02, r.width - 0.14, 0.2);
-    m.rounded_box(At::new(middle - up * 0.21, turn), beam, 0.04, paint(YELLOW));
-}
-
-/// Maple columns with painted bands, standing on the floor.
-fn legs(m: &mut Mesh, roads: &[Road]) {
-    let mut n = 0;
-    for r in roads.iter().filter(|r| r.kind == Kind::Deck) {
-        let middle = (r.a + r.b) / 2.0;
-        let long = r.a.distance(r.b);
-        let spots: Vec<Vec3> = if long > 4.5 && r.width > 3.0 {
-            vec![
-                middle + Vec3::new(long * 0.32, r.width * 0.26, 0.0),
-                middle + Vec3::new(-long * 0.32, -r.width * 0.26, 0.0),
-            ]
-        } else {
-            vec![middle]
-        };
-        for at in spots {
-            let top = at.z - 0.6;
-            let foot = Vec3::new(at.x, at.y, FLOOR);
-            let tall = top - FLOOR;
-            let thick = 0.52;
-            let post = [(thick, 0.0), (thick, tall)].map(Vec2::from);
-            m.turned(foot, &post, wood());
-            let mut band = |z: f32, high: f32, out: f32, c: u32| {
-                let (r, e) = (thick + out, 0.05);
-                let p = [
-                    (thick * 0.9, 0.0),
-                    (r - e, 0.0),
-                    (r - e * 0.3, e * 0.3),
-                    (r, e),
-                    (r, high - e),
-                    (r - e * 0.3, high - e * 0.3),
-                    (r - e, high),
-                    (thick * 0.9, high),
-                ];
-                m.turned(foot + Vec3::Z * z, &p.map(Vec2::from), paint(c));
-            };
-            let c = [YELLOW, TEAL, RED];
-            band(tall - 0.5, 0.5, 0.22, c[n % 3]);
-            band(tall - 1.6, 0.34, 0.10, c[(n + 1) % 3]);
-            band(0.0, 0.5, 0.2, c[(n + 2) % 3]);
-            n += 1;
-        }
-    }
-}
-
-/// Brass bars on brass posts. Rails that meet are one bar bent round the corner.
-fn rails(m: &mut Mesh) {
-    let all = course::rails();
-    let up = Vec3::Z * (course::RAIL_HIGH - 0.06);
-    let mut i = 0;
-    while i < all.len() {
-        let mut line = vec![all[i].a, all[i].b];
-        while i + 1 < all.len() && all[i + 1].a.distance(all[i].b) < 0.01 {
-            i += 1;
-            line.push(all[i].b);
-        }
-        i += 1;
-        let last = line.len() - 1;
-        let mut bar: Vec<Vec3> = line.iter().map(|p| *p + up).collect();
-        // Each end turns down into the road.
-        let toward = |a: Vec3, b: Vec3| (b - a).normalize_or_zero() * 0.02;
-        bar.insert(0, line[0] - Vec3::Z * 0.05 + toward(line[0], line[1]));
-        bar.push(line[last] - Vec3::Z * 0.05 + toward(line[last], line[last - 1]));
-        m.tube(&bar, 0.062, 0.26, brass());
-        for w in line.windows(2) {
-            let posts = (w[0].distance(w[1]) / 1.7).round().max(1.0) as u32;
-            for k in 1..posts {
-                let at = w[0].lerp(w[1], k as f32 / posts as f32);
-                m.tube(&[at - Vec3::Z * 0.05, at + up], 0.042, 0.0, brass());
-                foot(m, at);
-            }
-        }
-        foot(m, line[0]);
-        foot(m, line[last]);
-        for corner in &line[1..last] {
-            // A post a little before each bend, where the bar is straight again.
-            let _ = corner;
-        }
-    }
-}
-
-/// The collar a post stands in.
-fn foot(m: &mut Mesh, at: Vec3) {
-    let p = [(0.115, -0.03), (0.115, 0.03), (0.10, 0.05), (0.055, 0.055)];
-    m.turned(at, &p.map(Vec2::from), brass());
-}
-
-/// A maple peg with a painted, rounded cap.
-pub(crate) fn turned_peg(m: &mut Mesh, at: Vec3, cap: u32) {
-    let r = course::PEG_R;
-    let high = course::PEG_HIGH + 0.18;
-    let post = [(r, -0.12), (r, high - 0.22)].map(Vec2::from);
-    m.turned(at, &post, wood());
-    let mut p: Vec<Vec2> = vec![
-        Vec2::new(r * 0.9, high - 0.24),
-        Vec2::new(r + 0.02, high - 0.24),
-    ];
-    for i in 0..=6 {
-        let a = i as f32 / 6.0 * std::f32::consts::FRAC_PI_2;
-        let e = 0.11;
-        p.push(Vec2::new(
-            r + 0.02 - e + e * a.cos(),
-            high + 0.02 + e * a.sin(),
-        ));
-    }
-    p.push(Vec2::new(0.0, high + 0.02 + 0.13));
-    m.turned(at, &p, paint(cap));
-}
-
-/// What the hammer hangs from: one painted post on the far side, since a second would stand where
-/// the plank ends, with a brass axle.
-fn gallows(m: &mut Mesh) {
-    let axle = course::HAMMER_AXLE;
-    let post = axle + Vec3::Y * 2.35;
-    let foot = post - Vec3::Z * 4.4;
-    m.rounded_box(
-        (foot + post) / 2.0 + Vec3::Z * 0.2,
-        Vec3::new(0.5, 0.42, 4.9),
-        0.07,
-        paint(TEAL),
-    );
-    m.rounded_box(
-        foot + Vec3::Z * 1.4,
-        Vec3::new(0.8, 0.56, 0.36),
-        0.06,
-        paint(YELLOW),
-    );
-    m.tube(
-        &[axle - Vec3::Y * 0.42, post + Vec3::Y * 0.36],
-        0.11,
-        0.0,
-        brass(),
-    );
-    m.ball(post + Vec3::Y * 0.36, 0.17, brass());
-    let brace = [post - Vec3::Z * 0.95, post - Vec3::Y * 0.95 + Vec3::Z * 0.0];
-    m.tube(&brace, 0.07, 0.0, brass());
-}
-
-/// The hammer about its axle: a brass arm and a red drum with maple faces.
-fn hammer_mesh() -> Mesh {
-    let mut m = Mesh::new();
-    let low = -Vec3::Z * course::HAMMER_ARM;
-    m.tube(&[Vec3::ZERO, low], 0.085, 0.0, brass());
-    let ring = [(0.0, -0.17), (0.2, -0.17), (0.2, 0.17), (0.0, 0.17)].map(Vec2::from);
-    m.turned(
-        At::new(Vec3::ZERO, Quat::from_rotation_x(1.5707964)),
-        &ring,
-        paint(YELLOW),
-    );
-    let (r, half) = (
-        course::HAMMER_R,
-        course::HAMMER_HALF + course::HAMMER_R * 0.62,
-    );
-    let along = At::new(low, Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
-    let drum: Vec<Vec2> = [
-        (0.0, -half),
-        (r * 0.55, -half),
-        (r * 0.80, -half + 0.05),
-        (r * 0.95, -half + 0.17),
-        (r, -half + 0.32),
-        (r, half - 0.32),
-        (r * 0.95, half - 0.17),
-        (r * 0.80, half - 0.05),
-        (r * 0.55, half),
-        (0.0, half),
-    ]
-    .map(Vec2::from)
-    .to_vec();
-    m.turned(along, &drum, paint(RED));
-    for x in [-1.0f32, 1.0] {
-        let hoop = [
-            (r * 0.98, -0.05),
-            (r + 0.03, -0.04),
-            (r + 0.03, 0.04),
-            (r * 0.98, 0.05),
-        ];
-        let at = At::new(low + Vec3::X * x * (half - 0.36), along.turn);
-        m.turned(at, &hoop.map(Vec2::from), brass());
-    }
-    m
-}
-
-/// Where the big gear turns, over the open middle of the course, on a stand of its own.
-const GEAR: Vec3 = Vec3::new(5.6, 6.6, 3.4);
-
-fn gear_stand(m: &mut Mesh) {
-    for y in [-0.62f32, 0.62] {
-        let at = GEAR + Vec3::Y * y;
-        let foot = Vec3::new(at.x, at.y, FLOOR);
-        let tall = GEAR.z - FLOOR;
-        m.rounded_box(
-            (at + foot) / 2.0,
-            Vec3::new(0.62, 0.34, tall),
-            0.07,
-            paint(RED),
-        );
-        m.band(
-            at,
-            0.0001,
-            (0.0, std::f32::consts::PI),
-            Vec2::new(0.62, 0.34),
-            paint(RED),
-        );
-        m.rounded_box(
-            foot + Vec3::Z * 0.3,
-            Vec3::new(1.2, 0.5, 0.6),
-            0.07,
-            paint(TEAL),
-        );
-    }
-    m.tube(
-        &[GEAR - Vec3::Y * 0.95, GEAR + Vec3::Y * 0.95],
-        0.17,
-        0.0,
-        brass(),
-    );
-}
-
-fn gear_mesh() -> Mesh {
-    let mut m = Mesh::new();
-    let face = At::new(
-        Vec3::ZERO,
-        Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
-    );
-    m.gear(face, 1.45, 9, 0.42, paint(YELLOW));
-    let hub = [
-        (0.0, -0.36),
-        (0.30, -0.36),
-        (0.36, -0.30),
-        (0.36, 0.30),
-        (0.30, 0.36),
-        (0.0, 0.36),
-    ];
-    m.turned(face, &hub.map(Vec2::from), brass());
-    m
-}
-
-/// Planks on ropes between four red posts with brass balls.
-fn bridge(m: &mut Mesh) {
-    const PLANKS: u32 = 15;
-    let half = course::BRIDGE_WIDE / 2.0;
-    for i in 0..PLANKS {
-        let (a, b) = (
-            course::bridge(i as f32 / PLANKS as f32),
-            course::bridge((i + 1) as f32 / PLANKS as f32),
-        );
-        let turn = frame(b - a);
-        let at = (a + b) / 2.0 - turn * Vec3::Z * 0.06;
-        // Its grain runs across the bridge.
-        let turn = turn * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
-        let size = Vec3::new(course::BRIDGE_WIDE + 0.1, a.distance(b) - 0.045, 0.12);
-        m.rounded_box(At::new(at, turn), size, 0.035, wood());
-    }
-    let rope = (Material::Rope, srgb(ROPE));
-    for side in [-1.0f32, 1.0] {
-        let over =
-            |t: f32, high: f32| course::bridge(t) + Vec3::new(side * (half + 0.06), 0.0, high);
-        for end in [0.0, 1.0] {
-            let at = over(end, 0.0);
-            let post = [
-                (0.15, -0.5),
-                (0.15, 0.78),
-                (0.19, 0.80),
-                (0.19, 0.88),
-                (0.0, 0.9),
-            ];
-            m.turned(at, &post.map(Vec2::from), paint(RED));
-            m.ball(at + Vec3::Z * 1.02, 0.17, brass());
-        }
-        let line: Vec<Vec3> = (0..=16)
-            .map(|i| {
-                let t = i as f32 / 16.0;
-                over(t, 0.68 - 0.5 * t * (1.0 - t))
-            })
-            .collect();
-        m.tube(&line, 0.05, 0.0, rope);
-        for i in 1..12 {
-            let t = i as f32 / 12.0;
-            let top = over(t, 0.68 - 0.5 * t * (1.0 - t));
-            m.tube(&[over(t, -0.08), top], 0.028, 0.0, rope);
-        }
-        let low: Vec<Vec3> = (0..=16).map(|i| over(i as f32 / 16.0, -0.08)).collect();
-        m.tube(&low, 0.042, 0.0, rope);
-    }
-}
-
-/// The finish: a fat yellow arch on red feet.
-fn arch(m: &mut Mesh) {
-    let ring = course::RING;
-    let deck = 2.0;
-    let r = course::RING_R + 0.28;
-    let spring = deck + 0.62;
-    let thick = Vec2::new(0.5, 0.62);
-    let at = Vec3::new(ring.x, ring.y, spring);
-    // Alternating blocks round the bend.
-    let blocks = 7;
-    for i in 0..blocks {
-        let span = std::f32::consts::PI / blocks as f32;
-        let (a, b) = (i as f32 * span + 0.006, (i + 1) as f32 * span - 0.006);
-        let c = [YELLOW, RED, YELLOW, TEAL][i % 4];
-        m.band(at, r, (a, b), thick, paint(c));
-    }
-    for x in [-r, r] {
-        let foot = Vec3::new(ring.x + x, ring.y, deck + 0.31);
-        m.rounded_box(foot, Vec3::new(0.62, 0.74, 0.62), 0.06, paint(TEAL));
+        held: None,
+        place: None,
     }
 }
 
@@ -506,7 +142,7 @@ fn arch(m: &mut Mesh) {
 pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) -> Toy {
     let dim = 1.0 - hud::dim(session) * f32::from(alone);
     let mut toy = match session.mode {
-        Mode::Race => scene(session, set, session.seats[who].focus, size, dim),
+        Mode::Race(_) => scene(session, set, session.seats[who].focus, size, dim),
         Mode::Knockout => arena_look::toy(session, set, size, Vec2::ZERO, dim),
     };
     toy.overlay =
@@ -516,11 +152,11 @@ pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) ->
 
 /// The whole course at once, and everyone on it: for a part of a split screen nobody plays in.
 pub fn overview(session: &Session, set: &Set, size: Vec2) -> Toy {
-    let ends = course::checkpoints();
-    let (low, high) = ends
+    let course = session.mode.map().course();
+    let (low, high) = (course.checkpoints)
         .iter()
         .map(|c| c.at)
-        .chain([course::RING])
+        .chain([course.ring])
         .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), at| {
             (low.min(at), high.max(at))
         });
@@ -536,19 +172,18 @@ pub fn overview(session: &Session, set: &Set, size: Vec2) -> Toy {
 /// The course and everyone on it, looking at `focus`, lit to `dim` of full.
 pub fn scene(session: &Session, set: &Set, focus: Vec3, size: Vec2, dim: f32) -> Toy {
     let aspect = size.x / size.y.max(1.0);
-    let hammer = session.hammer();
     let time = session.sim.state(0).tick as f32 / 60.0;
-    let parts = vec![
-        Part::new(set.course, Mat4::IDENTITY),
-        Part::new(
-            set.hammer,
-            Mat4::from_rotation_translation(hammer.turn, hammer.at),
-        ),
-        Part::new(
-            set.gear,
-            Mat4::from_rotation_translation(Quat::from_rotation_y(time * 0.5), GEAR),
-        ),
-    ];
+    let map = session.mode.map();
+    let parts = match &set.place {
+        Some(Place::Course(c)) => {
+            let mut parts = c.parts(session, time);
+            for spark in &session.sparks {
+                arena_look::burst(&mut parts, set.signs.star, spark);
+            }
+            parts
+        }
+        _ => Vec::new(),
+    };
     let balls = (0..session.seats.len()).map(|i| ball(session, i)).collect();
     let camera = session.eye.unwrap_or_else(|| camera(focus, aspect));
     let wide =
@@ -560,6 +195,7 @@ pub fn scene(session: &Session, set: &Set, focus: Vec3, size: Vec2, dim: f32) ->
         reach: wide,
         parts,
         balls,
+        background: srgb(map.course().look.back) * dim,
         ..light(dim)
     }
 }
@@ -615,10 +251,30 @@ mod tests {
     }
 
     #[test]
-    fn the_course_is_light_enough_for_a_phone() {
-        let m = course_mesh();
-        let (v, t) = (m.vertices.len(), m.indices.len() / 3);
-        eprintln!("course: {v} vertices, {t} triangles");
-        assert!(t < 250_000, "{t} triangles");
+    fn only_the_place_being_played_in_is_held() {
+        let font = Font::from_slice(crate::view::FONT).expect("the game's font");
+        let mut renderer = ToyRenderer::new();
+        let from = std::time::Instant::now();
+        let mut set = build(&mut renderer, &font);
+        let letters = renderer.mesh_bytes();
+        let mut most = 0;
+        let mut all = letters;
+        let mut first = 0;
+        for mode in Mode::ALL {
+            set.go_to(mode, &mut renderer);
+            let held = renderer.mesh_bytes();
+            println!("{}: {} KB", mode.name(), (held - letters) / 1024);
+            most = most.max(held);
+            all += held - letters;
+            if first == 0 {
+                first = held;
+                println!("ready in {:.1} ms", from.elapsed().as_secs_f32() * 1e3);
+            }
+        }
+        println!("letters {} KB, all {} KB", letters / 1024, all / 1024);
+        assert!(most < all / 2, "{most} held of {all}");
+        // Back where it began, nothing is left behind.
+        set.go_to(Mode::ALL[0], &mut renderer);
+        assert_eq!(renderer.mesh_bytes(), first);
     }
 }

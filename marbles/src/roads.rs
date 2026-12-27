@@ -1,11 +1,11 @@
-//! Timber Run's roads in the physics: one mesh a marble crosses without a knock. `course` says
+//! A course's roads in the physics: one mesh a marble crosses without a knock. `course` says
 //! where the roads are; `sim` puts this in its world.
 
 use box3d_rust::mesh::MeshDef;
 use glam::Vec3;
 
-use crate::course;
-use crate::sim::bv;
+use crate::course::{Course, Road, ROAD_THICK};
+use crate::physics::bv;
 
 /// How near a corner lies to a line to be on it, metres.
 pub(crate) const TOUCHING: f32 = 0.002;
@@ -21,7 +21,7 @@ fn along(a: Vec3, b: Vec3, p: Vec3) -> Option<f32> {
 /// The roads as one mesh. Where roads meet they share their edges, whatever their widths: each
 /// edge is cut at its neighbours' corners, and no wall stands under a shared stretch. Without
 /// that, a marble crossing a perfectly level joint is kicked by the hidden corner under it.
-pub(crate) fn mesh() -> MeshDef {
+pub(crate) fn mesh(course: &Course) -> MeshDef {
     let mut def = MeshDef {
         weld_vertices: true,
         weld_tolerance: TOUCHING,
@@ -33,8 +33,8 @@ pub(crate) fn mesh() -> MeshDef {
         def.vertices.extend([bv(a), bv(b), bv(c)]);
         def.indices.extend([first, first + 1, first + 2]);
     };
-    let tops: Vec<[Vec3; 4]> = course::roads().iter().map(course::Road::corners).collect();
-    let down = Vec3::new(0.0, 0.0, -course::ROAD_THICK);
+    let tops: Vec<[Vec3; 4]> = course.roads.iter().map(Road::corners).collect();
+    let down = Vec3::new(0.0, 0.0, -ROAD_THICK);
     for (i, top) in tops.iter().enumerate() {
         let others = || tops.iter().enumerate().filter(move |(k, _)| *k != i);
         let middle = (top[0] + top[2]) / 2.0;

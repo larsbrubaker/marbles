@@ -39,9 +39,11 @@ web-sys = { version = "0.3", features = [
     "EventTarget",
     "GainNode",
     "Location",
+    "MediaQueryList",
     "Navigator",
     "OscillatorNode",
     "OscillatorType",
+    "Screen",
     "Window",
 ] }
 

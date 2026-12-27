@@ -10,7 +10,8 @@ use box3d_rust::types::{default_body_def, default_shape_def, BodyType};
 use glam::{Vec2, Vec3};
 use web_time::Instant;
 
-use crate::sim::{bv, Command, Sim};
+use crate::physics::bv;
+use crate::sim::{Command, Sim};
 
 /// How many ticks a correction goes back: about 130 ms of network delay.
 pub const REWIND: u32 = 8;

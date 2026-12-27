@@ -2,8 +2,8 @@
 //! y up, no longer than 1) and whether the button is held, so the simulation never knows which
 //! way was used and the three can be compared fairly.
 //!
-//! - **Tilt**: leaning the phone rolls the marble. However the phone was held when the run
-//!   began counts as level. Touching anywhere is the button.
+//! - **Tilt**: leaning the phone rolls the marble. However the phone is held as a run
+//!   begins, or as the marble comes back from a fall, counts as level. Touching anywhere is the button.
 //! - **Stick**: a stick appears under a thumb on the left; the right side is the button.
 //! - **Swipe**: the screen is a trackball. Swiping spins the marble along, and it runs on for a
 //!   moment after the finger lifts. The button is in the corner.
@@ -142,6 +142,11 @@ impl Hands {
         self.pressing.clear();
         self.swiping = None;
         self.spin = Vec2::ZERO;
+        self.level = None;
+    }
+
+    /// The phone is level as it is held now, whatever else it is doing.
+    pub fn level(&mut self) {
         self.level = None;
     }
 

@@ -5,10 +5,11 @@
 use glam::Vec2;
 
 use crate::gremlin::Trick;
-use crate::run::{Hit, Mode, Stage};
+use crate::mode::Mode;
+use crate::run::{Hit, Stage};
 
 /// Goes up whenever a message changes its meaning.
-pub const VERSION: u8 = 3;
+pub const VERSION: u8 = 4;
 
 /// The words that come up over a player's course, by their number on the wire.
 const WORDS: [&str; 9] = [
@@ -74,7 +75,7 @@ impl Default for Face {
     fn default() -> Face {
         Face {
             stage: Stage::Lobby,
-            mode: Mode::Race,
+            mode: Mode::default(),
             playing: false,
             free: false,
             trick: None,
@@ -101,7 +102,7 @@ impl ToGame {
                 vec![0, axis(push.x), axis(push.y), u8::from(button), run]
             }
             ToGame::Go => vec![1],
-            ToGame::Mode(m) => vec![2, u8::from(m == Mode::Knockout)],
+            ToGame::Mode(m) => vec![2, m.number() as u8],
         }
     }
 
@@ -113,8 +114,7 @@ impl ToGame {
                 Some(ToGame::Hand(push, button == 1, run))
             }
             [1] => Some(ToGame::Go),
-            [2, 0] => Some(ToGame::Mode(Mode::Race)),
-            [2, 1] => Some(ToGame::Mode(Mode::Knockout)),
+            [2, n] => Mode::ALL.get(usize::from(n)).map(|m| ToGame::Mode(*m)),
             _ => None,
         }
     }
@@ -135,8 +135,8 @@ impl ToPad {
                     u8::from(f.playing)
                         | u8::from(f.falling) << 1
                         | u8::from(f.running) << 2
-                        | u8::from(f.free) << 3
-                        | u8::from(f.mode == Mode::Knockout) << 4,
+                        | u8::from(f.free) << 3,
+                    f.mode.number() as u8,
                     f.place.map_or(255, |p| p.min(254) as u8),
                     (f.wound * 12.0) as u8,
                     f.score.map_or(255, |p| p.min(254) as u8),
@@ -166,7 +166,7 @@ impl ToPad {
     /// None for what this build does not know: another version's.
     pub fn read(bytes: &[u8]) -> Option<ToPad> {
         match *bytes {
-            [0, VERSION, stage, flags, place, wound, score, run, trick, a, b, c, d] => {
+            [0, VERSION, stage, flags, mode, place, wound, score, run, trick, a, b, c, d] => {
                 Some(ToPad::Face(Face {
                     stage: match stage {
                         0 => Stage::Lobby,
@@ -174,10 +174,7 @@ impl ToPad {
                         2 => Stage::Done,
                         _ => return None,
                     },
-                    mode: match flags & 16 {
-                        0 => Mode::Race,
-                        _ => Mode::Knockout,
-                    },
+                    mode: *Mode::ALL.get(usize::from(mode))?,
                     free: flags & 8 != 0,
                     trick: Trick::ALL.get(usize::from(trick)).copied(),
                     run,
@@ -232,11 +229,8 @@ mod tests {
             };
             assert!(got.distance(push) < 0.006, "{got} for {push}");
         }
-        for word in [
-            ToGame::Go,
-            ToGame::Mode(Mode::Race),
-            ToGame::Mode(Mode::Knockout),
-        ] {
+        let modes = Mode::ALL.map(ToGame::Mode);
+        for word in modes.into_iter().chain([ToGame::Go]) {
             assert_eq!(ToGame::read(&word.bytes()), Some(word));
         }
         // A phone cannot push harder than anyone else.
@@ -244,7 +238,7 @@ mod tests {
             panic!("not a hand")
         };
         assert!(got.length() <= 1.0001);
-        for bad in [&[][..], &[0], &[0, 1, 2, 9, 0], &[7], &[1, 1], &[2, 2]] {
+        for bad in [&[][..], &[0], &[0, 1, 2, 9, 0], &[7], &[1, 1], &[2, 99]] {
             assert_eq!(ToGame::read(bad), None, "{bad:?}");
         }
     }

@@ -20,8 +20,9 @@ use web_time::Instant;
 
 use crate::controller::Controller;
 use crate::hands::{Finger, Steer};
+use crate::mode::Mode;
 use crate::party::Party;
-use crate::run::{Action, Mode, Session, Sound, Stage};
+use crate::run::{Action, Session, Sound, Stage};
 use crate::{hud, lobby, look, pad};
 
 /// The mouse's button, among the fingers.
@@ -163,6 +164,12 @@ impl State {
         self.party.as_ref().map(Party::room)
     }
 
+    /// Lets phones join this screen, from the page at `site`.
+    pub fn invite(&mut self, site: Site) {
+        self.site = Some(site);
+        self.session.phones = true;
+    }
+
     /// What a button does, whoever pressed it.
     pub fn act(&mut self, action: Action) {
         if let Some(c) = &mut self.controller {
@@ -184,6 +191,11 @@ impl State {
         self.session.act(action);
     }
 
+    /// Whether the screen has a button for it now.
+    pub fn offers(&self, action: Action) -> bool {
+        self.buttons().iter().any(|b| b.action == action)
+    }
+
     fn buttons(&self) -> Vec<hud::Button> {
         match &self.controller {
             Some(c) => c.buttons(self.size),
@@ -192,11 +204,7 @@ impl State {
                 Stage::Lobby => hud::buttons(&self.session, self.size),
                 _ => Vec::new(),
             },
-            None => {
-                let mut all = hud::buttons(&self.session, self.size);
-                all.retain(|b| b.action != Action::Together || self.site.is_some());
-                all
-            }
+            None => hud::buttons(&self.session, self.size),
         }
     }
 
@@ -259,14 +267,26 @@ impl State {
     }
 
     fn key(&mut self, key: &Key) {
+        // On the board of games each has its number.
+        if self.session.picking {
+            let number = match key {
+                Key::Char(c) => c.to_digit(36).map(|n| n as usize),
+                _ => None,
+            };
+            let mode = number.and_then(|n| Mode::ALL.get(n.checked_sub(1)?));
+            match (key, mode) {
+                (_, Some(mode)) => self.act(Action::Mode(*mode)),
+                (Key::Escape | Key::Char('m' | 'M'), _) => self.act(Action::Games),
+                _ => {}
+            }
+            return;
+        }
         if self.party.is_some() {
             match (key, self.session.stage) {
                 (Key::Char('r' | 'R'), _) | (Key::Enter, Stage::Lobby | Stage::Done) => {
                     self.act(Action::Go)
                 }
-                (Key::Char('m' | 'M'), Stage::Lobby | Stage::Done) => {
-                    self.act(Action::Mode(self.session.mode.other()))
-                }
+                (Key::Char('m' | 'M'), Stage::Lobby) => self.act(Action::Games),
                 (Key::Escape, _) => self.act(Action::Menu),
                 _ => {}
             }
@@ -280,13 +300,9 @@ impl State {
             Key::Char('r' | 'R') if self.session.stage != Stage::Choose => {
                 self.act(Action::Restart)
             }
-            Key::Char('t' | 'T') if self.session.stage == Stage::Choose => {
-                self.act(Action::Together)
-            }
+            Key::Char('t' | 'T') if self.offers(Action::Together) => self.act(Action::Together),
             Key::Enter if self.session.stage == Stage::Done => self.act(Action::Restart),
-            Key::Char('m' | 'M') if self.session.stage == Stage::Choose => {
-                self.act(Action::Mode(self.session.mode.other()))
-            }
+            Key::Char('m' | 'M') if self.session.stage == Stage::Choose => self.act(Action::Games),
             Key::Escape => self.act(Action::Menu),
             _ => {}
         }
@@ -296,6 +312,9 @@ impl State {
 fn vec(p: Point) -> Vec2 {
     Vec2::new(p.x as f32, p.y as f32)
 }
+
+/// Titan One: licence beside it.
+pub(crate) const FONT: &[u8] = include_bytes!("../assets/TitanOne.ttf");
 
 pub struct RollView {
     bounds: Rect,
@@ -309,9 +328,7 @@ pub struct RollView {
 impl RollView {
     pub fn new(state: Shared) -> RollView {
         let mut renderer = ToyRenderer::new();
-        // Titan One: licence beside it.
-        let font = Font::from_slice(include_bytes!("../assets/TitanOne.ttf"))
-            .unwrap_or_else(|_| agg_gui::fonts::standard_ui_font());
+        let font = Font::from_slice(FONT).unwrap_or_else(|_| agg_gui::fonts::standard_ui_font());
         let set = look::build(&mut renderer, &font);
         RollView {
             bounds: Rect::default(),
@@ -355,6 +372,15 @@ impl Widget for RollView {
         let mut state = self.state.borrow_mut();
         state.size = Vec2::new(w as f32, h as f32);
         let session = &state.session;
+        {
+            let mut renderer = self.renderer.borrow_mut();
+            if state.controller.is_some() || matches!(state.screen, Screen::Pad(_)) {
+                self.set.hold(&mut renderer);
+            }
+            if state.controller.is_none() {
+                self.set.go_to(session.mode, &mut renderer);
+            }
+        }
         let shared = session.mode == Mode::Knockout;
         // One picture is everyone's in Knockout, whichever screen is asked for.
         let seats = if shared { 1 } else { session.seats.len() };
@@ -372,9 +398,15 @@ impl Widget for RollView {
         let views = if let Some(c) = &state.controller {
             let aspect = state.size.x / state.size.y.max(1.0);
             let signs = &self.set.signs;
-            let mut toy = self.set.pad.toy(&c.shown(), signs, aspect);
-            toy.overlay = Some(c.over(signs, state.size));
-            whole(toy)
+            let mut toys = self
+                .set
+                .held
+                .iter()
+                .map(|p| p.toy(&c.shown(), signs, aspect));
+            toys.next().map_or(Vec::new(), |mut toy| {
+                toy.overlay = Some(c.over(signs, state.size));
+                whole(toy)
+            })
         } else if session.stage == Stage::Lobby {
             whole(lobby::toy(session, &self.set, state.size))
         } else {
@@ -385,17 +417,18 @@ impl Widget for RollView {
             });
             places
                 .into_iter()
-                .map(|(who, place)| {
+                .filter_map(|(who, place)| {
                     let size = state.size * Vec2::new(place[2], place[3]);
                     let toy = match state.screen {
                         Screen::Pad(_) => {
                             let aspect = size.x / size.y.max(1.0);
                             let shown = pad::of(session, who);
-                            self.set.pad.toy(&shown, &self.set.signs, aspect)
+                            let pad = self.set.held.as_ref();
+                            pad.map(|p| p.toy(&shown, &self.set.signs, aspect))
                         }
-                        _ => look::toy(session, &self.set, who, size, alone),
+                        _ => Some(look::toy(session, &self.set, who, size, alone)),
                     };
-                    View { toy, place }
+                    toy.map(|toy| View { toy, place })
                 })
                 .chain(spare)
                 .collect()
@@ -413,7 +446,7 @@ impl Widget for RollView {
         } else if let (Some(p), Stage::Lobby) = (&state.party, state.session.stage) {
             lobby::print(ctx, &state.session, p, state.size);
         } else if alone && !matches!(state.screen, Screen::Pad(_)) && state.session.eye.is_none() {
-            hud::draw(ctx, &state.session, state.size, state.site.is_some());
+            hud::draw(ctx, &state.session, state.size);
         }
     }
 
