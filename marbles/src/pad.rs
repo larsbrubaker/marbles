@@ -14,7 +14,7 @@ use gfg_toy::{Ball, Material, Mesh, MeshId, Part, Toy, ToyRenderer};
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
 use crate::look::{color, COLORS};
-use crate::run::{time, Session, Word};
+use crate::run::{time, Mode, Session, Stage, Word};
 use crate::signs::{self, Line, Signs, Stand, CREAM, GOLD, PLUM, RED};
 
 const LAMPS: usize = 12;
@@ -30,6 +30,8 @@ pub struct Shown<'a> {
     pub hand: (Vec2, bool),
     pub word: Option<&'a Word>,
     pub place: Option<usize>,
+    /// Points, in a match.
+    pub score: Option<u32>,
     /// Ticks, once there is a race.
     pub clock: Option<u32>,
     pub wound: f32,
@@ -50,7 +52,10 @@ pub fn of(session: &Session, who: usize) -> Shown<'_> {
         hand: seat.hand,
         word: seat.word.as_ref(),
         place: seat.place,
-        clock: state.started.map(|_| state.clock()),
+        score: (session.mode == Mode::Knockout && session.stage == Stage::Play)
+            .then(|| session.bout.scores.get(who).copied())
+            .flatten(),
+        clock: (state.started.filter(|_| session.mode == Mode::Race)).map(|_| state.clock()),
         wound: session.wound(who),
         falling: state.falling(),
         fall_age: seat.fall_age,
@@ -348,9 +353,11 @@ impl Pad {
                 ["1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH"][place.min(7)].to_string(),
                 GOLD,
             ),
-            (None, None) => match shown.clock {
-                Some(clock) => (time(clock), CREAM),
-                None => (
+            (None, None) => match (shown.score, shown.clock) {
+                (Some(1), _) => ("1 POINT".to_string(), CREAM),
+                (Some(n), _) => (format!("{n} POINTS"), CREAM),
+                (_, Some(clock)) => (time(clock), CREAM),
+                _ => (
                     format!("PLAYER {}", shown.color + 1),
                     COLORS[shown.color % 8],
                 ),

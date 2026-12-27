@@ -2,11 +2,16 @@
 
 ![Six glass marbles on a toy-box course of maple and brass, a red hammer swinging behind them](readme_hero.jpg)
 
-Glass marbles raced over toy-box courses, after Marble Madness. One course so far, Timber Run: a
-safe road and a plank, a swinging hammer, a rope bridge and a finish arch. One player on a phone or
-a desktop, or up to eight racing on one big screen with their phones as the controllers. Play it at
-[gf.games](https://gf.games/play/marbles/); the plan for more is `Docs/marbles` in the
-GreatFriendsGames repo.
+Glass marbles on toy-box courses, after Marble Madness. Two games so far:
+
+- **Race** down Timber Run: a safe road and a plank, a swinging hammer, a rope bridge and a finish
+  arch. Alone against the clock, or up to eight against each other.
+- **Knockout**, up to eight in one arena whose floor falls away: a point for each marble you knock
+  off, two for being the last one rolling, first to ten. Alone, you play three bots.
+
+Steer on the phone or desktop you play on, or put the game on a big screen and use phones as the
+controllers, one or many. Play it at [gf.games](https://gf.games/play/marbles/); the plan for more
+is `Docs/marbles` in the GreatFriendsGames repo.
 
 ## Play it
 
@@ -18,9 +23,12 @@ opens the desktop game. Pick **Stick** or **Swipe** and drag with the mouse, or 
 arrow keys or a gamepad. Hold the red button to brake; let go once it is hot to burst away.
 Sound and tilt are only in the browser version.
 
-**Play together** on the menu (or T) opens a room and shows a code. Each player points their phone's
-camera at it, picks tilt, swipe or stick, and rolls about until someone presses START. On the big
-screen Enter starts too, R starts the race over and Escape leaves. The phones join through the
+**Knockout** on the menu (or M) changes the game, and **Race** changes it back.
+
+**Use phones** (or T) opens a room and shows a code, for one player or eight. Each points their
+phone's camera at it, picks tilt, swipe or stick, and rolls about until someone presses START. The
+phones can change the game there too, and a player alone can start over from theirs at any time. On
+the big screen Enter starts too, R starts over, M changes the game and Escape leaves. The phones join through the
 relay on greatfriendsgames.com; `MARBLES_SITE=http://localhost:8787` names another, such as the
 site's own `wrangler dev`. `web/serve.py` has no relay, so there it stays at "Opening a room".
 
@@ -52,7 +60,7 @@ relay, brings controllers into it, and shows what each one shows (`phone0`...).
 
 | Crate | What it is |
 | --- | --- |
-| `marbles` | The game: course, simulation, steering, camera, lettering, and both ends of a party: the big screen (`party`, `lobby`) and the phone (`controller`). No window, no browser. |
+| `marbles` | The game: course and arena, simulation, bots, steering, camera, lettering, and both ends of a party: the big screen (`party`, `lobby`) and the phone (`controller`). No window, no browser. |
 | `marbles-native` | A desktop window round it. |
 | `marbles-web`, `web/` | A browser round it, with sound; the page, its build and its server. |
 | `marbles-mcp` | The game with no window, for AI clients. |

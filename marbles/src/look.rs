@@ -9,20 +9,21 @@ use gfg_toy::mesh::{frame, At};
 use gfg_toy::{Ball, Material, Mesh, MeshId, Part, Toy, ToyRenderer};
 use glam::{Mat4, Quat, Vec2, Vec3};
 
+use crate::arena_look::{self, ArenaSet};
 use crate::course::{self, Kind, Road, MARBLE_R};
 use crate::hud;
 use crate::pad::Pad;
-use crate::run::Session;
+use crate::run::{Mode, Session};
 use crate::signs::{self, Signs};
 
 /// From what the camera looks at toward its eye.
-const FROM: Vec3 = Vec3::new(-1.0, -1.0, 1.15);
+pub(crate) const FROM: Vec3 = Vec3::new(-1.0, -1.0, 1.15);
 const DISTANCE: f32 = 12.5;
-const FOV: f32 = 32.0;
+pub(crate) const FOV: f32 = 32.0;
 /// At least this much of the course either side of the marble, metres, on an upright phone too.
 const HALF_WIDTH: f32 = 3.6;
 /// The coral floor, below anywhere a marble falls before it is put back.
-const FLOOR: f32 = -3.0;
+pub(crate) const FLOOR: f32 = -3.0;
 
 /// The players' colours, sRGB: the order seats are taken in.
 pub const COLORS: [u32; 8] = [
@@ -55,18 +56,18 @@ fn camera(focus: Vec3, aspect: f32) -> Camera {
 }
 
 const MAPLE: u32 = 0xE8B68C;
-const RED: u32 = 0xD9302B;
-const YELLOW: u32 = 0xF7B512;
-const TEAL: u32 = 0x118C86;
+pub(crate) const RED: u32 = 0xD9302B;
+pub(crate) const YELLOW: u32 = 0xF7B512;
+pub(crate) const TEAL: u32 = 0x118C86;
 const BRASS: u32 = 0xDDAE58;
 const ROPE: u32 = 0xD9B27C;
 const CORAL: u32 = 0xF4574B;
 
-fn wood() -> (Material, Vec3) {
+pub(crate) fn wood() -> (Material, Vec3) {
     (Material::Wood, srgb(MAPLE))
 }
 
-fn paint(c: u32) -> (Material, Vec3) {
+pub(crate) fn paint(c: u32) -> (Material, Vec3) {
     (Material::Lacquer, srgb(c))
 }
 
@@ -81,6 +82,7 @@ pub struct Set {
     gear: MeshId,
     pub signs: Signs,
     pub pad: Pad,
+    pub arena: ArenaSet,
 }
 
 /// Makes everything and gives it to `renderer`.
@@ -88,6 +90,7 @@ pub fn build(renderer: &mut ToyRenderer, font: &Font) -> Set {
     Set {
         signs: Signs::new(renderer, font),
         pad: Pad::new(renderer),
+        arena: ArenaSet::new(renderer),
         course: renderer.add(course_mesh()),
         hammer: renderer.add(hammer_mesh()),
         gear: renderer.add(gear_mesh()),
@@ -278,7 +281,7 @@ fn foot(m: &mut Mesh, at: Vec3) {
 }
 
 /// A maple peg with a painted, rounded cap.
-fn turned_peg(m: &mut Mesh, at: Vec3, cap: u32) {
+pub(crate) fn turned_peg(m: &mut Mesh, at: Vec3, cap: u32) {
     let r = course::PEG_R;
     let high = course::PEG_HIGH + 0.18;
     let post = [(r, -0.12), (r, high - 0.22)].map(Vec2::from);
@@ -502,7 +505,10 @@ fn arch(m: &mut Mesh) {
 /// is theirs.
 pub fn toy(session: &Session, set: &Set, who: usize, size: Vec2, alone: bool) -> Toy {
     let dim = 1.0 - hud::dim(session) * f32::from(alone);
-    let mut toy = scene(session, set, session.seats[who].focus, size, dim);
+    let mut toy = match session.mode {
+        Mode::Race => scene(session, set, session.seats[who].focus, size, dim),
+        Mode::Knockout => arena_look::toy(session, set, size, Vec2::ZERO, dim),
+    };
     toy.overlay =
         (session.eye.is_none()).then(|| signs::over(session, &set.signs, who, size, alone));
     toy
@@ -543,40 +549,53 @@ pub fn scene(session: &Session, set: &Set, focus: Vec3, size: Vec2, dim: f32) ->
             Mat4::from_rotation_translation(Quat::from_rotation_y(time * 0.5), GEAR),
         ),
     ];
-    let balls = (0..session.seats.len())
-        .map(|i| {
-            let pose = session.marble(i);
-            // Over a drop, what is under the glass is the floor.
-            let ground = session.sim.below(pose.at);
-            let wound = session.wound(i);
-            Ball {
-                at: pose.at,
-                turn: pose.turn,
-                r: MARBLE_R,
-                color: color(session.seats[i].color),
-                glow: wound * wound * 0.8,
-                pattern: (session.seats[i].color % 4) as f32,
-                ground: ground.unwrap_or((pose.at.with_z(FLOOR), Vec3::Z)),
-            }
-        })
-        .collect();
+    let balls = (0..session.seats.len()).map(|i| ball(session, i)).collect();
     let camera = session.eye.unwrap_or_else(|| camera(focus, aspect));
     let wide =
         (camera.eye.distance(camera.target) * (camera.fov_y / 2.0).tan() * aspect.max(1.0) * 1.9)
             .clamp(11.0, 26.0);
     Toy {
         camera,
+        focus: camera.target,
+        reach: wide,
+        parts,
+        balls,
+        ..light(dim)
+    }
+}
+
+/// The room everything stands in, with nothing in it: the sun, the sky and the coral floor.
+pub(crate) fn light(dim: f32) -> Toy {
+    Toy {
+        camera: camera(Vec3::ZERO, 1.0),
         sun_direction: Vec3::new(-0.72, 0.34, 1.0),
         sun: Vec3::new(1.04, 0.93, 0.78) * dim,
         sky: Vec3::new(0.42, 0.42, 0.46) * dim,
         background: srgb(CORAL) * dim,
         floor: FLOOR,
         fade: (1.5, -2.6),
-        focus: camera.target,
-        reach: wide,
-        parts,
-        balls,
+        focus: Vec3::ZERO,
+        reach: 11.0,
+        parts: Vec::new(),
+        balls: Vec::new(),
         overlay: None,
+    }
+}
+
+/// A player's marble.
+pub(crate) fn ball(session: &Session, i: usize) -> Ball {
+    let pose = session.marble(i);
+    // Over a drop, what is under the glass is the floor.
+    let ground = session.sim.below(pose.at);
+    let wound = session.wound(i);
+    Ball {
+        at: pose.at,
+        turn: pose.turn,
+        r: MARBLE_R,
+        color: color(session.seats[i].color),
+        glow: wound * wound * 0.8,
+        pattern: (session.seats[i].color % 4) as f32,
+        ground: ground.unwrap_or((pose.at.with_z(FLOOR), Vec3::Z)),
     }
 }
 

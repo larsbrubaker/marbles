@@ -8,8 +8,12 @@
 use gfg_drive::ticks::FixedTicks;
 use glam::{Vec2, Vec3};
 
+use crate::arena;
 use crate::bench::{self, Cost};
+use crate::bot;
+use crate::course::MARBLE_R;
 use crate::hands::{Finger, Hands, Steer};
+use crate::knockout::Bout;
 use crate::look;
 pub use crate::sim::HZ;
 use crate::sim::{Command, Event, Pose, Saved, Sim, WIND_UP};
@@ -21,6 +25,52 @@ pub enum Stage {
     Lobby,
     Play,
     Done,
+}
+
+/// The speed two marbles must meet at to throw sparks, m/s, and how many seconds those last.
+const HARD: f32 = 2.2;
+pub const SPARK: f32 = 0.7;
+
+/// Where two marbles just met hard.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spark {
+    pub at: Vec3,
+    pub speed: f32,
+    pub age: f32,
+}
+
+/// What is being played.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Down Timber Run, against the clock or each other.
+    #[default]
+    Race,
+    /// Shoving each other off an arena that falls away (`knockout`).
+    Knockout,
+}
+
+impl Mode {
+    pub fn title(self) -> &'static str {
+        match self {
+            Mode::Race => "TIMBER RUN",
+            Mode::Knockout => "KNOCKOUT",
+        }
+    }
+
+    /// What a button that picks it says.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Race => "RACE",
+            Mode::Knockout => "KNOCKOUT",
+        }
+    }
+
+    pub fn other(self) -> Mode {
+        match self {
+            Mode::Race => Mode::Knockout,
+            Mode::Knockout => Mode::Race,
+        }
+    }
 }
 
 /// What a button on the screen does.
@@ -35,6 +85,8 @@ pub enum Action {
     Together,
     /// Start the party's race.
     Go,
+    /// Play this instead.
+    Mode(Mode),
 }
 
 /// How one way of steering has done.
@@ -67,7 +119,7 @@ pub enum Hit {
 
 /// How long a word stays, seconds, and one number of the count before a race.
 const WORD: f32 = 1.4;
-const COUNT: f32 = 0.75;
+pub(crate) const COUNT: f32 = 0.75;
 /// The lamps round a controller's dome.
 pub const WIND_LAMPS: f32 = 12.0;
 
@@ -92,9 +144,15 @@ impl Word {
 
 pub struct Session {
     pub stage: Stage,
+    pub mode: Mode,
+    pub bout: Bout,
+    /// Counts the times play or a menu has begun, round and round: a phone's hand is for one.
+    pub run: u8,
+    pub sparks: Vec<Spark>,
     pub hands: Hands,
     pub sim: Sim,
-    pub tally: [Tally; 3],
+    /// One for each way of steering here, and the last for a phone's, whichever way it steers.
+    pub tally: [Tally; 4],
     pub cost: Option<Cost>,
     /// Seconds a frame has been taking lately, as this device really draws them.
     pub frame: f32,
@@ -110,7 +168,7 @@ pub struct Session {
     pub seconds: f32,
     pub stage_age: f32,
     /// Seconds until a race may start: 0 for one player, who starts when they like.
-    count: f32,
+    pub(crate) count: f32,
     ticks: FixedTicks,
     hammer: [Pose; 2],
 }
@@ -119,6 +177,8 @@ pub struct Session {
 pub struct Seat {
     /// Their colour's number: a phone's seat, so it never changes under them.
     pub color: usize,
+    /// Nobody's: `bot` steers it.
+    pub bot: bool,
     /// The push as the screen shows it, and the button: read for every seat but the first.
     pub hand: (Vec2, bool),
     /// The marble one tick ago and now: the picture is drawn between them.
@@ -140,6 +200,7 @@ impl Seat {
     fn new(color: usize, at: Pose) -> Seat {
         Seat {
             color,
+            bot: false,
             hand: (Vec2::ZERO, false),
             marble: [at; 2],
             focus: at.at,
@@ -168,8 +229,12 @@ impl Session {
         let sim = Sim::with(players);
         Session {
             stage: Stage::Choose,
+            mode: Mode::Race,
+            bout: Bout::default(),
+            run: 0,
+            sparks: Vec::new(),
             hands: Hands::new(Steer::Stick),
-            tally: [Tally::default(); 3],
+            tally: [Tally::default(); 4],
             cost: None,
             frame: 1.0 / 60.0,
             best_yet: false,
@@ -206,19 +271,31 @@ impl Session {
             }
             Action::Go if self.party && !self.seats.is_empty() => self.begin(Stage::Play),
             Action::Go => {}
+            Action::Mode(mode) => {
+                self.mode = mode;
+                self.begin(match self.party {
+                    true => Stage::Lobby,
+                    false => Stage::Choose,
+                });
+            }
             Action::Measure => self.cost = Some(bench::measure()),
         }
     }
 
     fn begin(&mut self, stage: Stage) {
         self.stage = stage;
+        self.run = self.run.wrapping_add(1);
         self.stage_age = 0.0;
         self.count = 0.0;
         self.hands.let_go();
-        let colors: Vec<usize> = self.seats.iter().map(|s| s.color).collect();
+        self.bout.shout = None;
+        let people = self.seats.iter().filter(|s| !s.bot);
+        let colors: Vec<usize> = people.map(|s| s.color).collect();
         self.seat(&colors);
         self.hammer = [self.sim.hammer(); 2];
-        if stage == Stage::Play && (self.party || self.seats.len() > 1) {
+        if stage == Stage::Play && self.mode == Mode::Knockout {
+            self.start_match();
+        } else if stage == Stage::Play && self.seats.len() > 1 {
             self.count = 3.0 * COUNT;
             self.say_count();
         }
@@ -226,10 +303,49 @@ impl Session {
 
     /// Puts new marbles at the start, one of each of these colours.
     pub(crate) fn seat(&mut self, colors: &[usize]) {
-        self.sim = Sim::with(colors.len());
+        self.sim = match self.mode {
+            Mode::Race => Sim::with(colors.len()),
+            Mode::Knockout => Sim::arena(colors.len(), None),
+        };
         self.seats = (colors.iter().enumerate())
             .map(|(i, c)| Seat::new(*c, self.sim.marble(i)))
             .collect();
+    }
+
+    /// Everyone's marble is where the simulation has just put it, with nothing in between.
+    pub(crate) fn rest_marbles(&mut self) {
+        for (i, seat) in self.seats.iter_mut().enumerate() {
+            seat.marble = [self.sim.marble(i); 2];
+            seat.focus = seat.marble[1].at;
+        }
+    }
+
+    /// A match is won, and the arena stands still behind the result.
+    fn is_over(&self) -> bool {
+        self.mode == Mode::Knockout && self.stage == Stage::Done
+    }
+
+    /// Whether one person plays, on this device or by phone.
+    pub fn is_solo(&self) -> bool {
+        self.seats.iter().filter(|s| !s.bot).count() == 1
+    }
+
+    /// Whether everyone is on one picture, rather than each having their own.
+    pub fn is_shared(&self) -> bool {
+        self.mode == Mode::Knockout || self.seats.len() <= 1
+    }
+
+    /// How the player alone here is doing, the way they steer.
+    pub fn own_tally(&self) -> &Tally {
+        &self.tally[self.steering()]
+    }
+
+    fn steering(&self) -> usize {
+        if self.party {
+            3
+        } else {
+            self.hands.steer as usize
+        }
     }
 
     /// Who is in the lobby now, by colour. Those who were there roll on where they are.
@@ -242,24 +358,42 @@ impl Session {
             .map(|(i, s)| (s.color, self.sim.marble(i).at, self.sim.velocity(i)))
             .collect();
         self.seat(colors);
+        let mut stayed = Vec::new();
         for (color, at, velocity) in was {
             if let Some(who) = colors.iter().position(|c| *c == color) {
                 self.place(who, at, velocity);
+                stayed.push(who);
+            }
+        }
+        // Whoever is new starts clear of those who rolled into their place.
+        for who in (0..colors.len()).filter(|i| !stayed.contains(i)) {
+            let clear = |at: &Vec3| {
+                let mut others = (0..colors.len()).filter(|o| *o != who);
+                others.all(|o| self.sim.marble(o).at.distance(*at) > 2.5 * MARBLE_R)
+            };
+            let own = self.sim.marble(who).at;
+            let places = (0..12).map(|i| self.sim.start(i, 12));
+            if let Some(at) = std::iter::once(own).chain(places).find(clear) {
+                self.place(who, at, Vec3::ZERO);
             }
         }
     }
 
     /// Puts up the number the count has reached.
-    fn say_count(&mut self) {
+    pub(crate) fn say_count(&mut self) {
         let n = (self.count / COUNT).ceil() as u32;
         if n == 0 {
             self.sim.go();
         }
+        let word = match n {
+            0 => Word::new("GO!", 0.9),
+            n => Word::new(&n.to_string(), COUNT),
+        };
         for seat in &mut self.seats {
-            seat.word = match n {
-                0 => Word::new("GO!", 0.9),
-                n => Word::new(&n.to_string(), COUNT),
-            };
+            seat.word.clone_from(&word);
+        }
+        if self.mode == Mode::Knockout {
+            self.bout.shout = word;
         }
     }
 
@@ -330,11 +464,14 @@ impl Session {
             return false;
         }
         self.count = 0.0;
-        for (i, seat) in self.seats.iter_mut().enumerate() {
-            seat.word = None;
-            seat.marble = [self.sim.marble(i); 2];
-            seat.focus = seat.marble[1].at;
+        if self.mode == Mode::Knockout && self.stage == Stage::Play {
+            // Kept during the count, which is not kept: the floor must still fall.
+            self.sim.go();
         }
+        for seat in &mut self.seats {
+            seat.word = None;
+        }
+        self.rest_marbles();
         self.hammer = [self.sim.hammer(); 2];
         true
     }
@@ -357,6 +494,9 @@ impl Session {
     }
 
     fn tick(&mut self, sound: &mut Sound) {
+        if self.is_over() {
+            return self.rest_marbles();
+        }
         let playing = self.stage != Stage::Choose && self.count <= 0.0;
         if self.count > 0.0 {
             let was = (self.count / COUNT).ceil();
@@ -371,15 +511,18 @@ impl Session {
         let commands: Vec<Command> = self
             .seats
             .iter()
-            .map(|s| match playing {
-                true => Command::new(look::to_world(s.hand.0), s.hand.1),
-                false => Command::default(),
+            .enumerate()
+            .map(|(i, s)| match (playing, s.bot) {
+                (true, true) => bot::command(&self.sim, i),
+                (true, false) => Command::new(look::to_world(s.hand.0), s.hand.1),
+                (false, _) => Command::default(),
             })
             .collect();
-        let waiting = !self.party && self.sim.state(0).started.is_none();
+        let race = self.stage == Stage::Play && self.mode == Mode::Race;
+        let waiting = race && self.is_solo() && self.sim.state(0).started.is_none();
         self.sim.step(&commands);
         if waiting && self.sim.state(0).started.is_some() {
-            self.tally[self.hands.steer as usize].runs += 1;
+            self.tally[self.steering()].runs += 1;
         }
         for (i, seat) in self.seats.iter_mut().enumerate() {
             seat.marble = [seat.marble[1], self.sim.marble(i)];
@@ -388,6 +531,10 @@ impl Session {
         for (who, event) in self.sim.take_events() {
             self.on_event(who, event, sound);
         }
+        if self.sim.is_arena() && arena::tiles().any(|t| self.sim.tile_left(t) == 0) {
+            sound.hits.push(Hit::Knock(0.5));
+        }
+        self.judge(sound);
     }
 
     /// The cameras and the words, `dt` seconds on.
@@ -397,7 +544,7 @@ impl Session {
         for i in 0..self.seats.len() {
             // Only the fastest is heard: the rest would be a drone.
             let state = self.sim.state(i);
-            if state.grounded && !state.falling() {
+            if state.grounded && !state.falling() && !self.is_over() {
                 sound.roll = sound.roll.max(self.sim.velocity(i).length() / 9.0).min(1.0);
             }
             // Off the edge, the camera watches the marble go rather than going with it.
@@ -409,13 +556,13 @@ impl Session {
             }
             let seat = &mut self.seats[i];
             seat.fall_age += dt;
-            if let Some(word) = &mut seat.word {
-                word.age += dt;
-                if word.age >= word.life {
-                    seat.word = None;
-                }
-            }
+            pass(&mut seat.word, dt);
         }
+        pass(&mut self.bout.shout, dt);
+        for spark in &mut self.sparks {
+            spark.age += dt;
+        }
+        self.sparks.retain(|s| s.age < SPARK);
     }
 
     fn on_event(&mut self, who: usize, event: Event, sound: &mut Sound) {
@@ -424,6 +571,9 @@ impl Session {
         let race = matches!(event, Event::Checkpoint(_) | Event::Finish);
         if who >= self.seats.len() || (race && self.stage == Stage::Lobby) {
             return;
+        }
+        if let Event::Out(by) = event {
+            return self.knocked_out(by, sound);
         }
         let before = sound.hits.len();
         self.happened(who, event, sound);
@@ -454,17 +604,28 @@ impl Session {
                 sound.hits.push(Hit::Checkpoint);
                 self.seats[who].word = Word::new("CHECKPOINT", WORD);
             }
+            // `on_event` has had it.
+            Event::Out(_) => {}
+            Event::Met(at, speed) => {
+                if speed > HARD {
+                    self.sparks.push(Spark {
+                        at,
+                        speed,
+                        age: 0.0,
+                    });
+                }
+            }
             Event::Finish => {
                 sound.hits.push(Hit::Finish);
-                let place = self.seats.iter().filter(|s| s.place.is_some()).count();
-                self.seats[who].place = Some(place);
-                if self.party || self.seats.len() > 1 {
+                if self.seats.len() > 1 {
+                    let place = self.seats.iter().filter(|s| s.place.is_some()).count();
+                    self.seats[who].place = Some(place);
                     self.seats[who].word = Word::new("FINISH!", 1.6);
                     self.end_if_all_in();
                     return;
                 }
                 let time = self.sim.state(0).clock();
-                let t = &mut self.tally[self.hands.steer as usize];
+                let t = &mut self.tally[self.steering()];
                 t.finishes += 1;
                 self.best_yet = t.best.is_none_or(|b| time < b);
                 if self.best_yet {
@@ -474,6 +635,16 @@ impl Session {
                 self.stage_age = 0.0;
                 self.seats[0].word = None;
             }
+        }
+    }
+}
+
+/// Lets a word stay `dt` longer, and takes it down when its time is up.
+fn pass(word: &mut Option<Word>, dt: f32) {
+    if let Some(w) = word {
+        w.age += dt;
+        if w.age >= w.life {
+            *word = None;
         }
     }
 }

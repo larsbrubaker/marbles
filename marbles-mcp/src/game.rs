@@ -14,7 +14,7 @@ use gfg_scene::Camera;
 use glam::{Vec2, Vec3};
 use marbles::controller::Controller;
 use marbles::hands::Steer;
-use marbles::run::{Action, Session, Stage};
+use marbles::run::{Action, Mode, Session, Stage};
 use marbles::sim::{Saved, HZ};
 use marbles::view::{RollView, Screen, Shared, Site, State};
 use serde_json::{json, Value};
@@ -133,6 +133,11 @@ impl Game {
             "new_game" => {
                 let players = whole(v, "players").unwrap_or(1).clamp(1, 8);
                 let mut session = Session::with(players);
+                match text(v, "mode").as_str() {
+                    "" | "race" => {}
+                    "knockout" => session.act(Action::Mode(Mode::Knockout)),
+                    other => return Err(format!("no mode {other:?}: race or knockout")),
+                }
                 if v.get("menu").and_then(Value::as_bool) != Some(true) {
                     session.act(Action::Pick(Steer::Stick));
                 }
@@ -244,6 +249,9 @@ impl Game {
             }
             let state = self.state.borrow();
             let s = &state.session;
+            if to_finish && s.stage == Stage::Done {
+                break;
+            }
             if to_finish && (0..s.seats.len()).all(|i| s.sim.state(i).finished.is_some()) {
                 break;
             }
@@ -343,6 +351,9 @@ impl Game {
                 let st = s.sim.state(i);
                 json!({
                     "player": s.seats[i].color,
+                    "bot": s.seats[i].bot,
+                    "score": s.bout.scores.get(i),
+                    "out": st.out,
                     "away": s.seats[i].away,
                     "at": round(s.sim.marble(i).at),
                     "velocity": round(s.sim.velocity(i)),
@@ -360,6 +371,8 @@ impl Game {
             "room": state.room(),
             "tick": s.sim.state(0).tick,
             "stage": match s.stage { Stage::Choose => "menu", Stage::Lobby => "lobby", Stage::Play => "play", Stage::Done => "done" },
+            "mode": s.mode.name(),
+            "round": s.bout.round,
             "hash": format!("{:016x}", s.sim.hash()),
             "players": players,
         })

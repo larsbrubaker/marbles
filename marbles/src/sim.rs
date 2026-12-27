@@ -1,4 +1,4 @@
-//! Marbles on Timber Run, moved in numbered ticks of a sixtieth of a second. A tick's only
+//! Marbles on Timber Run or in the Knockout arena, moved in numbered ticks of a sixtieth of a second. A tick's only
 //! input is one `Command` of whole numbers for each marble, and nothing here reads a clock, a random number or the
 //! platform's trigonometry, so the same commands give the same run, bit for bit, on every
 //! machine; `Sim::hash` is how a test (and later a server) checks that. `Sim::save` and
@@ -11,14 +11,14 @@
 //! steering (or the way it is rolling). In the air steering is weak and the button does nothing.
 
 use box3d_rust::body::{
-    body_apply_force_to_center, body_get_angular_velocity, body_get_contact_data,
+    body_apply_force_to_center, body_disable, body_get_angular_velocity, body_get_contact_data,
     body_get_linear_velocity, body_get_transform, body_set_angular_velocity,
     body_set_linear_velocity, body_set_target_transform, body_set_transform, create_body,
 };
 use box3d_rust::geometry::{Capsule, Sphere};
 use box3d_rust::hull::make_box_hull;
 use box3d_rust::math_functions::compute_cos_sin;
-use box3d_rust::mesh::{create_mesh, MeshDef};
+use box3d_rust::mesh::create_mesh;
 use box3d_rust::recording::hash_world_state;
 use box3d_rust::recording::snapshot::{deserialize_into_shell, serialize_world};
 use box3d_rust::recording::{GeometryRegistry, RecBuffer};
@@ -30,10 +30,13 @@ use box3d_rust::types::{
     ShapeDef,
 };
 use box3d_rust::world::{world_cast_ray_closest, world_get_contact_events, World};
-use box3d_rust::{BodyId, Quat as BQuat, Transform, Vec3 as BVec3};
+use box3d_rust::{BodyId, Quat as BQuat, ShapeId, Transform, Vec3 as BVec3};
 use glam::{Mat3, Quat, Vec2, Vec3};
 
+use crate::arena::{self, Tile};
 use crate::course::{self, MARBLE_R};
+use crate::floor::Floor;
+use crate::roads;
 
 /// Ticks a second.
 pub const HZ: u32 = 60;
@@ -60,6 +63,14 @@ const ROLLING: f32 = 1.4;
 const MARBLE_KG: f32 = 1.0;
 /// Ticks from falling to being put back.
 const BACK_AFTER: u32 = 40;
+
+/// In the arena marbles throw each other harder than glass would: this much of the speed they met
+/// at is added to each, and this much more to whoever is hit by a burst.
+const SHOVE: f32 = 0.55;
+const BURST_SHOVE: f32 = 0.6;
+/// Ticks a burst counts for, and that a touch counts as the reason for a fall.
+const BURSTING: u32 = 30;
+const BLAMED: u32 = 180;
 
 /// The marble's shape category; everything else is the course.
 const MARBLE: u64 = 0x2;
@@ -104,6 +115,10 @@ pub enum Event {
     Back,
     Checkpoint(usize),
     Finish,
+    /// It met another marble in an arena: where, and at what speed.
+    Met(Vec3, f32),
+    /// Out of the round, and who knocked it off, if anyone had touched it lately.
+    Out(Option<usize>),
 }
 
 /// What the game knows beyond the physics.
@@ -121,6 +136,11 @@ pub struct State {
     pub grounded: bool,
     /// The tick the marble fell, while it is off.
     fell_at: Option<u32>,
+    /// Out of an arena's round, for good.
+    pub out: bool,
+    /// Who touched it last in an arena, and when; and when it last burst.
+    touched: Option<(usize, u32)>,
+    burst: Option<u32>,
 }
 
 impl State {
@@ -132,6 +152,11 @@ impl State {
 
     pub fn falling(&self) -> bool {
         self.fell_at.is_some()
+    }
+
+    /// Out, and fallen out of sight.
+    pub fn gone(&self) -> bool {
+        self.out && self.fell_at.is_some_and(|at| self.tick - at >= BACK_AFTER)
     }
 }
 
@@ -156,6 +181,7 @@ impl Pose {
 pub struct Saved {
     tick: u32,
     states: Vec<State>,
+    floor: Option<Floor>,
     world: Vec<u8>,
     shapes: GeometryRegistry,
 }
@@ -174,7 +200,9 @@ struct Marble {
 pub struct Sim {
     pub(crate) world: World,
     marbles: Vec<Marble>,
-    hammer: BodyId,
+    /// The course's; an arena has none.
+    hammer: Option<BodyId>,
+    floor: Option<Floor>,
     tick: u32,
     /// Whose event it is, and what happened.
     events: Vec<(usize, Event)>,
@@ -210,7 +238,7 @@ pub(crate) fn frame(along: Vec3) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(x, y, x.cross(y)))
 }
 
-fn wood() -> ShapeDef {
+pub(crate) fn wood() -> ShapeDef {
     let mut d = default_shape_def();
     d.base_material.friction = 0.9;
     d.base_material.restitution = 0.1;
@@ -218,61 +246,36 @@ fn wood() -> ShapeDef {
     d
 }
 
-/// How near a corner lies to a line to be on it, metres.
-const TOUCHING: f32 = 0.002;
-
-/// How far along `a` to `b` (0 to 1) `p` is, if it lies between them.
-fn along(a: Vec3, b: Vec3, p: Vec3) -> Option<f32> {
-    let ab = b - a;
-    let t = (p - a).dot(ab) / ab.length_squared();
-    let on = (a + ab * t).distance(p) < TOUCHING;
-    (on && (0.0..=1.0).contains(&t)).then_some(t)
+/// A post for marbles to bounce off, its round top clear of any marble so one only meets its side.
+pub(crate) fn add_post(world: &mut World, body: BodyId, foot: Vec3, bounce: f32) -> ShapeId {
+    let c = Capsule {
+        center1: bv(foot - Vec3::Z * 0.1),
+        center2: bv(foot + Vec3::Z * course::PEG_HIGH),
+        radius: course::PEG_R,
+    };
+    let mut def = wood();
+    def.base_material.friction = 0.2;
+    def.base_material.restitution = bounce;
+    create_capsule_shape(world, body, &def, &c)
 }
 
-/// The roads as one mesh. Where roads meet they share their edges, whatever their widths: each
-/// edge is cut at its neighbours' corners, and no wall stands under a shared stretch. Without
-/// that, a marble crossing a perfectly level joint is kicked by the hidden corner under it.
-fn road_mesh() -> MeshDef {
-    let mut def = MeshDef {
-        weld_vertices: true,
-        weld_tolerance: TOUCHING,
-        identify_edges: true,
-        ..MeshDef::default()
-    };
-    let mut triangle = |a: Vec3, b: Vec3, c: Vec3| {
-        let first = def.vertices.len() as i32;
-        def.vertices.extend([bv(a), bv(b), bv(c)]);
-        def.indices.extend([first, first + 1, first + 2]);
-    };
-    let tops: Vec<[Vec3; 4]> = course::roads().iter().map(course::Road::corners).collect();
-    let down = Vec3::new(0.0, 0.0, -course::ROAD_THICK);
-    for (i, top) in tops.iter().enumerate() {
-        let others = || tops.iter().enumerate().filter(move |(k, _)| *k != i);
-        let middle = (top[0] + top[2]) / 2.0;
-        for side in 0..4 {
-            let (a, b) = (top[side], top[(side + 1) % 4]);
-            let mut cuts: Vec<f32> = others()
-                .flat_map(|(_, t)| t.iter().filter_map(|p| along(a, b, *p)))
-                .chain([0.0, 1.0])
-                .collect();
-            cuts.sort_by(f32::total_cmp);
-            cuts.dedup_by(|x, y| (*x - *y) * a.distance(b) < TOUCHING);
-            for cut in cuts.windows(2) {
-                let (p, q) = (a.lerp(b, cut[0]), a.lerp(b, cut[1]));
-                triangle(middle, p, q);
-                let shared = others().any(|(_, t)| {
-                    (0..4).any(|k| along(t[k], t[(k + 1) % 4], (p + q) / 2.0).is_some())
-                });
-                if !shared {
-                    triangle(p, p + down, q + down);
-                    triangle(p, q + down, q);
-                }
-            }
-        }
-        triangle(top[0] + down, top[2] + down, top[1] + down);
-        triangle(top[0] + down, top[3] + down, top[2] + down);
-    }
-    def
+fn empty_world() -> World {
+    let mut def = default_world_def();
+    def.gravity = bv(Vec3::new(0.0, 0.0, -GRAVITY));
+    // The marble never rests for long, and a sleeping body would answer a push a tick late.
+    def.enable_sleep = false;
+    World::new(&def)
+}
+
+fn add_marbles(world: &mut World, at: impl Iterator<Item = Vec3>) -> Vec<Marble> {
+    at.map(|at| Marble {
+        body: add_marble(world, at),
+        state: State {
+            grounded: true,
+            ..State::default()
+        },
+    })
+    .collect()
 }
 
 /// The hammer's turn at a tick: a pendulum's, from Box3D's own sine.
@@ -297,14 +300,9 @@ impl Sim {
 
     /// `players` marbles on the start deck: one in the middle, or rows of four.
     pub fn with(players: usize) -> Sim {
-        let mut def = default_world_def();
-        def.gravity = bv(Vec3::new(0.0, 0.0, -GRAVITY));
-        // The marble never rests for long, and a sleeping body would answer a push a tick late.
-        def.enable_sleep = false;
-        let mut world = World::new(&def);
-
+        let mut world = empty_world();
         let ground = create_body(&mut world, &default_body_def());
-        let mesh = create_mesh(&road_mesh(), None).expect("the roads make a mesh");
+        let mesh = create_mesh(&roads::mesh(), None).expect("the roads make a mesh");
         create_mesh_shape(&mut world, ground, &wood(), &mesh, bv(Vec3::ONE));
         for r in course::rails() {
             let along = r.b - r.a;
@@ -319,16 +317,7 @@ impl Sim {
             create_hull_shape(&mut world, body, &def, &hull.base);
         }
         for peg in course::pegs() {
-            // Its round top stands clear of any marble, so a marble only meets its side.
-            let c = Capsule {
-                center1: bv(peg - Vec3::Z * 0.1),
-                center2: bv(peg + Vec3::Z * course::PEG_HIGH),
-                radius: course::PEG_R,
-            };
-            let mut def = wood();
-            def.base_material.friction = 0.2;
-            def.base_material.restitution = 0.7;
-            create_capsule_shape(&mut world, ground, &def, &c);
+            add_post(&mut world, ground, peg, 0.7);
         }
 
         let mut d = default_body_def();
@@ -346,22 +335,50 @@ impl Sim {
         def.base_material.restitution = 0.4;
         create_capsule_shape(&mut world, hammer, &def, &c);
 
-        let marbles = (0..players.max(1))
-            .map(|i| Marble {
-                body: add_marble(&mut world, course::start(i, players)),
-                state: State {
-                    grounded: true,
-                    ..State::default()
-                },
-            })
-            .collect();
+        let starts = (0..players.max(1)).map(|i| course::start(i, players));
         Sim {
+            marbles: add_marbles(&mut world, starts),
             world,
-            marbles,
-            hammer,
+            hammer: Some(hammer),
+            floor: None,
             tick: 0,
             events: Vec::new(),
         }
+    }
+
+    /// `players` marbles in the Knockout arena, for this round of it: each marble that falls is
+    /// out, and from `go` the floor falls away. With no round it is only a place to roll about.
+    pub fn arena(players: usize, round: Option<u32>) -> Sim {
+        let mut world = empty_world();
+        let floor = Floor::new(&mut world, round);
+        let players = players.max(1);
+        let starts = (0..players).map(|i| arena::start(i, players).extend(arena::TOP + MARBLE_R));
+        Sim {
+            marbles: add_marbles(&mut world, starts),
+            world,
+            hammer: None,
+            floor: Some(floor),
+            tick: 0,
+            events: Vec::new(),
+        }
+    }
+
+    /// Where marble `i` of `players` starts here.
+    pub fn start(&self, i: usize, players: usize) -> Vec3 {
+        match self.is_arena() {
+            true => arena::start(i, players).extend(arena::TOP + MARBLE_R),
+            false => course::start(i, players),
+        }
+    }
+
+    pub fn is_arena(&self) -> bool {
+        self.floor.is_some()
+    }
+
+    /// Ticks until this tile falls, counted below nothing once it has; far off while none does.
+    pub fn tile_left(&self, tile: Tile) -> i32 {
+        let floor = self.floor.as_ref();
+        floor.map_or(i32::MAX, |f| f.left(tile, self.tick))
     }
 
     pub fn players(&self) -> usize {
@@ -383,7 +400,11 @@ impl Sim {
 
     /// The hammer's axle and turn; its head hangs `HAMMER_ARM` below.
     pub fn hammer(&self) -> Pose {
-        self.pose(self.hammer)
+        let still = Pose {
+            at: course::HAMMER_AXLE,
+            turn: Quat::IDENTITY,
+        };
+        self.hammer.map_or(still, |h| self.pose(h))
     }
 
     fn pose(&self, body: BodyId) -> Pose {
@@ -398,6 +419,9 @@ impl Sim {
     pub fn go(&mut self) {
         for m in &mut self.marbles {
             m.state.started.get_or_insert(m.state.tick);
+        }
+        if let Some(floor) = &mut self.floor {
+            floor.go(self.tick);
         }
     }
 
@@ -429,17 +453,25 @@ impl Sim {
     /// Runs one tick; a marble with no command is left alone.
     pub fn step(&mut self, commands: &[Command]) {
         self.tick += 1;
-        let target = Transform {
-            p: bv(course::HAMMER_AXLE),
-            q: bq(hammer_turn(self.tick)),
-        };
-        body_set_target_transform(&mut self.world, self.hammer, target, DT, true);
+        if let Some(hammer) = self.hammer {
+            let target = Transform {
+                p: bv(course::HAMMER_AXLE),
+                q: bq(hammer_turn(self.tick)),
+            };
+            body_set_target_transform(&mut self.world, hammer, target, DT, true);
+        }
+        if let Some(floor) = &mut self.floor {
+            floor.crumble(&mut self.world, self.tick);
+        }
         for who in 0..self.marbles.len() {
             let command = commands.get(who).copied().unwrap_or_default();
             let s = &mut self.marbles[who].state;
             s.tick = self.tick;
             if s.started.is_none() && command != Command::default() {
                 s.started = Some(s.tick);
+            }
+            if s.gone() {
+                continue;
             }
             if s.finished.is_none() {
                 self.drive(who, command);
@@ -492,27 +524,58 @@ impl Sim {
         if wind >= WIND_LEAST && way.length() > 0.2 {
             let share = (wind - WIND_LEAST) as f32 / (WIND_UP - WIND_LEAST) as f32;
             let speed = BURST.0 + (BURST.1 - BURST.0) * share;
-            let add = (way.normalize() * speed).extend(0.0);
-            // Rolling at the new speed at once, so the road takes none of it back.
-            let spin = Vec3::Z.cross(add) / MARBLE_R;
-            let body = self.marbles[who].body;
-            let v = self.velocity(who) + add;
-            let w = gv(body_get_angular_velocity(&self.world, body)) + spin;
-            body_set_linear_velocity(&mut self.world, body, bv(v));
-            body_set_angular_velocity(&mut self.world, body, bv(w));
+            self.marbles[who].state.burst = Some(self.tick);
+            self.kick(who, way.normalize() * speed);
             self.events.push((who, Event::Burst(share)));
+        }
+    }
+
+    /// Adds this velocity, rolling at the new speed at once, so the road takes none of it back.
+    fn kick(&mut self, who: usize, add: Vec2) {
+        let add = add.extend(0.0);
+        let body = self.marbles[who].body;
+        let v = self.velocity(who) + add;
+        let w = gv(body_get_angular_velocity(&self.world, body)) + Vec3::Z.cross(add) / MARBLE_R;
+        body_set_linear_velocity(&mut self.world, body, bv(v));
+        body_set_angular_velocity(&mut self.world, body, bv(w));
+    }
+
+    /// Marbles that met in an arena at `speed`, `way` from the first to the second.
+    fn shove(&mut self, pair: [usize; 2], way: Vec2, speed: f32) {
+        let tick = self.tick;
+        let bursting = pair.map(|who| {
+            let burst = self.marbles[who].state.burst;
+            burst.is_some_and(|at| tick - at < BURSTING)
+        });
+        let between = (self.marble(pair[0]).at + self.marble(pair[1]).at) / 2.0;
+        self.events.push((pair[0], Event::Met(between, speed)));
+        for (i, way) in [(0, -way), (1, way)] {
+            let (who, by) = (pair[i], pair[1 - i]);
+            let extra = if bursting[1 - i] { BURST_SHOVE } else { 0.0 };
+            self.kick(who, way * speed * (SHOVE + extra));
+            self.marbles[who].state.touched = Some((by, tick));
         }
     }
 
     /// The hardest knock each marble took this tick.
     fn knocks(&mut self) {
         let mut hardest = vec![0.0f32; self.marbles.len()];
+        let mut met = Vec::new();
         for h in world_get_contact_events(&self.world).hit_events.iter() {
-            for shape in [h.shape_id_a, h.shape_id_b] {
+            let pair = [h.shape_id_a, h.shape_id_b].map(|shape| {
                 let body = shape_get_body(&self.world, shape);
-                if let Some(who) = self.marbles.iter().position(|m| m.body == body) {
-                    hardest[who] = hardest[who].max(h.approach_speed);
-                }
+                self.marbles.iter().position(|m| m.body == body)
+            });
+            for who in pair.into_iter().flatten() {
+                hardest[who] = hardest[who].max(h.approach_speed);
+            }
+            if let [Some(a), Some(b)] = pair {
+                met.push(([a, b], gv(h.normal).truncate(), h.approach_speed));
+            }
+        }
+        if self.is_arena() {
+            for (pair, way, speed) in met {
+                self.shove(pair, way, speed);
             }
         }
         for (who, speed) in hardest.into_iter().enumerate().filter(|(_, s)| *s > 0.0) {
@@ -521,6 +584,9 @@ impl Sim {
     }
 
     fn after_step(&mut self, who: usize) {
+        if self.marbles[who].state.gone() {
+            return;
+        }
         let grounded = body_get_contact_data(&self.world, self.marbles[who].body, 16)
             .iter()
             .flat_map(|c| &c.manifolds)
@@ -535,17 +601,30 @@ impl Sim {
         state.grounded = grounded;
         if let Some(fell) = state.fell_at {
             if state.tick - fell >= BACK_AFTER {
-                self.put_back(who);
+                if state.out {
+                    body_disable(&mut self.world, self.marbles[who].body);
+                } else {
+                    self.put_back(who);
+                }
             }
             return;
         }
-        if course::fallen(at) {
+        let fallen = match &self.floor {
+            Some(_) => at.z < arena::OUT,
+            None => course::fallen(at),
+        };
+        if fallen {
             state.fell_at = Some(state.tick);
             state.falls += 1;
             events.push((who, Event::Fell));
+            if self.floor.as_ref().is_some_and(Floor::is_round) {
+                state.out = true;
+                let by = state.touched.filter(|(_, at)| state.tick - at < BLAMED);
+                events.push((who, Event::Out(by.map(|(by, _)| by))));
+            }
             return;
         }
-        if !grounded {
+        if !grounded || self.floor.is_some() {
             return;
         }
         for (i, c) in course::checkpoints().iter().enumerate() {
@@ -572,7 +651,10 @@ impl Sim {
 
     /// Back to the last checkpoint, or beside it if another marble stands there.
     fn put_back(&mut self, who: usize) {
-        let home = course::checkpoints()[self.marbles[who].state.checkpoint].at;
+        let home = match &self.floor {
+            Some(_) => arena::start(who, self.marbles.len()).extend(arena::TOP),
+            None => course::checkpoints()[self.marbles[who].state.checkpoint].at,
+        };
         let free = |at: Vec3| {
             (0..self.marbles.len())
                 .all(|o| o == who || self.marble(o).at.distance(at) > 2.0 * MARBLE_R + 0.05)
@@ -600,6 +682,7 @@ impl Sim {
         Saved {
             tick: self.tick,
             states: self.marbles.iter().map(|m| m.state).collect(),
+            floor: self.floor.clone(),
             world: buffer.data,
             shapes,
         }
@@ -607,7 +690,7 @@ impl Sim {
 
     /// Goes back to `saved`. False, with nothing changed, if it cannot be read.
     pub fn restore(&mut self, saved: &Saved) -> bool {
-        if saved.states.len() != self.marbles.len() {
+        if saved.states.len() != self.marbles.len() || saved.floor.is_some() != self.is_arena() {
             return false;
         }
         let mut slots = saved.shapes.to_slots();
@@ -617,6 +700,7 @@ impl Sim {
         }
         self.world = world;
         self.tick = saved.tick;
+        self.floor.clone_from(&saved.floor);
         for (marble, state) in self.marbles.iter_mut().zip(&saved.states) {
             marble.state = *state;
         }

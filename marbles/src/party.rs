@@ -1,4 +1,4 @@
-//! Playing together on one big screen, every phone in the room a controller: the game's end. It
+//! Playing on a big screen by phone, alone or together, each phone a controller: the game's end. It
 //! opens a room through gfg-pad, fills in the seats' hands from what the phones say, and tells
 //! each phone how its own marble is doing. The phone's end is `controller`.
 
@@ -6,7 +6,7 @@ use gfg_pad::qr::QrCode;
 use gfg_pad::{Heard, Host, State, SEATS};
 use glam::Vec2;
 
-use crate::run::{Action, Hit, Seat, Session, Stage, WIND_LAMPS};
+use crate::run::{Action, Hit, Mode, Seat, Session, Stage, WIND_LAMPS};
 use crate::wire::{self, Face, ToGame, ToPad};
 
 /// Seconds without a word from a phone before its hand counts as open: phones say something
@@ -31,6 +31,8 @@ pub struct Party {
 #[derive(Clone, Default)]
 struct Phone {
     hand: (Vec2, bool),
+    /// Which run that hand is for.
+    run: u8,
     heard: f64,
     /// What it was last told, and when.
     face: Option<Face>,
@@ -68,7 +70,7 @@ impl Party {
 
     /// Takes in what the phones said. `now` is any clock's seconds.
     pub fn listen(&mut self, session: &mut Session, now: f64) {
-        let mut go = false;
+        let (mut go, mut mode) = (false, None);
         for news in self.host.poll(now) {
             match news {
                 Heard::Here(i) | Heard::Away(i) => {
@@ -78,25 +80,35 @@ impl Party {
                     }
                 }
                 Heard::Said(i, bytes) => match ToGame::read(&bytes) {
-                    Some(ToGame::Hand(push, button)) => {
+                    Some(ToGame::Hand(push, button, run)) => {
                         self.phones[i].hand = (push, button);
+                        self.phones[i].run = run;
                         self.phones[i].heard = now;
                     }
-                    Some(ToGame::Go) => go = true,
+                    Some(ToGame::Go) => {
+                        // A game under way is not for just anyone to start over.
+                        let who = seat_of(session, i);
+                        go |= session.stage != Stage::Play || is_free(session, who);
+                    }
+                    Some(ToGame::Mode(m)) if session.stage != Stage::Play => mode = Some(m),
+                    Some(ToGame::Mode(_)) => {}
                     None => {}
                 },
             }
         }
         let here = self.here();
         session.gather(&here);
-        // A race under way is not for one player to start over.
-        if go && matches!(session.stage, Stage::Lobby | Stage::Done) {
+        if let Some(mode) = mode.filter(|m| *m != session.mode) {
+            session.act(Action::Mode(mode));
+        }
+        if go {
             self.go(session);
         }
-        for seat in &mut session.seats {
+        for seat in session.seats.iter_mut().filter(|s| !s.bot) {
             let phone = &self.phones[seat.color];
             seat.away = !here.contains(&seat.color) || now - phone.heard > GONE;
-            seat.hand = match now - phone.heard < SILENT {
+            let fresh = now - phone.heard < SILENT && phone.run == session.run;
+            seat.hand = match fresh {
                 true => phone.hand,
                 false => (Vec2::ZERO, false),
             };
@@ -117,7 +129,10 @@ impl Party {
     pub fn tell(&mut self, session: &Session, now: f64) {
         for color in self.here() {
             let phone = &mut self.phones[color];
-            let who = session.seats.iter().position(|s| s.color == color);
+            let who = session
+                .seats
+                .iter()
+                .position(|s| s.color == color && !s.bot);
             let face = face(session, who);
             let same = phone.face.is_some_and(|was| {
                 Face {
@@ -151,23 +166,51 @@ impl Party {
     }
 }
 
+/// The seat of a phone's player; a bot may have the colour of one that came late.
+fn seat_of(session: &Session, color: usize) -> Option<usize> {
+    let mut seats = session.seats.iter();
+    seats.position(|s| s.color == color && !s.bot)
+}
+
+/// Whether the player in this seat, or a phone with none, may start a game while one is on.
+fn is_free(session: &Session, who: Option<usize>) -> bool {
+    let mut people = session.seats.iter().filter(|s| !s.bot);
+    (who.is_some() && session.is_solo()) || people.all(|s| s.away)
+}
+
 fn face(session: &Session, who: Option<usize>) -> Face {
     let stage = session.stage;
+    let mode = session.mode;
     let Some(who) = who else {
         return Face {
             stage,
+            mode,
+            free: is_free(session, None),
+            run: session.run,
             ..Face::default()
         };
     };
+    let knockout = mode == Mode::Knockout;
     let state = session.sim.state(who);
     Face {
         stage,
+        mode,
         playing: true,
+        free: is_free(session, Some(who)),
+        run: session.run,
+        score: match (knockout, stage) {
+            (true, Stage::Play) => session.bout.scores.get(who).copied(),
+            _ => None,
+        },
         place: session.seats[who].place,
         wound: (session.wound(who) * WIND_LAMPS).floor() / WIND_LAMPS,
         falling: state.falling(),
-        running: stage != Stage::Lobby && state.started.is_some() && state.finished.is_none(),
+        running: !knockout
+            && stage != Stage::Lobby
+            && state.started.is_some()
+            && state.finished.is_none(),
         clock: match stage {
+            _ if knockout => 0,
             Stage::Lobby => 0,
             _ => state.clock(),
         },

@@ -1,0 +1,223 @@
+//! The Knockout arena drawn: maple hexagons on painted blocks, floating on one fat post. A tile
+//! about to go turns red and shakes, then tumbles away; when is `arena`'s to say. The camera
+//! takes in the whole floor and comes closer as it shrinks, so everyone shares one picture.
+
+use gfg_scene::{srgb, Camera};
+use gfg_toy::mesh::At;
+use gfg_toy::{ease, Ball, Material, Mesh, MeshId, Overlay, Part, Toy, ToyRenderer};
+use glam::{Mat4, Quat, Vec2, Vec3};
+
+use crate::arena::{self, Tile, THICK, TOP, WARNING};
+use crate::look::{self, paint, turned_peg, wood, FLOOR, FOV, FROM, RED, TEAL, YELLOW};
+use crate::run::{Session, Spark, Stage, HZ, SPARK};
+use crate::signs::{CREAM, GOLD};
+use crate::sim::Sim;
+
+/// How much of a tile's thickness is its maple top.
+const LID: f32 = 0.17;
+/// Seconds a tile takes to fall out of sight.
+const TUMBLE: f32 = 1.3;
+
+pub struct ArenaSet {
+    /// By wood and by paint.
+    tiles: [[MeshId; 3]; 2],
+    middle: MeshId,
+    going: MeshId,
+    post: MeshId,
+    stand: MeshId,
+}
+
+fn tile(lid: (Material, Vec3), block: (Material, Vec3)) -> Mesh {
+    let mut m = Mesh::new();
+    let outline = |share: f32| arena::corners().map(|c| c * share);
+    m.cut(
+        At::flat(-Vec3::Z * LID / 2.0),
+        &outline(0.985),
+        LID,
+        0.035,
+        lid,
+    );
+    let high = THICK - LID;
+    let at = -Vec3::Z * (LID + high / 2.0 - 0.01);
+    m.cut(At::flat(at), &outline(0.93), high, 0.04, block);
+    m
+}
+
+impl ArenaSet {
+    pub fn new(renderer: &mut ToyRenderer) -> ArenaSet {
+        let paints = [RED, TEAL, YELLOW];
+        let maple = |c: u32| (Material::Wood, srgb(c));
+        let mut stand = Mesh::new();
+        let tall = TOP - THICK - FLOOR;
+        let foot = Vec3::Z * FLOOR;
+        // Stacked blocks, each its own width and colour, under the middle.
+        let blocks = [
+            (1.5, 0.16, TEAL),
+            (0.95, 0.30, YELLOW),
+            (0.7, 0.36, RED),
+            (1.0, 0.18, TEAL),
+        ];
+        let mut z = 0.0;
+        for (r, share, c) in blocks {
+            let high = share * tall;
+            let e = 0.09;
+            let p = [
+                (0.0, 0.0),
+                (r - e, 0.0),
+                (r, e),
+                (r, high - e),
+                (r - e, high),
+                (0.0, high),
+            ];
+            stand.turned(foot + Vec3::Z * z, &p.map(Vec2::from), paint(c));
+            z += high;
+        }
+        let mut post = Mesh::new();
+        turned_peg(&mut post, Vec3::ZERO, TEAL);
+        ArenaSet {
+            tiles: [0xE8B68C, 0xD79C6B]
+                .map(|w| paints.map(|c| renderer.add(tile(maple(w), paint(c))))),
+            middle: renderer.add(tile(paint(YELLOW), wood())),
+            going: renderer.add(tile(paint(RED), paint(RED))),
+            post: renderer.add(post),
+            stand: renderer.add(stand),
+        }
+    }
+
+    fn of(&self, t: Tile) -> MeshId {
+        if t.ring() == 0 {
+            return self.middle;
+        }
+        // Three colours of block and two of maple, so no two neighbours are quite alike.
+        let paint = (t.q - t.r).rem_euclid(3) as usize;
+        let wood = usize::from((t.q + 2 * t.r).rem_euclid(3) == 0);
+        self.tiles[wood][paint]
+    }
+
+    fn parts(&self, sim: &Sim) -> Vec<Part> {
+        let mut out = vec![Part::new(self.stand, Mat4::IDENTITY)];
+        let tick = sim.state(0).tick as f32;
+        for t in arena::tiles() {
+            let left = sim.tile_left(t);
+            let odd = (t.q * 7 + t.r * 13) as f32;
+            let mut at = t.middle().extend(TOP);
+            let mut turn = Quat::IDENTITY;
+            if left <= 0 {
+                let age = left.unsigned_abs() as f32 / HZ as f32;
+                if age > TUMBLE {
+                    continue;
+                }
+                at.z -= 7.0 * age * age;
+                let axis = Vec3::new(odd.sin(), odd.cos(), 0.0);
+                turn = Quat::from_axis_angle(axis, age * 2.4);
+            } else if left < WARNING as i32 {
+                // It shakes harder as its time comes.
+                let near = 1.0 - left as f32 / WARNING as f32;
+                at.x += (tick * 1.9 + odd).sin() * 0.03 * near;
+                at.y += (tick * 2.3 + odd).cos() * 0.03 * near;
+                at.z -= 0.05 * ease::smooth(near * 3.0);
+            }
+            let place = Mat4::from_rotation_translation(turn, at);
+            let warned = left < WARNING as i32;
+            let mut part = Part::new(if warned { self.going } else { self.of(t) }, place);
+            if warned && left > 0 {
+                part.glow = 0.12 + 0.12 * (tick * 0.35).sin();
+            }
+            out.push(part);
+            if arena::posts().any(|p| p == t) {
+                out.push(Part::new(self.post, place));
+            }
+        }
+        out
+    }
+}
+
+/// Little stars thrown up where two marbles met, more and faster the harder they did.
+fn burst(parts: &mut Vec<Part>, star: MeshId, spark: &Spark) {
+    let hard = (spark.speed / 8.0).min(1.0);
+    let many = 6 + (10.0 * hard) as usize;
+    let t = spark.age;
+    for i in 0..many {
+        let n = i as f32;
+        let odd = |k: f32| (n * 2.399 + k * 1.7 + spark.at.x * 5.0).sin();
+        let around = Vec2::from_angle(n / many as f32 * std::f32::consts::TAU + odd(0.0) * 0.4);
+        let out = around * (1.6 + 2.6 * hard) * (0.7 + 0.3 * odd(1.0)) * t;
+        let up = 0.25 + (3.0 + 1.5 * odd(2.0)) * t - 6.0 * t * t;
+        let size = (0.22 + 0.22 * hard) * (1.0 - ease::smooth(t / SPARK)) * ease::pop(t / 0.08);
+        let turn = Quat::from_euler(glam::EulerRot::XYZ, 0.9 + t * 6.0 * odd(3.0), t * 7.0, n);
+        let at = spark.at + out.extend(up);
+        let place = Mat4::from_scale_rotation_translation(Vec3::splat(size), turn, at);
+        let mut part = Part::new(star, place);
+        part.tint = srgb([GOLD, CREAM, YELLOW][i % 3]);
+        part.glow = 0.8 * (1.0 - t / SPARK);
+        parts.push(part);
+    }
+}
+
+/// How far the floor reaches now, for the camera: it closes in slowly after each ring goes.
+fn reach(session: &Session) -> f32 {
+    let sim = &session.sim;
+    // Each ring's share of the floor, let go over the seconds after its tiles have.
+    let far = |t: Tile| t.middle().length();
+    let whole = arena::tiles().map(far).fold(0.0, f32::max);
+    let mut out = whole;
+    for ring in (1..=arena::RINGS).rev() {
+        let of = |r: i32| {
+            let ring = arena::tiles().filter(move |t| t.ring() == r);
+            ring.map(far).fold(0.0, f32::max)
+        };
+        let last = (arena::tiles().filter(|t| t.ring() == ring))
+            .map(|t| sim.tile_left(t))
+            .max()
+            .unwrap_or(i32::MAX);
+        let gone = ease::smooth(-(last as f32) / (2.0 * HZ as f32));
+        out -= (of(ring) - of(ring - 1)) * gone;
+    }
+    // Never so close that a marble shoved off leaves the picture at once.
+    // And the winner stands small behind the result.
+    let least = if session.stage == Stage::Done {
+        7.0
+    } else {
+        2.6
+    };
+    out.max(least) + arena::TILE
+}
+
+/// Everyone on one picture of `size` pixels, lit to `dim` of full; the floor's middle is moved
+/// `aside` on the screen, in shares of its own reach.
+pub fn toy(session: &Session, set: &look::Set, size: Vec2, aside: Vec2, dim: f32) -> Toy {
+    let aspect = size.x / size.y.max(1.0);
+    let half = (FOV / 2.0).to_radians().tan();
+    let reach = reach(session);
+    // Its breadth fills the width or its foreshortened depth the height, whichever is tighter;
+    // the scores have the top.
+    let room = 1.0 + aside.abs().max_element();
+    let distance = (reach * 1.12 * room / (half * aspect)).max(reach * 0.88 / half);
+    let up = look::to_world(Vec2::Y).extend(0.0);
+    let right = look::to_world(Vec2::X).extend(0.0);
+    let target = Vec3::Z * (TOP - 0.2) + (up * (aside.y + 0.06) + right * aside.x) * reach;
+    let camera = session.eye.unwrap_or(Camera {
+        eye: target + FROM.normalize() * distance,
+        target,
+        fov_y: FOV.to_radians(),
+        near: 1.0,
+        far: distance + 60.0,
+    });
+    let mut parts = set.arena.parts(&session.sim);
+    for spark in &session.sparks {
+        burst(&mut parts, set.signs.star, spark);
+    }
+    let balls: Vec<Ball> = (0..session.seats.len())
+        .filter(|i| !session.sim.state(*i).gone())
+        .map(|i| look::ball(session, i))
+        .collect();
+    Toy {
+        camera,
+        parts,
+        balls,
+        focus: Vec3::Z * TOP,
+        reach: 13.0,
+        overlay: None::<Overlay>,
+        ..look::light(dim)
+    }
+}

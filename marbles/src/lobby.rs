@@ -6,11 +6,12 @@ use gfg_scene::srgb;
 use gfg_toy::{upright, Overlay, Toy};
 use glam::{Quat, Vec2};
 
+use crate::arena_look;
 use crate::course;
 use crate::hud::{self, unit, Button, INK, PAPER};
 use crate::look;
 use crate::party::Party;
-use crate::run::{Action, Session};
+use crate::run::{Action, Mode, Session};
 use crate::signs::{self, Frame, Line, Stand};
 
 /// The square the code is on: a share of the screen on the left, or low on an upright one.
@@ -35,6 +36,12 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
         size: small,
         action: Action::Menu,
     }];
+    let other = Vec2::new(120.0, 34.0) * u;
+    out.push(Button {
+        at: out[0].at - Vec2::X * (other.x + 8.0 * u),
+        size: other,
+        action: Action::Mode(session.mode.other()),
+    });
     if !session.seats.is_empty() {
         let big = Vec2::new(200.0, 62.0) * u;
         let at = if size.x > size.y {
@@ -60,7 +67,17 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
         Vec2::new(0.0, -3.2)
     };
     let focus = start + look::to_world(aside).extend(0.0);
-    let mut toy = look::scene(session, set, focus, size, 1.0);
+    let mut toy = match session.mode {
+        Mode::Race => look::scene(session, set, focus, size, 1.0),
+        Mode::Knockout => {
+            let aside = if size.x > size.y {
+                Vec2::new(-0.95, 0.0)
+            } else {
+                Vec2::new(0.0, -0.9)
+            };
+            arena_look::toy(session, set, size, aside, 1.0)
+        }
+    };
     let f = Frame { size };
     let mut parts = Vec::new();
     let (at, side) = square(size);
@@ -97,17 +114,17 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2) -> Toy {
     set.signs.write(&mut parts, title, &l, still);
     for b in buttons(session, size) {
         let go = b.action == Action::Go;
-        let (text, tint) = if go {
-            ("START", signs::GOLD)
-        } else {
-            ("MENU", signs::TEAL)
+        let (text, tint) = match b.action {
+            Action::Go => ("START", signs::GOLD),
+            Action::Mode(m) => (m.name(), signs::RED),
+            _ => ("MENU", signs::TEAL),
         };
         let beat = 1.0 + f32::from(go) * 0.03 * (now * 4.0).sin();
         set.signs.tile(&mut parts, &b, &f, tint, turn, beat);
         let high = b.size.y * if go { 0.52 } else { 0.37 };
         let middle = b.at + b.size / 2.0 - Vec2::Y * high * 0.36;
         let back = if go { signs::PLUM } else { signs::CREAM };
-        let l = line(text, middle, high, b.size.x, tint, back);
+        let l = line(text, middle, high, b.size.x * 0.84, tint, back);
         set.signs.write(&mut parts, text, &l, |_| Stand::STILL);
     }
     toy.overlay = Some(Overlay {
@@ -173,7 +190,11 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, party: &Party, size: Vec2
             size.y * 0.13,
         ),
         1 => (
-            "1 player in. Any phone can start".to_string(),
+            match session.mode {
+                Mode::Race => "1 player in. START to race the clock",
+                Mode::Knockout => "1 player in. START to play three bots",
+            }
+            .to_string(),
             size.y * 0.05,
         ),
         n => (

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use agg_gui::event::Key;
 use marbles::controller::Controller;
 use marbles::hands::Steer;
-use marbles::run::{Action, Stage};
+use marbles::run::{Action, Mode, Session, Stage};
 use marbles::view::{Shared, Site, State};
 use tungstenite::handshake::server::{Request, Response};
 use tungstenite::{Error, Message, WebSocket};
@@ -143,8 +143,8 @@ fn colors(tv: &Shared) -> Vec<usize> {
     tv.session.seats.iter().map(|s| s.color).collect()
 }
 
-#[test]
-fn phones_join_steer_their_own_marbles_and_may_leave() {
+/// A big screen with its lobby open, and no phones yet.
+fn table() -> (Table, String) {
     let site = relay();
     let tv = State::share();
     tv.borrow_mut().site = Some(Site {
@@ -152,10 +152,22 @@ fn phones_join_steer_their_own_marbles_and_may_leave() {
         path: "/play/marbles/".into(),
     });
     tv.borrow_mut().act(Action::Together);
-    let mut table = Table {
-        tv: tv.clone(),
+    let table = Table {
+        tv,
         phones: Vec::new(),
     };
+    (table, site)
+}
+
+fn act(t: &Table, phone: usize, action: Action) {
+    let mut p = t.phones[phone].borrow_mut();
+    p.controller.as_mut().unwrap().act(action);
+}
+
+#[test]
+fn phones_join_steer_their_own_marbles_and_may_leave() {
+    let (mut table, site) = table();
+    let tv = table.tv.clone();
     assert!(colors(&tv).is_empty());
     table.join(&site);
     table.until("the first phone", |t| colors(&t.tv) == [0]);
@@ -172,11 +184,7 @@ fn phones_join_steer_their_own_marbles_and_may_leave() {
     assert!(tv.borrow().session.sim.marble(0).at.distance(at) < 1.0);
 
     // Any phone starts the race; nobody moves before GO, and then only who pushes.
-    let c = |t: &Table, i: usize, action| {
-        let mut p = t.phones[i].borrow_mut();
-        p.controller.as_mut().unwrap().act(action);
-    };
-    c(&table, 1, Action::Go);
+    act(&table, 1, Action::Go);
     table.until("the race", |t| t.tv.borrow().session.stage == Stage::Play);
     up(&table.phones[1], true);
     table.until("the second phone's push", |t| {
@@ -193,7 +201,7 @@ fn phones_join_steer_their_own_marbles_and_may_leave() {
 
     // A race under way cannot be started over from a phone. A phone that goes lets go of its
     // marble, which stays; and when the rest are in, the race is over.
-    c(&table, 0, Action::Go);
+    act(&table, 0, Action::Go);
     table.phones.pop();
     table.until("the second phone gone", |t| {
         let tv = t.tv.borrow();
@@ -212,8 +220,123 @@ fn phones_join_steer_their_own_marbles_and_may_leave() {
     });
 
     // The next race is for whoever is here.
-    c(&table, 0, Action::Go);
+    act(&table, 0, Action::Go);
     table.until("the next race", |t| {
         t.tv.borrow().session.stage == Stage::Play && colors(&t.tv) == [0]
     });
+}
+
+#[test]
+fn one_phone_plays_alone_and_may_start_over_or_change_the_game() {
+    let (mut table, site) = table();
+    let tv = table.tv.clone();
+    let up = |p: &Shared, down| p.borrow_mut().hands().key(&Key::ArrowUp, down);
+    let stage = |t: &Table| t.tv.borrow().session.stage;
+    table.join(&site);
+    table.until("the phone", |t| colors(&t.tv) == [0]);
+
+    // Alone there is no count: the clock waits for the first push, as it does without a phone.
+    act(&table, 0, Action::Go);
+    table.until("the run", |t| stage(t) == Stage::Play);
+    assert!(tv.borrow().session.seats[0].word.is_none());
+    assert!(tv.borrow().session.sim.state(0).started.is_none());
+    up(&table.phones[0], true);
+    let running = |t: &Table| t.tv.borrow().session.sim.state(0).clock() > 30;
+    table.until("the clock", running);
+    up(&table.phones[0], false);
+
+    // It may start over in the middle, and what it was doing then is not carried into the new run.
+    let controller = |t: &Table, held| {
+        let mut p = t.phones[0].borrow_mut();
+        p.controller.as_mut().unwrap().held = held;
+    };
+    controller(&table, Some((glam::Vec2::X, false)));
+    table.until("a hard push", |t| {
+        t.tv.borrow().session.seats[0].hand.0.x > 0.9
+    });
+    let run = tv.borrow().session.run;
+    act(&table, 0, Action::Go);
+    controller(&table, None);
+    table.until("the run again", |t| t.tv.borrow().session.run != run);
+    for _ in 0..40 {
+        table.until("a frame", {
+            let mut n = 0;
+            move |_| {
+                n += 1;
+                n > 1
+            }
+        });
+        assert!(tv.borrow().session.sim.state(0).started.is_none());
+    }
+    up(&table.phones[0], true);
+    table.until("the clock again", running);
+    up(&table.phones[0], false);
+    let v = -glam::Vec3::Y * 3.0;
+    let ring = marbles::course::RING;
+    tv.borrow_mut().session.place(0, ring - v * 0.3, v);
+    table.until("the finish", |t| stage(t) == Stage::Done);
+    let tally = *tv.borrow().session.own_tally();
+    assert_eq!((tally.runs, tally.finishes), (2, 1));
+    assert!(tally.best.is_some_and(|b| b > 30));
+    table.until("its time on the phone, and no place", |t| {
+        let p = t.phones[0].borrow();
+        let shown = p.controller.as_ref().unwrap().shown();
+        shown.place.is_none() && shown.clock.is_some_and(|c| Some(c) == tally.best)
+    });
+
+    // The other game, from the phone; alone it has bots, and the phone shows the points.
+    act(&table, 0, Action::Mode(Mode::Knockout));
+    table.until("the other game", |t| {
+        t.tv.borrow().session.mode == Mode::Knockout && stage(t) == Stage::Lobby
+    });
+    act(&table, 0, Action::Go);
+    table.until("the match", |t| stage(t) == Stage::Play);
+    let bots = |t: &Shared| {
+        let t = t.borrow();
+        t.session.seats.iter().map(|s| s.bot).collect::<Vec<_>>()
+    };
+    assert_eq!(bots(&tv), [false, true, true, true]);
+    table.until("points on the phone", |t| {
+        let p = t.phones[0].borrow();
+        p.controller.as_ref().unwrap().shown().score.is_some()
+    });
+
+    // Someone who comes now, in a bot's colour, neither steers that bot nor stops the match.
+    table.join(&site);
+    act(&table, 1, Action::Go);
+    act(&table, 1, Action::Mode(Mode::Race));
+    let start = tv.borrow().session.sim.state(0).tick;
+    table.until("a while of it", |t| {
+        t.tv.borrow().session.sim.state(0).tick > start + 90
+    });
+    assert_eq!(bots(&tv), [false, true, true, true]);
+    {
+        let p = table.phones[1].borrow();
+        assert_eq!(p.controller.as_ref().unwrap().shown().score, None);
+    }
+
+    // Once the player has gone, whoever is left may start a game of their own.
+    table.phones.remove(0);
+    table.until("the player gone", |t| t.tv.borrow().session.seats[0].away);
+    act(&table, 0, Action::Go);
+    table.until("the other's match", |t| colors(&t.tv)[0] == 1);
+    assert_eq!(bots(&tv), [false, true, true, true]);
+}
+
+#[test]
+fn everyone_who_joins_a_lobby_has_room() {
+    for mode in [Mode::Race, Mode::Knockout] {
+        let mut s = Session::new();
+        s.act(Action::Mode(mode));
+        s.act(Action::Together);
+        for many in 1..=8 {
+            s.gather(&(0..many).collect::<Vec<_>>());
+            for i in 0..many {
+                for k in 0..i {
+                    let apart = s.sim.marble(i).at.distance(s.sim.marble(k).at);
+                    assert!(apart > 0.75, "{mode:?}: {k} and {i} of {many}: {apart}");
+                }
+            }
+        }
+    }
 }

@@ -18,8 +18,9 @@ use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
 use crate::hands::{Hands, Steer};
 use crate::hud;
+use crate::knockout::NAMES;
 use crate::look::color;
-use crate::run::{time, Action, Seat, Session, Stage, Word};
+use crate::run::{time, Action, Mode, Seat, Session, Stage, Word};
 
 const HIGH: f32 = 10.0;
 const CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:!";
@@ -54,7 +55,7 @@ struct Tile {
 
 pub struct Signs {
     glyphs: HashMap<char, Glyph>,
-    star: MeshId,
+    pub star: MeshId,
     tiles: [Tile; 4],
     pub ring: MeshId,
     pub cap: MeshId,
@@ -247,7 +248,7 @@ impl Signs {
 
 /// Letters falling in one after another, landing with a bounce and a flash, swaying while they
 /// stay, and shrinking away at the end. `age` and `life` in seconds.
-fn arrive(i: usize, age: f32, life: f32) -> Stand {
+pub(crate) fn arrive(i: usize, age: f32, life: f32) -> Stand {
     let own = age - i as f32 * 0.045;
     let t = own / 0.55;
     let leaving = ((age - (life - 0.28) - i as f32 * 0.012) / 0.24).clamp(0.0, 1.0);
@@ -362,7 +363,7 @@ pub fn stars(
     }
 }
 
-fn words(signs: &Signs, parts: &mut Vec<Part>, word: &Word, f: &Frame, who: usize) {
+pub(crate) fn words(signs: &Signs, parts: &mut Vec<Part>, word: &Word, f: &Frame, who: usize) {
     let count = word.text.len() == 1 && word.text.starts_with(|c: char| c.is_ascii_digit());
     let fit = |most: f32| (f.wide() * 0.86 / signs.wide(&word.text).max(0.1)).min(most);
     let line = |size: f32, z: f32, face: u32| Line {
@@ -383,7 +384,14 @@ fn words(signs: &Signs, parts: &mut Vec<Part>, word: &Word, f: &Frame, who: usiz
         "GO!" => (fit(5.0), 0.6, GOLD),
         "OFF!" => (fit(4.2), 0.8, RED),
         "CHECKPOINT" => (fit(1.9), 2.4, GOLD),
-        _ => (fit(3.6), 1.2, GOLD),
+        text => {
+            // A round's winner, in their own colour.
+            let own = NAMES
+                .iter()
+                .position(|n| text.strip_suffix(" WINS!") == Some(n));
+            let face = own.map_or(GOLD, |i| crate::look::COLORS[i]);
+            (fit(3.6).min(2.2), 2.2, face)
+        }
     };
     if word.text != "OFF!" {
         let from = Vec3::new(0.0, 0.4, z);
@@ -460,7 +468,9 @@ pub fn over(session: &Session, signs: &Signs, who: usize, size: Vec2, alone: boo
         }
     };
 
-    if session.stage == Stage::Play || !alone {
+    if session.mode == Mode::Knockout {
+        crate::scoreboard::over(session, signs, &mut parts, size);
+    } else if session.stage == Stage::Play || !alone {
         let u = f.unit() * hud::unit(size);
         let top = f.at(Vec2::new(size.x / 2.0, size.y)).z;
         let clock = time(state.clock());
@@ -469,7 +479,7 @@ pub fn over(session: &Session, signs: &Signs, who: usize, size: Vec2, alone: boo
         signs.write(&mut parts, &clock, &line(at, big, CREAM), still);
         if let Some(word) = &seat.word {
             words(signs, &mut parts, word, &f, seat.color);
-        } else if let (Some(place), true) = (seat.place, session.party || session.seats.len() > 1) {
+        } else if let (Some(place), true) = (seat.place, session.seats.len() > 1) {
             let text = ["1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH"][place.min(7)];
             let gold = [GOLD, CREAM, 0xE8925A, CREAM][place.min(3)];
             signs.write(
@@ -548,27 +558,35 @@ fn buttons(
                     Stand::STILL
                 });
             }
-            Action::Together => {
+            Action::Together | Action::Mode(_) => {
                 let grow = ease::pop((age - 0.7) / 0.5);
                 if grow < 0.01 {
                     continue;
                 }
-                signs.tile(parts, b, f, GOLD, Quat::IDENTITY, grow);
-                let text = "PLAY TOGETHER";
-                let big = (b.size.x * f.unit() * 0.82 / signs.wide(text)) * grow;
+                let (text, tint) = match b.action {
+                    Action::Mode(m) => (m.name(), CREAM),
+                    _ => ("USE PHONES", GOLD),
+                };
+                signs.tile(parts, b, f, tint, Quat::IDENTITY, grow);
+                let big = (b.size.x * f.unit() * 0.82 / signs.wide(text))
+                    .min(b.size.y * f.unit() * 0.5)
+                    * grow;
                 let at = f.toward(middle - Vec3::Z * big * 0.36, 0.1);
-                signs.write(parts, text, &line(at, big, GOLD, PLUM), still);
+                signs.write(parts, text, &line(at, big, tint, PLUM), still);
             }
             Action::Measure | Action::Go => {}
         }
     }
     if session.stage == Stage::Choose {
         let top = f.at(Vec2::new(0.0, hud::cards_top(size, Stage::Choose))).z;
-        let title = 0.98f32.min(f.wide() * 0.9 / signs.wide("TIMBER RUN") / 1.9) * 1.9;
+        let title = 0.98f32.min(f.wide() * 0.9 / signs.wide(session.mode.title()) / 1.9) * 1.9;
         let at = Vec3::new(0.0, 0.0, top + 44.0 * u);
-        signs.write(parts, "TIMBER RUN", &line(at, title, GOLD, PLUM), |i| {
-            arrive(i, age, 1e9)
-        });
+        signs.write(
+            parts,
+            session.mode.title(),
+            &line(at, title, GOLD, PLUM),
+            |i| arrive(i, age, 1e9),
+        );
         stars(
             signs,
             parts,
@@ -578,6 +596,9 @@ fn buttons(
             upright(),
             &[GOLD, RED, TEAL, CREAM],
         );
+        return;
+    }
+    if session.stage == Stage::Done && session.mode == Mode::Knockout {
         return;
     }
     if session.stage == Stage::Done {
@@ -620,6 +641,9 @@ fn buttons(
         return;
     }
 
+    if session.party {
+        return;
+    }
     // The button: a red dome in a brass collar that sinks under the thumb and heats up.
     let (at, r) = Hands::button(size);
     let r = r * f.unit() * 0.82;

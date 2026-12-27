@@ -4,7 +4,10 @@
 //! run on every machine.
 //!
 //! - `course`: Timber Run, as data: roads, rails, pegs, the hammer, checkpoints, the finish.
-//! - `sim`: the marble on the course, one tick at a time.
+//! - `sim`: the marble on the course (`roads`: its surface in the physics) or in the arena, one tick at a time.
+//! - `arena`: the Knockout floor, as data; `floor`: the same in the physics; `arena_look`: drawn.
+//! - `knockout`: a match, round by round. `bot`: who one player alone plays it with.
+//!   `scoreboard`: the points and words over it.
 //! - `bench`: what saving, restoring and replaying the simulation costs on this device.
 //! - `hands`: tilt, stick, swipe, keys and gamepad, each turned into the same push and button.
 //! - `run`: the session around the simulation: choosing, playing, finishing, best times; a seat
@@ -15,16 +18,23 @@
 //!   where the buttons are, and the small print. `pad`: a phone as the controller. `view`: the
 //!   widget, and which of these a screen shows.
 
+pub mod arena;
+mod arena_look;
 pub mod bench;
+pub mod bot;
 pub mod controller;
 pub mod course;
+mod floor;
 pub mod hands;
 mod hud;
+pub mod knockout;
 mod lobby;
 pub mod look;
 pub mod pad;
 pub mod party;
+mod roads;
 pub mod run;
+mod scoreboard;
 pub mod signs;
 pub mod sim;
 pub mod view;

@@ -12,7 +12,7 @@ use glam::{Quat, Vec2, Vec3};
 use crate::hands::{Finger, Hands, Steer};
 use crate::hud::{self, unit, Button, GOLD, PAPER};
 use crate::pad::Shown;
-use crate::run::{Action, Sound, Stage, Word, HZ};
+use crate::run::{Action, Mode, Sound, Stage, Word, HZ};
 use crate::signs::{self, Frame, Line, Signs, Stand};
 use crate::wire::{Face, ToGame, ToPad};
 
@@ -101,8 +101,8 @@ impl Controller {
                     if f.falling && !self.face.falling {
                         self.fall_age = 0.0;
                     }
-                    if f.stage == Stage::Play && self.face.stage != Stage::Play {
-                        // Level is however the phone is held as the race begins.
+                    if f.run != self.face.run {
+                        // Level is however the phone is held as each run begins.
                         self.hands.let_go();
                     }
                     self.face = f;
@@ -123,7 +123,7 @@ impl Controller {
         self.spin =
             (Quat::from_scaled_axis(Vec3::new(-push.y, push.x, 0.0)) * self.spin).normalize();
 
-        let hand = ToGame::Hand(self.hand.0, self.hand.1).bytes();
+        let hand = ToGame::Hand(self.hand.0, self.hand.1, self.face.run).bytes();
         let since = now - self.sent_at;
         let due = since > STILL || (hand != self.sent && since > SOONEST);
         if due && self.pad.say(&hand) {
@@ -145,6 +145,9 @@ impl Controller {
             }
             Action::Go => {
                 self.pad.say(&ToGame::Go.bytes());
+            }
+            Action::Mode(mode) => {
+                self.pad.say(&ToGame::Mode(mode).bytes());
             }
             _ => {}
         }
@@ -192,11 +195,24 @@ impl Controller {
                 action: Action::Go,
             });
         }
+        if self.is_between() {
+            let wide = (size.x - 2.0 * small.x - 48.0 * u).min(150.0 * u);
+            out.push(Button {
+                at: Vec2::new((size.x - wide) / 2.0, y),
+                size: Vec2::new(wide, small.y),
+                action: Action::Mode(self.face.mode.other()),
+            });
+        }
         out
     }
 
-    fn may_start(&self) -> bool {
+    /// Between games, when any phone may start one or change which.
+    fn is_between(&self) -> bool {
         self.pad.is_heard() && self.face.stage != Stage::Play
+    }
+
+    fn may_start(&self) -> bool {
+        self.is_between() || (self.pad.is_heard() && self.face.free)
     }
 
     /// Why this phone is not steering a marble, and what to do about it.
@@ -229,7 +245,10 @@ impl Controller {
             hand: self.hand,
             word: self.word.as_ref(),
             place: self.face.place,
-            clock: (self.face.stage != Stage::Lobby && self.face.playing)
+            score: self.face.score,
+            clock: (self.face.mode == Mode::Race
+                && self.face.stage != Stage::Lobby
+                && self.face.playing)
                 .then_some(self.face.clock + on),
             wound: self.face.wound,
             falling: self.face.falling,
@@ -247,7 +266,11 @@ impl Controller {
         for (i, b) in self.buttons(size).iter().enumerate() {
             let (text, tint) = match b.action {
                 Action::Pick(steer) => (steer.name(), signs::steer_tint(steer)),
+                Action::Go if self.face.stage == Stage::Play && self.face.playing => {
+                    ("AGAIN", signs::RED)
+                }
                 Action::Go if self.face.stage == Stage::Done => ("AGAIN", signs::GOLD),
+                Action::Mode(m) => (m.name(), signs::CREAM),
                 Action::Go => ("START", signs::GOLD),
                 _ => (self.hands.steer.name(), signs::steer_tint(self.hands.steer)),
             };
@@ -259,7 +282,7 @@ impl Controller {
             }
             // The one to press to begin asks for it.
             let beat = match b.action {
-                Action::Go => 1.0 + 0.045 * (self.seconds * 5.0).sin(),
+                Action::Go if self.is_between() => 1.0 + 0.045 * (self.seconds * 5.0).sin(),
                 _ => 1.0,
             };
             let sway = f32::from(asked) * 0.08 * (self.seconds * 1.3 + i as f32 * 1.1).sin();
@@ -326,8 +349,10 @@ impl Controller {
                 "Allow motion if the phone asks",
                 GOLD,
             )
+        } else if self.face.stage == Stage::Play && !self.face.playing && self.face.free {
+            ("The players have gone", "START a new game", PAPER)
         } else if self.face.stage == Stage::Play && !self.face.playing {
-            ("You are in the next race", "Watch this one", PAPER)
+            ("You are in the next one", "Watch this one", PAPER)
         } else if self.face.stage == Stage::Lobby {
             (
                 "Roll about while you wait",

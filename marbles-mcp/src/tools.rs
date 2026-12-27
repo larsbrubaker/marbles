@@ -43,6 +43,7 @@ pub fn all() -> Vec<ToolDescriptor> {
     vec![
         tool("new_game", "Starts a game over, with this many marbles at the start line.", json!({
             "players": {"type": "integer", "minimum": 1, "maximum": 8},
+            "mode": {"type": "string", "enum": ["race", "knockout"], "description": "Default race. Knockout with one player adds three bots; everyone shares one picture."},
             "menu": {"type": "boolean", "description": "Stay on the opening screen instead of starting."}
         })),
         tool("party", "Opens a room on a site with the relay and brings phones into it: each is a real controller, joined over the network, so ticks then take their real time. The big screen is in the lobby; press Enter to start the race. `hands` then move the phones.", json!({
@@ -56,7 +57,7 @@ pub fn all() -> Vec<ToolDescriptor> {
             "every": {"type": "integer", "minimum": 1},
             "screens": screens, "size": size,
             "sheet": {"type": "integer", "description": "Lay the pictures out on one sheet, this many across."},
-            "until_finish": {"type": "boolean", "description": "Stop once every marble has finished."}
+            "until_finish": {"type": "boolean", "description": "Stop once every marble has finished, or the match is won."}
         })),
         tool("screens", "Pictures the screens as they are now.", json!({
             "screens": screens, "size": size, "sheet": {"type": "integer"}

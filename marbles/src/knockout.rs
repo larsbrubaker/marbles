@@ -1,0 +1,127 @@
+//! A match of Knockout around the rounds `sim` runs: a point for each marble you knock off, two
+//! for being the last one rolling, and first to ten with nobody level wins. Everyone shares one
+//! picture. One player alone gets three bots to play with.
+
+use crate::run::{Hit, Mode, Session, Sound, Stage, Word, COUNT, HZ};
+use crate::sim::Sim;
+
+/// The points that win a match, and what the last marble rolling is worth.
+pub const FIRST_TO: u32 = 10;
+pub const LAST: u32 = 2;
+/// Ticks between a round's end and the next one's count.
+const BETWEEN: u32 = HZ * 5 / 2;
+/// How many play when only one of them is a person, and the colours the rest take.
+const COMPANY: usize = 4;
+const BOTS: [usize; 4] = [1, 2, 3, 4];
+
+/// What each colour is called, in the order of `look::COLORS`.
+pub const NAMES: [&str; 8] = [
+    "CYAN", "RED", "YELLOW", "PURPLE", "GREEN", "ORANGE", "PINK", "BLUE",
+];
+
+#[derive(Clone, Debug, Default)]
+pub struct Bout {
+    /// Rounds begun since this page opened: each number's floor falls its own way.
+    pub round: u32,
+    /// By seat.
+    pub scores: Vec<u32>,
+    /// What the whole room is told.
+    pub shout: Option<Word>,
+    /// Ticks since the round was won.
+    over: Option<u32>,
+}
+
+impl Bout {
+    /// Which place a seat has, from 0; those level share one.
+    pub fn place(&self, who: usize) -> usize {
+        let own = self.scores.get(who);
+        self.scores.iter().filter(|s| Some(*s) > own).count()
+    }
+
+    /// Whose match it is, once it is anyone's.
+    pub fn champion(&self) -> Option<usize> {
+        let best = *self.scores.iter().max()?;
+        let mut at_best = (0..self.scores.len()).filter(|i| self.scores[*i] == best);
+        let first = at_best.next()?;
+        (best >= FIRST_TO && at_best.next().is_none()).then_some(first)
+    }
+}
+
+impl Session {
+    /// Starts a match for those in their seats, with bots if there is only one of them.
+    pub(crate) fn start_match(&mut self) {
+        if self.is_solo() {
+            let mut colors: Vec<usize> = self.seats.iter().map(|s| s.color).collect();
+            let free = BOTS.into_iter().filter(|c| !colors.contains(c));
+            let bots: Vec<usize> = free.take(COMPANY - 1).collect();
+            colors.extend(&bots);
+            self.seat(&colors);
+            for seat in &mut self.seats {
+                seat.bot = bots.contains(&seat.color);
+            }
+        }
+        self.bout.scores = vec![0; self.seats.len()];
+        self.next_round();
+    }
+
+    fn next_round(&mut self) {
+        self.bout.round += 1;
+        self.bout.over = None;
+        self.sim = Sim::arena(self.seats.len(), Some(self.bout.round));
+        self.rest_marbles();
+        self.count = 3.0 * COUNT;
+        self.say_count();
+    }
+
+    /// `who` is out, and whose doing it was.
+    pub(crate) fn knocked_out(&mut self, by: Option<usize>, sound: &mut Sound) {
+        let Some(by) = by.filter(|_| self.bout.over.is_none()) else {
+            return;
+        };
+        self.bout.scores[by] += 1;
+        self.seats[by].word = Word::new("KNOCKOUT!", 1.2);
+        self.seats[by].hits.push(Hit::Checkpoint);
+        sound.hits.push(Hit::Checkpoint);
+    }
+
+    /// Ends the round when one marble or none is left, and the match when it is won.
+    pub(crate) fn judge(&mut self, sound: &mut Sound) {
+        if self.mode != Mode::Knockout || self.stage != Stage::Play {
+            return;
+        }
+        if let Some(over) = &mut self.bout.over {
+            *over += 1;
+            if *over < BETWEEN {
+                return;
+            }
+            if self.bout.champion().is_none() {
+                return self.next_round();
+            }
+            for who in 0..self.seats.len() {
+                self.seats[who].place = Some(self.bout.place(who));
+                self.seats[who].word = None;
+            }
+            self.bout.shout = None;
+            self.stage = Stage::Done;
+            self.stage_age = 0.0;
+            return;
+        }
+        let mut left = (0..self.seats.len()).filter(|i| !self.sim.state(*i).out);
+        let (last, more) = (left.next(), left.next().is_some());
+        if more {
+            return;
+        }
+        self.bout.over = Some(0);
+        sound.hits.push(Hit::Finish);
+        let what = match last {
+            Some(who) => {
+                self.bout.scores[who] += LAST;
+                self.seats[who].word = Word::new("WINNER!", 2.0);
+                self.seats[who].hits.push(Hit::Finish);
+                format!("{} WINS!", NAMES[self.seats[who].color % 8])
+            }
+            None => "DRAW!".to_string(),
+        };
+        self.bout.shout = Word::new(&what, BETWEEN as f32 / HZ as f32);
+    }
+}
