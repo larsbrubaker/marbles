@@ -10,12 +10,13 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use crate::arena::{self, Tile, THICK, TOP, WARNING};
 use crate::course::MARBLE_R;
 use crate::course_look::turned_peg;
-use crate::gremlin::SLICK;
+use crate::gremlin::{SLICK, WOUND};
 use crate::look::{self, paint, wood, FLOOR, FOV, FROM, RED, TEAL, YELLOW};
 use crate::power_look::PowerSet;
 use crate::run::{Session, Spark, Stage, HZ, SPARK};
 use crate::signs::{Signs, CREAM, GOLD};
-use crate::sim::Sim;
+use crate::sim::{Pose, Sim};
+use crate::windup_look;
 
 /// How much of a tile's thickness is its maple top.
 const LID: f32 = 0.17;
@@ -32,6 +33,8 @@ pub struct ArenaSet {
     gremlin: MeshId,
     eyes: MeshId,
     grease: MeshId,
+    crab: MeshId,
+    key: MeshId,
     powers: PowerSet,
 }
 
@@ -92,6 +95,8 @@ impl ArenaSet {
             gremlin: renderer.add(gremlin()),
             eyes: renderer.add(eyes()),
             grease: renderer.add(grease()),
+            crab: renderer.add(windup_look::crab_mesh()),
+            key: renderer.add(windup_look::key_mesh()),
             powers: PowerSet::new(renderer),
         }
     }
@@ -105,6 +110,8 @@ impl ArenaSet {
             self.gremlin,
             self.eyes,
             self.grease,
+            self.crab,
+            self.key,
         ];
         own.into_iter()
             .chain(self.tiles.into_iter().flatten())
@@ -135,6 +142,24 @@ impl ArenaSet {
                 let size = Vec3::new(size, size, 1.0);
                 let place = Mat4::from_scale_rotation_translation(size, Quat::IDENTITY, at);
                 out.push(Part::new(self.grease, place));
+            }
+        }
+        for (crab, age) in session.sim.crabs() {
+            let left = (WOUND - age.min(WOUND)) as f32 / HZ as f32;
+            let size = ease::pop(age as f32 / 14.0) * ease::smooth(left / 0.4);
+            if size < 0.02 {
+                continue;
+            }
+            let pose = crab.toy.pose(age, None);
+            let stood = Mat4::from_rotation_translation(pose.turn, pose.at)
+                * Mat4::from_scale(Vec3::splat(size));
+            out.push(Part::new(self.crab, stood));
+            let own = Pose {
+                at: Vec3::ZERO,
+                turn: Quat::IDENTITY,
+            };
+            if let Some(key) = windup_look::key(&crab.toy, &own, session.seconds) {
+                out.push(Part::new(self.key, stood * key));
             }
         }
         for (i, seat) in session.seats.iter().enumerate() {
@@ -346,7 +371,11 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2, aside: Vec2, dim: f32
     let distance = (reach * 1.12 * room / (half * aspect)).max(reach * 0.88 / half);
     let up = look::to_world(Vec2::Y).extend(0.0);
     let right = look::to_world(Vec2::X).extend(0.0);
-    let target = Vec3::Z * (TOP - 0.2) + (up * (aside.y + 0.06) + right * aside.x) * reach;
+    // A gremlin's bell shakes it, less and less.
+    let t = session.seconds;
+    let rung = (right * (t * 43.0).sin() + up * (t * 37.0).cos()) * 0.16 * session.rung;
+    let middle = (up * (aside.y + 0.06) + right * aside.x) * reach;
+    let target = Vec3::Z * (TOP - 0.2) + middle + rung;
     let camera = session.eye.unwrap_or(Camera {
         eye: target + FROM.normalize() * distance,
         target,

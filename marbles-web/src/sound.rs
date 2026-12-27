@@ -110,6 +110,16 @@ impl Speaker {
                 self.note(now, 660.0, 660.0, 0.14, 0.2)?;
                 self.note(now + 0.09, 880.0, 880.0, 0.22, 0.2)
             }
+            Hit::Bell => {
+                // Two strokes, each a bell's own notes, which are not quite in tune.
+                for (i, hz) in [784.0f32, 622.0].into_iter().enumerate() {
+                    let at = now + 0.32 * i as f64;
+                    for (over, loud) in [(1.0, 0.3), (2.0, 0.16), (2.4, 0.12), (4.1, 0.07)] {
+                        self.note(at, hz * over, hz * over, 1.1 / f64::from(over), loud)?;
+                    }
+                }
+                Ok(())
+            }
             Hit::Finish => {
                 for (i, hz) in [523.0, 659.0, 784.0, 1047.0].into_iter().enumerate() {
                     self.note(now + 0.11 * i as f64, hz, hz, 0.35, 0.25)?;

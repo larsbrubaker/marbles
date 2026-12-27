@@ -114,6 +114,7 @@ mod browser {
             Hit::Fell => 180.0,
             Hit::Tick(near) => 8.0 + 22.0 * near,
             Hit::Checkpoint => 40.0,
+            Hit::Bell => 120.0,
             Hit::Finish => 300.0,
         };
         let longest = hits.iter().map(long).fold(0.0, f32::max);

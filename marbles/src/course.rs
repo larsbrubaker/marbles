@@ -272,7 +272,7 @@ pub struct Checkpoint {
 
 /// Something that moves on a fixed beat, the same for everyone and every replay. Times are ticks;
 /// `phase` is how far through its beat it starts.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Toy {
     /// Swings along x, or along y with `side`.
     Hammer {

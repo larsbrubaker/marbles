@@ -13,7 +13,7 @@ Glass marbles on toy-box courses, after Marble Madness. The games so far:
   floor moves), Flipper Alley (everything bounces you), Glasshouse (glass slides), Jelly Pier
   (jelly throws you) and Magnet Loop (steel holds you, up walls and round loops).
 - **Knockout**, up to eight in one arena whose floor falls away: a point for each marble you knock
-  off, two for being the last one rolling, first to ten. Whoever falls comes back as a gremlin over the arena, with a bump, a pot of grease and a tile to drop, and
+  off, two for being the last one rolling, first to ten. Whoever falls comes back as a gremlin over the arena, with a bump, a pot of grease, a wind-up crab, a tile to drop and a bell to ring, and
   still scores. Alone, you play three bots.
 
 Alone on a race or a level, the pale marble beside you is your own best run of it.

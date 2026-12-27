@@ -238,26 +238,35 @@ impl Sim {
             return;
         };
         for (toy, set_off) in course.toys.iter().zip(self.set_off.clone()) {
-            let pose = toy.pose(self.tick, set_off);
-            for fist in toy.fists(pose) {
-                for who in 0..self.marbles.len() {
-                    self.hit(who, &fist, pose.turn * Vec3::X);
-                }
-            }
+            self.walloped(toy, self.tick, set_off);
         }
     }
 
+    /// Knocks away whoever this one has run into at its own `tick`, and says who that was.
+    pub(crate) fn walloped(&mut self, toy: &Toy, tick: u32, set_off: Option<u32>) -> Vec<usize> {
+        let pose = toy.pose(tick, set_off);
+        let mut who_was = Vec::new();
+        for fist in toy.fists(pose) {
+            for who in 0..self.marbles.len() {
+                if self.hit(who, &fist, pose.turn * Vec3::X) {
+                    who_was.push(who);
+                }
+            }
+        }
+        who_was
+    }
+
     /// `front`: the way what hits it faces, for one that is right in its middle.
-    fn hit(&mut self, who: usize, fist: &Fist, front: Vec3) {
+    fn hit(&mut self, who: usize, fist: &Fist, front: Vec3) -> bool {
         if self.marbles[who].state.gone() {
-            return;
+            return false;
         }
         let at = self.marble(who).at;
         let along = fist.b - fist.a;
         let t = (at - fist.a).dot(along) / along.length_squared().max(1e-6);
         let off = at - (fist.a + along * t.clamp(0.0, 1.0));
         if off.length() > MARBLE_R + fist.r {
-            return;
+            return false;
         }
         let flat = off.truncate();
         let away = if flat.length() > 0.05 {
@@ -275,6 +284,7 @@ impl Sim {
             let on = at - (away * MARBLE_R).extend(MARBLE_R);
             self.events.push((who, Event::Bumped(on)));
         }
+        short > 0.0
     }
 
     pub(crate) fn hash_windups(&self, mut hash: u64) -> u64 {

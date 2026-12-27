@@ -221,6 +221,12 @@ pub(crate) fn mesh(toy: &Toy) -> Option<Mesh> {
     Some(m)
 }
 
+pub(crate) fn crab_mesh() -> Mesh {
+    let mut m = Mesh::new();
+    crab(&mut m);
+    m
+}
+
 fn crab(m: &mut Mesh) {
     let shell = paint(RED);
     let half = |over: bool| -> Vec<Vec2> {

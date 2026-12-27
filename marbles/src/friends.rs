@@ -551,6 +551,7 @@ impl Session {
             seat.away = from.away;
             seat.fall_age = from.fall_age;
         }
+        self.rung = self.rung.max(truth.rung);
         if !self.sim.restore(&truth.sim.save()) {
             return;
         }

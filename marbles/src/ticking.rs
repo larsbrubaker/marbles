@@ -207,6 +207,7 @@ impl Session {
         self.seconds += dt;
         self.stage_age += dt;
         self.haunt();
+        self.rung = (self.rung - dt).max(0.0);
         for i in 0..self.seats.len() {
             // Only the fastest is heard: the rest would be a drone.
             let state = self.sim.state(i);

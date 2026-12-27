@@ -121,6 +121,8 @@ pub enum Hit {
     Tick(f32),
     Checkpoint,
     Finish,
+    /// A gremlin's bell.
+    Bell,
 }
 
 /// How long a word stays, seconds, and one number of the count before a race.
@@ -154,6 +156,8 @@ pub struct Session {
     pub bout: Bout,
     /// The party night this is a round of, if it is (`night`).
     pub night: Option<Night>,
+    /// How much of the shaking a gremlin's bell gives the picture is still to come, 1 to 0.
+    pub(crate) rung: f32,
     /// Counts the times play or a menu has begun, round and round: a phone's hand is for one.
     pub run: u8,
     pub sparks: Vec<Spark>,
@@ -299,6 +303,7 @@ impl Session {
                 .map(|i| Seat::new(i, sim.marble(i)))
                 .collect(),
             party: false,
+            rung: 0.0,
             online: None,
             told: false,
             remote: 0,

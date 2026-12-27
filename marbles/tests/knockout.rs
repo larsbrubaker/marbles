@@ -4,7 +4,7 @@ use glam::{Vec2, Vec3};
 use marbles::arena;
 use marbles::bot;
 use marbles::course::MARBLE_R;
-use marbles::gremlin::{Trick, SLICK};
+use marbles::gremlin::{Trick, SLICK, WOUND};
 use marbles::hands::Steer;
 use marbles::knockout::{FIRST_TO, LAST};
 use marbles::mode::Mode;
@@ -348,6 +348,80 @@ fn a_bump_takes_no_credit_for_a_marble_already_over_the_edge() {
     }
     let fell = outs(&mut sim).into_iter().find(|(who, _)| *who == 0);
     assert_eq!(fell, Some((0, Event::Out(None))));
+}
+
+#[test]
+fn a_crab_nips_whoever_it_reaches_then_runs_down() {
+    let mut sim = haunted(Trick::Crab);
+    let ghost = sim.players() - 1;
+    let z = arena::TOP + MARBLE_R;
+    strike(&mut sim, Vec2::ZERO);
+    assert_eq!(sim.crabs().count(), 1);
+    // Beside it, where only the crab could move it.
+    let side = Vec2::new(1.0, -1.0).normalize();
+    sim.place(0, (side * 1.1).extend(z), Vec3::ZERO);
+    let saved = sim.save();
+    let run = |sim: &mut Sim| {
+        let mut fastest = 0.0f32;
+        for _ in 0..HZ * 2 {
+            sim.step(&[]);
+            fastest = fastest.max(sim.velocity(0).truncate().length());
+        }
+        (sim.hash(), fastest)
+    };
+    let first = run(&mut sim);
+    assert!(first.1 > 2.0, "{}", first.1);
+    // Wound back and played again it does the same.
+    assert!(sim.restore(&saved));
+    assert_eq!(run(&mut sim), first);
+    // A fall soon after a nip is the gremlin's doing.
+    assert!(sim.restore(&saved));
+    sim.take_events();
+    while !sim
+        .take_events()
+        .iter()
+        .any(|(who, e)| *who == 0 && matches!(e, Event::Bumped(_)))
+    {
+        sim.step(&[]);
+    }
+    sim.place(0, Vec3::new(8.0, 0.0, arena::TOP), Vec3::ZERO);
+    for _ in 0..HZ * 2 {
+        sim.step(&[]);
+    }
+    let fell = outs(&mut sim).into_iter().find(|(who, _)| *who == 0);
+    assert_eq!(fell, Some((0, Event::Out(Some(ghost)))));
+
+    let mut sim = haunted(Trick::Crab);
+    strike(&mut sim, Vec2::ZERO);
+    for _ in 0..WOUND {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.crabs().count(), 0);
+}
+
+#[test]
+fn a_crab_let_go_past_the_edge_lands_on_the_floor() {
+    let mut sim = haunted(Trick::Crab);
+    strike(&mut sim, Vec2::new(6.0, 0.0));
+    for _ in 0..HZ {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.crabs().count(), 1);
+}
+
+#[test]
+fn a_bell_moves_nothing() {
+    let mut sim = haunted(Trick::Bell);
+    let before: Vec<Vec3> = (0..2).map(|i| sim.marble(i).at).collect();
+    let ghost = sim.players() - 1;
+    let mut hands = vec![Command::default(); sim.players()];
+    hands[ghost].button = true;
+    sim.step(&hands);
+    let rang = |(_, e): &(usize, Event)| matches!(e, Event::Trick(Trick::Bell, _));
+    assert!(sim.take_events().iter().any(rang));
+    for (i, was) in before.iter().enumerate() {
+        assert!(sim.marble(i).at.distance(*was) < 0.02);
+    }
 }
 
 #[test]

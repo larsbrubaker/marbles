@@ -7,6 +7,7 @@ use box3d_rust::world::World;
 use glam::{Vec2, Vec3};
 
 use crate::arena::{self, Tile};
+use crate::course::Toy;
 use crate::sim::{Command, Event, Sim, DT, HZ};
 
 /// Ticks a gremlin rests between tricks, and before its first.
@@ -21,6 +22,10 @@ const THUMP: f32 = 5.0;
 /// How many ticks grease lasts, and the share of its push a marble has there.
 pub const SLICK: u32 = HZ * 6;
 pub(crate) const GRIP: f32 = 0.2;
+/// How many ticks a crab scuttles about, how far to each side, and for one round of it.
+pub const WOUND: u32 = HZ * 9;
+const REACH: f32 = 0.95;
+const SCUTTLE: u32 = HZ * 5 / 2;
 /// Ticks from a tile being picked to its fall.
 const DROP: u32 = 75;
 
@@ -28,17 +33,28 @@ const DROP: u32 = 75;
 pub enum Trick {
     Bump,
     Grease,
+    Crab,
     Drop,
+    /// Nothing but a din, and everyone's picture shaken.
+    Bell,
 }
 
 impl Trick {
-    pub const ALL: [Trick; 3] = [Trick::Bump, Trick::Grease, Trick::Drop];
+    pub const ALL: [Trick; 5] = [
+        Trick::Bump,
+        Trick::Grease,
+        Trick::Crab,
+        Trick::Drop,
+        Trick::Bell,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Trick::Bump => "BUMP",
             Trick::Grease => "GREASE",
+            Trick::Crab => "CRAB",
             Trick::Drop => "DROP",
+            Trick::Bell => "BELL",
         }
     }
 
@@ -85,10 +101,20 @@ pub struct Patch {
     pub laid: u32,
 }
 
+/// A wind-up crab let loose: it goes from side to side where it was put, and nips.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Nipper {
+    pub toy: Toy,
+    pub by: usize,
+    /// The tick it was let loose.
+    pub laid: u32,
+}
+
 /// What gremlins have left in the arena.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Mischief {
     pub patches: Vec<Patch>,
+    pub crabs: Vec<Nipper>,
     /// Tiles picked to fall early: which, on what tick, and by whom.
     pub drops: Vec<(Tile, u32, usize)>,
 }
@@ -106,6 +132,63 @@ impl Sim {
         all.map(|p| (*p, self.tick - p.laid))
     }
 
+    /// The crabs let loose, and how old each is in ticks.
+    pub fn crabs(&self) -> impl Iterator<Item = (Nipper, u32)> + '_ {
+        let floor = self.floor.as_ref();
+        let all = floor.into_iter().flat_map(|f| &f.mischief.crabs);
+        all.map(|c| (*c, self.tick - c.laid))
+    }
+
+    /// Whether the floor is still there under the whole of a crab's round.
+    fn has_room(&self, toy: &Toy) -> bool {
+        let Toy::Crab {
+            at, side, reach, ..
+        } = *toy
+        else {
+            return false;
+        };
+        [-reach, 0.0, reach].into_iter().all(|out| {
+            let under = arena::under(at.truncate() + side * out);
+            under.is_some_and(|t| self.tile_left(t) > 0)
+        })
+    }
+
+    /// A crab at the nearest spot to `at` with room for it.
+    fn crab_near(&self, at: Vec2) -> Option<Toy> {
+        let crab = |at: Vec2| Toy::Crab {
+            at: at.extend(arena::TOP),
+            side: Vec2::new(1.0, -1.0) * std::f32::consts::FRAC_1_SQRT_2,
+            reach: REACH,
+            ticks: SCUTTLE,
+            // It begins in the middle.
+            phase: SCUTTLE * 4 / 25,
+        };
+        let far = |spot: &Vec2| spot.distance_squared(at);
+        let mut spots: Vec<Vec2> = arena::tiles().map(|t| t.middle()).collect();
+        spots.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        let mut near = [at].into_iter().chain(spots).map(crab);
+        near.find(|c| self.has_room(c))
+    }
+
+    /// Runs the crabs into whoever is in their way. One runs down, or goes once
+    /// there is no floor for all of its round.
+    fn nip(&mut self) {
+        let crabs: Vec<(Nipper, u32)> = self.crabs().collect();
+        let mut left = Vec::new();
+        for (crab, age) in crabs {
+            if age >= WOUND || !self.has_room(&crab.toy) {
+                continue;
+            }
+            left.push(crab);
+            for who in self.walloped(&crab.toy, age, None) {
+                self.blame(who, crab.by);
+            }
+        }
+        if let Some(floor) = &mut self.floor {
+            floor.mischief.crabs = left;
+        }
+    }
+
     /// Whose grease a point is on.
     pub(crate) fn greased(&self, at: Vec2) -> Option<usize> {
         let tile = Some(arena::under(at)?);
@@ -116,6 +199,7 @@ impl Sim {
     /// Runs the arena's own part of a tick: old grease dries, and tiles whose time has come go.
     pub(crate) fn crumble(&mut self) {
         let tick = self.tick;
+        self.nip();
         let Some(floor) = &mut self.floor else { return };
         floor.mischief.patches.retain(|p| tick - p.laid < SLICK);
         let going = floor.mischief.drops.iter().filter(|(_, at, _)| *at == tick);
@@ -160,6 +244,7 @@ impl Sim {
         }
         if let Some(floor) = &mut self.floor {
             floor.mischief.patches.clear();
+            floor.mischief.crabs.clear();
             floor.tokens.close();
             floor.mischief.drops.retain(|(_, at, _)| *at <= tick);
         }
@@ -182,6 +267,14 @@ impl Sim {
                 [place(*tile), *at, *by as u32]
                     .into_iter()
                     .for_each(&mut add);
+            }
+            for c in &floor.mischief.crabs {
+                if let Toy::Crab { at, .. } = c.toy {
+                    add(at.x.to_bits());
+                    add(at.y.to_bits());
+                }
+                add(c.laid);
+                add(c.by as u32);
             }
             for p in &floor.mischief.patches {
                 p.tiles.iter().flatten().for_each(|t| add(place(*t)));
@@ -249,6 +342,17 @@ impl Sim {
                     floor.mischief.patches.push(patch);
                 }
             }
+            Trick::Crab => {
+                let Some(toy) = self.crab_near(at) else {
+                    return;
+                };
+                let laid = self.tick;
+                if let Some(floor) = &mut self.floor {
+                    floor.mischief.crabs.push(Nipper { toy, by, laid });
+                }
+            }
+            // It is all in the event: a sound, and the picture.
+            Trick::Bell => {}
             Trick::Drop => {
                 let far = |t: &Tile| t.middle().distance_squared(at);
                 let tile = arena::tiles()

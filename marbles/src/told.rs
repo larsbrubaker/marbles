@@ -140,9 +140,14 @@ impl Session {
                 sound.hits.push(match trick {
                     Trick::Bump => Hit::Burst(1.0),
                     Trick::Grease => Hit::Burst(0.0),
-                    Trick::Drop => Hit::Knock(0.4),
+                    Trick::Crab | Trick::Drop => Hit::Knock(0.4),
+                    Trick::Bell => Hit::Bell,
                 });
-                if trick == Trick::Bump {
+                if trick == Trick::Bell {
+                    self.rung = 1.0;
+                    self.tell_all("DING DONG!", 0.9);
+                }
+                if matches!(trick, Trick::Bump | Trick::Bell) {
                     let (speed, age) = (8.0, 0.0);
                     self.sparks.push(Spark { at, speed, age });
                 }

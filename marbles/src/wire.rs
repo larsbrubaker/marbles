@@ -10,7 +10,7 @@ use crate::run::{Hit, Stage};
 
 /// Goes up whenever a message changes its meaning, and with every game or level added: a phone
 /// has to know them all by number.
-pub const VERSION: u8 = 8;
+pub const VERSION: u8 = 9;
 
 /// The words that come up over a player's course, by their number on the wire.
 const WORDS: [&str; 18] = [
@@ -204,6 +204,7 @@ impl ToPad {
                     Hit::Checkpoint => (3, 1.0),
                     Hit::Finish => (4, 1.0),
                     Hit::Tick(near) => (5, near),
+                    Hit::Bell => (6, 1.0),
                 };
                 vec![2, kind, (how.clamp(0.0, 1.0) * 255.0) as u8]
             }
@@ -256,6 +257,7 @@ impl ToPad {
                     3 => Hit::Checkpoint,
                     4 => Hit::Finish,
                     5 => Hit::Tick(how),
+                    6 => Hit::Bell,
                     _ => return None,
                 }))
             }
@@ -325,7 +327,7 @@ mod tests {
     #[test]
     fn a_game_or_level_more_is_another_version() {
         let many = (0..).map_while(Mode::of).count();
-        assert_eq!((VERSION, many), (8, 65), "raise VERSION with what is added");
+        assert_eq!((VERSION, many), (9, 65), "raise VERSION with what is added");
     }
 
     #[test]
