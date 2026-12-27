@@ -15,6 +15,7 @@ use glam::{Vec2, Vec3};
 use marbles::controller::Controller;
 use marbles::hands::Steer;
 use marbles::mode::Mode;
+use marbles::power::Power;
 use marbles::run::{Action, Session, Stage};
 use marbles::sim::{Saved, HZ};
 use marbles::view::{RollView, Screen, Shared, Site, State};
@@ -163,8 +164,19 @@ impl Game {
                 let who = self.player(v)?;
                 let at = numbers::<3>(v, "at")?.ok_or("`at` is needed")?;
                 let velocity = numbers::<3>(v, "velocity")?.unwrap_or_default();
+                let power = match text(v, "power").to_uppercase() {
+                    name if name.is_empty() => None,
+                    name => {
+                        let mut all = Power::ALL.into_iter();
+                        let found = all.find(|p| p.name().trim_end_matches('!') == name);
+                        Some(found.ok_or(format!("no power {name:?}"))?)
+                    }
+                };
                 let mut state = self.state.borrow_mut();
                 state.session.place(who, at.into(), velocity.into());
+                if let Some(power) = power {
+                    state.session.sim.become_power(who, power);
+                }
                 drop(state);
                 Ok(ToolResult::json(self.report()))
             }

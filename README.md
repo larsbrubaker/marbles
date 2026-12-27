@@ -30,6 +30,10 @@ opens the desktop game. Pick **Stick** or **Swipe** and drag with the mouse, or 
 arrow keys or a gamepad. Hold the red button to brake; let go once it is hot to burst away.
 Sound and tilt are only in the browser version.
 
+In Knockout a token comes up now and then. Roll over it and your marble is steel (heavy), rubber (its
+burst is a hop, even over a hole), a ghost (marbles pass through it) or a magnet (it drags the others)
+for eight seconds.
+
 Once you are out of a round of Knockout, steer your gremlin the same way; the button plays the trick
 it names whenever it is gold.
 

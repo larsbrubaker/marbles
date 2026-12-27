@@ -83,6 +83,12 @@ pub fn command(sim: &Sim, who: usize) -> Command {
     let Some(prey) = others.min_by(|a, b| far(a).total_cmp(&far(b))) else {
         return Command::new(home * 0.5, false);
     };
+    // A token nearer than anyone is worth having.
+    if let Some(token) = sim.token().map(|t| t.tile.middle()) {
+        if token.distance(at) < far(&prey).min(4.0) && ground.is_clear(at, token) {
+            return Command::new((token - at).normalize_or_zero() * CHASE, false);
+        }
+    }
     // It goes round a hole, not into it after someone.
     if !ground.is_clear(at, place(prey).clamp_length_max(at.length().max(3.0))) {
         return Command::new(home * CHASE, false);

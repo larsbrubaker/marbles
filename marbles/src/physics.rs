@@ -79,7 +79,7 @@ pub(crate) fn empty_world() -> World {
 }
 
 /// A marble at `at`, at rest.
-pub(crate) fn add_marble(world: &mut World, at: Vec3) -> BodyId {
+pub(crate) fn add_marble(world: &mut World, at: Vec3) -> (BodyId, ShapeId) {
     let mut d = default_body_def();
     d.type_ = BodyType::Dynamic;
     d.position = bv(at);
@@ -95,7 +95,7 @@ pub(crate) fn add_marble(world: &mut World, at: Vec3) -> BodyId {
     def.base_material.friction = 0.9;
     def.base_material.restitution = 0.1;
     def.filter.category_bits = MARBLE;
+    def.filter.mask_bits = COURSE | MARBLE;
     def.enable_hit_events = true;
-    create_sphere_shape(world, body, &def, &ball);
-    body
+    (body, create_sphere_shape(world, body, &def, &ball))
 }

@@ -629,6 +629,12 @@ impl Session {
                     });
                 }
             }
+            Event::Took(power) => {
+                sound.hits.push(Hit::Checkpoint);
+                self.seats[who].word = Word::new(power.name(), 1.2);
+                let (at, speed, age) = (self.sim.marble(who).at, 6.0, 0.0);
+                self.sparks.push(Spark { at, speed, age });
+            }
             Event::Bumped(at) => {
                 sound.hits.push(Hit::Knock(0.9));
                 let (speed, age) = (5.0, 0.0);

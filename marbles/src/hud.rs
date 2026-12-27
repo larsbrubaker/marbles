@@ -8,7 +8,8 @@ use glam::Vec2;
 use crate::hands::Steer;
 use crate::knockout::{FIRST_TO, NAMES};
 use crate::mode::Mode;
-use crate::run::{time, Action, Session, Stage};
+use crate::power::{Power, LASTS};
+use crate::run::{time, Action, Session, Stage, HZ};
 
 pub(crate) const INK: Color = Color::rgba(0.07, 0.09, 0.15, 1.0);
 pub(crate) const PAPER: Color = Color::rgba(0.97, 0.98, 1.0, 1.0);
@@ -322,6 +323,11 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             let how = "Steer your gremlin, press for its trick";
             banner(ctx, how, cx, y, (size.x / 26.0).min(15.0 * u), PAPER);
         }
+        if let Some(power) = new_power(session) {
+            let y = size.y * if size.x > size.y { 0.10 } else { 0.80 };
+            let fit = (size.x / 26.0).min(15.0 * u);
+            banner(ctx, power.how(), cx, y, fit, GOLD);
+        }
         // Which marble is theirs, while they find it.
         if session.is_solo() && session.sim.state(0).clock() < 90 && session.bout.scores[0] == 0 {
             let who = format!("You are {}", NAMES[session.seats[0].color % 8]);
@@ -364,6 +370,12 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
         };
         banner(ctx, button, cx, y - 22.0 * u, 13.0 * u, PAPER);
     }
+}
+
+/// What the only person here has just become, while they read what it is for.
+fn new_power(session: &Session) -> Option<Power> {
+    let reading = session.sim.power_left(0) + 3 * HZ > LASTS;
+    (session.sim.power(0)).filter(|_| !session.party && reading)
 }
 
 #[cfg(test)]

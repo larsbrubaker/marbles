@@ -11,6 +11,7 @@ use crate::arena::{self, Tile, THICK, TOP, WARNING};
 use crate::course_look::turned_peg;
 use crate::gremlin::SLICK;
 use crate::look::{self, paint, wood, FLOOR, FOV, FROM, RED, TEAL, YELLOW};
+use crate::power_look::PowerSet;
 use crate::run::{Session, Spark, Stage, HZ, SPARK};
 use crate::signs::{CREAM, GOLD};
 use crate::sim::Sim;
@@ -30,6 +31,7 @@ pub struct ArenaSet {
     gremlin: MeshId,
     eyes: MeshId,
     grease: MeshId,
+    powers: PowerSet,
 }
 
 fn tile(lid: (Material, Vec3), block: (Material, Vec3)) -> Mesh {
@@ -89,6 +91,7 @@ impl ArenaSet {
             gremlin: renderer.add(gremlin()),
             eyes: renderer.add(eyes()),
             grease: renderer.add(grease()),
+            powers: PowerSet::new(renderer),
         }
     }
 
@@ -104,6 +107,7 @@ impl ArenaSet {
         ];
         own.into_iter()
             .chain(self.tiles.into_iter().flatten())
+            .chain(self.powers.meshes())
             .collect()
     }
 
@@ -315,13 +319,17 @@ pub fn toy(session: &Session, set: &look::Set, size: Vec2, aside: Vec2, dim: f32
     if let Some(arena) = set.arena() {
         parts = arena.parts(&session.sim);
         arena.mischief(session, set.signs.hoop, &mut parts);
+        arena.powers.token(session, set.signs.hoop, &mut parts);
     }
     for spark in &session.sparks {
         burst(&mut parts, set.signs.star, spark);
     }
     let balls: Vec<Ball> = (0..session.seats.len())
         .filter(|i| !session.sim.state(*i).gone())
-        .map(|i| look::ball(session, i))
+        .filter_map(|i| match set.arena() {
+            Some(a) => a.powers.marble(session, i, set.signs.hoop, &mut parts),
+            None => Some(look::ball(session, i)),
+        })
         .collect();
     Toy {
         camera,

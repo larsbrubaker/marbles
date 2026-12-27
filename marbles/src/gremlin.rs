@@ -151,6 +151,7 @@ impl Sim {
         let tick = self.tick;
         if let Some(floor) = &mut self.floor {
             floor.mischief.patches.clear();
+            floor.tokens.now = None;
             floor.mischief.drops.retain(|(_, at, _)| *at <= tick);
         }
     }

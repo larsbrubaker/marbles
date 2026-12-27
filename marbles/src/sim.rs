@@ -33,6 +33,7 @@ use crate::gremlin::{Gremlin, Trick, GRIP};
 use crate::physics::{
     add_marble, add_post, bq, bv, empty_world, frame, gq, gv, wood, COURSE, MARBLE_KG,
 };
+use crate::power::{self, Power};
 use crate::roads;
 use crate::toys;
 
@@ -122,6 +123,8 @@ pub enum Event {
     Out(Option<usize>),
     /// A player who is out played this trick, here.
     Trick(Trick, Vec3),
+    /// It took a token, and is made of this now.
+    Took(Power),
 }
 
 /// What the game knows beyond the physics.
@@ -144,6 +147,8 @@ pub struct State {
     /// Who touched it last in an arena, and when; and when it last burst.
     touched: Option<(usize, u32)>,
     burst: Option<u32>,
+    /// What it is made of in place of glass, and until which tick (`power`).
+    pub(crate) power: Option<(Power, u32)>,
     /// What its player steers once it is out of sight.
     pub(crate) gremlin: Option<Gremlin>,
 }
@@ -201,6 +206,7 @@ impl Saved {
 
 pub(crate) struct Marble {
     body: BodyId,
+    pub(crate) shape: ShapeId,
     pub(crate) state: State,
 }
 
@@ -219,12 +225,13 @@ pub struct Sim {
 }
 
 fn add_marbles(world: &mut World, at: impl Iterator<Item = Vec3>) -> Vec<Marble> {
-    at.map(|at| Marble {
-        body: add_marble(world, at),
-        state: State {
+    at.map(|at| {
+        let (body, shape) = add_marble(world, at);
+        let state = State {
             grounded: true,
             ..State::default()
-        },
+        };
+        Marble { body, shape, state }
     })
     .collect()
 }
@@ -386,7 +393,7 @@ impl Sim {
 
     /// The same number wherever the same commands were run.
     pub fn hash(&self) -> u64 {
-        self.hash_mischief(hash_world_state(&self.world))
+        self.hash_powers(self.hash_mischief(hash_world_state(&self.world)))
     }
 
     /// Runs one tick; a marble with no command is left alone.
@@ -400,6 +407,7 @@ impl Sim {
             toys::drive(&mut self.world, *body, toy, self.tick);
         }
         self.crumble();
+        self.empower();
         for who in 0..self.marbles.len() {
             let command = commands.get(who).copied().unwrap_or_default();
             let s = &mut self.marbles[who].state;
@@ -490,13 +498,14 @@ impl Sim {
         self.force(who, -slow * ROLLING);
     }
 
-    fn force(&mut self, who: usize, a: Vec2) {
+    pub(crate) fn force(&mut self, who: usize, a: Vec2) {
         let f = bv((a * MARBLE_KG).extend(0.0));
         body_apply_force_to_center(&mut self.world, self.marbles[who].body, f, true);
     }
 
     fn drive(&mut self, who: usize, command: Command) {
-        let push = command.vector();
+        let power = self.power(who);
+        let push = command.vector() * power.map_or(1.0, Power::push);
         let s = &mut self.marbles[who].state;
         if !s.grounded {
             // A button held through the air keeps what it had wound up on the ground.
@@ -522,6 +531,10 @@ impl Sim {
             let speed = BURST.0 + (BURST.1 - BURST.0) * share;
             self.marbles[who].state.burst = Some(self.tick);
             self.kick(who, way.normalize() * speed);
+            if power == Some(Power::Rubber) {
+                let up = self.velocity(who).with_z(power::HOP * (0.6 + 0.4 * share));
+                body_set_linear_velocity(&mut self.world, self.marbles[who].body, bv(up));
+            }
             self.events.push((who, Event::Burst(share)));
         }
     }
@@ -548,7 +561,8 @@ impl Sim {
         for (i, way) in [(0, -way), (1, way)] {
             let (who, by) = (pair[i], pair[1 - i]);
             let extra = if bursting[1 - i] { BURST_SHOVE } else { 0.0 };
-            self.kick(who, way * speed * (SHOVE + extra));
+            let share = power::shove(self.power(by), self.power(who));
+            self.kick(who, way * speed * (SHOVE + extra) * share);
             self.blame(who, by);
         }
     }

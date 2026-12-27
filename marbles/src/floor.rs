@@ -13,6 +13,7 @@ use glam::Vec3;
 use crate::arena::{self, Tile};
 use crate::gremlin::Mischief;
 use crate::physics::{add_post, bv, wood};
+use crate::power::Tokens;
 use crate::roads::TOUCHING;
 
 #[derive(Clone)]
@@ -29,6 +30,7 @@ pub(crate) struct Floor {
     /// The tick of GO.
     live: Option<u32>,
     pub mischief: Mischief,
+    pub tokens: Tokens,
 }
 
 /// The arena's floor as one mesh, of the tiles that stand.
@@ -67,12 +69,22 @@ impl Floor {
             round,
             live: None,
             mischief: Mischief::default(),
+            tokens: Tokens::default(),
         }
     }
 
     /// Whether a marble that falls is out.
     pub fn is_round(&self) -> bool {
         self.round.is_some()
+    }
+
+    pub fn round(&self) -> Option<u32> {
+        self.round
+    }
+
+    /// The tick of GO, once it has come.
+    pub fn live(&self) -> Option<u32> {
+        self.live
     }
 
     pub fn go(&mut self, tick: u32) {

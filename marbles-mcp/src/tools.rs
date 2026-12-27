@@ -68,10 +68,11 @@ pub fn all() -> Vec<ToolDescriptor> {
             "screens": screens, "size": size, "sheet": {"type": "integer"}
         })),
         tool("state", "Where every marble is, how fast, its checkpoint, falls and clock.", json!({})),
-        tool("place", "Puts a marble somewhere, rolling at a velocity.", json!({
+        tool("place", "Puts a marble somewhere, rolling at a velocity; `power` makes it something other than glass for a while.", json!({
             "player": {"type": "integer"},
             "at": {"type": "array", "items": {"type": "number"}},
-            "velocity": {"type": "array", "items": {"type": "number"}}
+            "velocity": {"type": "array", "items": {"type": "number"}},
+            "power": {"type": "string", "enum": ["steel", "rubber", "ghost", "magnet"]}
         })),
         tool("eye", "Looks from anywhere, for every screen, until called with nothing.", json!({
             "from": {"type": "array", "items": {"type": "number"}},

@@ -9,10 +9,10 @@ use crate::mode::Mode;
 use crate::run::{Hit, Stage};
 
 /// Goes up whenever a message changes its meaning.
-pub const VERSION: u8 = 5;
+pub const VERSION: u8 = 6;
 
 /// The words that come up over a player's course, by their number on the wire.
-const WORDS: [&str; 9] = [
+const WORDS: [&str; 13] = [
     "3",
     "2",
     "1",
@@ -22,6 +22,10 @@ const WORDS: [&str; 9] = [
     "FINISH!",
     "KNOCKOUT!",
     "WINNER!",
+    "STEEL!",
+    "RUBBER!",
+    "GHOST!",
+    "MAGNET!",
 ];
 
 /// A phone to the game.

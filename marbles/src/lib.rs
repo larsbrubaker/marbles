@@ -11,6 +11,8 @@
 //! - `knockout`: a match, round by round. `bot`: who one player alone plays it with.
 //!   `scoreboard`: the points and words over it.
 //! - `gremlin`: what a player who is out steers, and its tricks.
+//! - `power`: the tokens that make a marble steel, rubber, ghost or magnet for a while;
+//!   `power_look`: drawn.
 //! - `bench`: what saving, restoring and replaying the simulation costs on this device.
 //! - `hands`: tilt, stick, swipe, keys and gamepad, each turned into the same push and button.
 //! - `run`: the session around the simulation: choosing, playing, finishing; a seat for
@@ -46,6 +48,8 @@ pub mod pad;
 pub mod party;
 mod physics;
 pub mod picker;
+pub mod power;
+mod power_look;
 pub mod record;
 mod roads;
 pub mod run;
