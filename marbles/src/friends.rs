@@ -433,7 +433,8 @@ impl Friend {
                 self.stale = true;
             }
             ToFriend::Check(at, hash) => {
-                if self.check.0 == at && self.check.1 != hash {
+                // With something missing it may be the sum of a game this device has yet to hear of.
+                if !self.gap && self.check.0 == at && self.check.1 != hash {
                     // It has gone another way and never comes back; the next game starts level.
                     let run = self.truth.as_ref().map(|t| t.run);
                     self.wait();

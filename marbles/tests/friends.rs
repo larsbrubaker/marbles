@@ -422,6 +422,27 @@ fn a_device_that_makes_something_else_of_it_says_so_and_plays_the_next() {
     assert!(game.all_along() && !game.host.seats[who].away);
 }
 
+#[test]
+fn a_sum_of_a_game_whose_start_was_lost_is_not_held_against_the_one_before() {
+    let mut game = Game::new(&[1]);
+    game.play(Mode::Knockout);
+    game.run(200, wild);
+    let d = &mut game.friends[0];
+    let run = game.host.run.wrapping_add(1);
+    let ticks = ToFriend::Ticks {
+        run,
+        from: 0,
+        used: 0,
+        turns: Vec::new(),
+    };
+    d.friend.told(&mut d.shown, ticks);
+    for at in 0..400 {
+        d.friend.told(&mut d.shown, ToFriend::Check(at, 1));
+    }
+    assert_eq!(d.friend.standing, Standing::Playing);
+    assert!(matches!(d.friend.wants(), Some(Has::Ticks { .. })));
+}
+
 /// The relay lets 300 messages a second by from the host, and 100 at once.
 #[test]
 fn eight_players_stay_well_under_what_the_relay_lets_by() {
