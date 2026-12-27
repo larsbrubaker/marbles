@@ -183,6 +183,21 @@ fn whoever_hung_back_is_with_the_rest_once_they_steer() {
     assert!(sim.marble(2).at.distance(rest.middle) < 5.0);
 }
 
+#[test]
+fn whoever_runs_ahead_is_left_there() {
+    let hill = hill::get(0);
+    let mut sim = Sim::climb(hill, 2);
+    sim.go();
+    let ahead = hill.gates[0].button + Vec3::Z * MARBLE_R;
+    sim.place(1, ahead, Vec3::ZERO);
+    assert!(ahead.distance(sim.things()[0].at) > 14.0);
+    for _ in 0..HZ {
+        sim.step(&[to(Vec2::X * 0.02); 2]);
+    }
+    assert!(sim.marble(1).at.distance(ahead) < 2.0);
+    assert!(sim.is_open(0));
+}
+
 /// A ball on the first climb, with nobody near.
 fn on_the_slope() -> Sim {
     let hill = hill::get(0);

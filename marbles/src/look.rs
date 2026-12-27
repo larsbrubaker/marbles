@@ -254,6 +254,7 @@ pub fn scene(session: &Session, set: &Set, focus: Vec3, size: Vec2, dim: f32) ->
     let floor = FLOOR.max(camera.target.z - DEEP);
     let balls = (0..session.seats.len())
         .map(|i| ball_over(session, i, floor))
+        .chain(session.ghost_ball(floor))
         .collect();
     Toy {
         camera,

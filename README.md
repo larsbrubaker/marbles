@@ -16,6 +16,8 @@ Glass marbles on toy-box courses, after Marble Madness. The games so far:
   off, two for being the last one rolling, first to ten. Whoever falls comes back as a gremlin over the arena, with a bump, a pot of grease and a tile to drop, and
   still scores. Alone, you play three bots.
 
+Alone on a race or a level, the pale marble beside you is your own best run of it.
+
 Steer on the phone or desktop you play on, or put the game on a big screen and use phones as the
 controllers, one or many. Play it at [gf.games](https://gf.games/play/marbles/); the plan for more
 is `Docs/marbles` in the GreatFriendsGames repo.
@@ -71,8 +73,9 @@ site's own `wrangler dev`. `web/serve.py` has no relay, so there it stays at "Op
 **With friends** (or F) is for people who are not in the room: each plays on their own screen, from
 anywhere. Pick how you steer, then send the link or show the code; up to eight can come in, and any
 of them can start or change the game. Every device runs the whole game itself and is sent only what
-everyone pressed, so your own marble answers at once and a match is about 2 KB a second. Someone who
-joins while a game is on plays from the next one. The game ends if whoever opened it leaves.
+everyone pressed, so your own marble answers at once and a match is about 2 KB a second. What is
+lost on the way is sent again, and whoever drops out or loads the page again catches up with the
+game they were in; someone new plays from the next one. The game ends if whoever opened it leaves.
 
 **Party night** (PARTY on a phone, or P on the big screen, with two or more in) is five rounds of
 different games. A card says what is next, everyone gets points for their place, and whoever is last

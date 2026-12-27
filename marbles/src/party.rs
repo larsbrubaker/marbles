@@ -9,6 +9,7 @@ use glam::Vec2;
 use crate::night::{self, Part};
 use crate::pitch::team;
 use crate::run::{Action, Hit, Seat, Session, Stage, WIND_LAMPS};
+use crate::turns::ToHost;
 use crate::wire::{self, Face, ToGame, ToPad, Tonight};
 
 /// Seconds without a word from a phone before its hand counts as open: phones say something
@@ -34,6 +35,8 @@ pub struct Party {
 
 #[derive(Clone, Default)]
 struct Phone {
+    /// Not a controller, but a friend's own game waiting for this one to be with friends again.
+    friend: bool,
     hand: (Vec2, bool),
     /// Which run that hand is for.
     run: u8,
@@ -70,7 +73,8 @@ impl Party {
 
     /// The colours of the phones here now.
     fn here(&self) -> Vec<usize> {
-        (0..SEATS).filter(|i| self.host.is_here(*i)).collect()
+        let phone = |i: &usize| self.host.is_here(*i) && !self.phones[*i].friend;
+        (0..SEATS).filter(phone).collect()
     }
 
     /// Takes in what the phones said. `now` is any clock's seconds.
@@ -105,7 +109,8 @@ impl Party {
                     Some(ToGame::Mode(m)) if session.stage != Stage::Play => mode = Some(m),
                     Some(ToGame::Next) if session.stage == Stage::Done => next = true,
                     Some(ToGame::Mode(_) | ToGame::Next) => {}
-                    None => {}
+                    // A friend's page, from when this screen's game was with friends.
+                    None => self.phones[i].friend |= ToHost::read(&bytes).is_some(),
                 },
             }
         }

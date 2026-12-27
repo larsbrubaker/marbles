@@ -5,21 +5,27 @@
 use std::collections::VecDeque;
 
 use glam::Vec2;
-use marbles::friends::{Friend, Hosting, Standing};
+use marbles::friends::{Friend, Has, Hosting, Standing};
 use marbles::hill;
 use marbles::mode::Mode;
-use marbles::run::{Action, Session, Stage};
-use marbles::turns::{HandsSaid, ToFriend};
+use marbles::pitch::Contest;
+use marbles::run::{Action, Session, Stage, HZ};
+use marbles::turns::{ToFriend, ToHost};
 
 /// Messages under way, each with the tick it lands on, never out of order.
 #[derive(Default)]
 struct Wire {
     under_way: VecDeque<(u32, Vec<u8>)>,
     seed: u32,
+    /// Everything sent meanwhile is lost.
+    dead: bool,
 }
 
 impl Wire {
     fn send(&mut self, now: u32, bytes: Vec<u8>) {
+        if self.dead {
+            return;
+        }
         self.seed = self
             .seed
             .wrapping_mul(1_664_525)
@@ -52,6 +58,9 @@ struct Device {
     shown: Session,
     down: Wire,
     up: Wire,
+    asked: u32,
+    /// Their phone is locked.
+    asleep: bool,
 }
 
 /// The host, 0, and friends of these colours.
@@ -60,6 +69,8 @@ struct Game {
     host: Session,
     hosting: Hosting,
     friends: Vec<Device>,
+    /// Messages sent.
+    told: usize,
 }
 
 impl Game {
@@ -72,16 +83,16 @@ impl Game {
             host,
             hosting: Hosting::default(),
             friends: Vec::new(),
+            told: 0,
         };
         for c in colors {
             game.join(*c);
         }
-        game.run(60, |_, _| still());
+        game.run(140, |_, _| still());
         game
     }
 
     fn join(&mut self, color: usize) {
-        self.hosting.came(color);
         self.friends.push(Device {
             color,
             friend: Friend::default(),
@@ -94,6 +105,8 @@ impl Game {
                 seed: color as u32 + 90,
                 ..Wire::default()
             },
+            asked: 0,
+            asleep: false,
         });
     }
 
@@ -110,20 +123,24 @@ impl Game {
             let now = self.now;
             for d in &mut self.friends {
                 for bytes in d.up.landed(now) {
-                    let hands = HandsSaid::read(&bytes).expect("hands");
-                    self.hosting.heard(&mut self.host, d.color, &hands);
+                    match ToHost::read(&bytes).expect("a friend's") {
+                        ToHost::Hands(h) => self.hosting.heard(&mut self.host, d.color, &h),
+                        ToHost::Hi(_, has) => self.hosting.came(&mut self.host, d.color, has),
+                        ToHost::Ask(_) => {}
+                    }
                 }
             }
             self.hosting.gather(&mut self.host);
             let own = self.host.me;
             self.host.seats[own].hand = hand(0, now);
             self.host.step();
-            for (color, what) in self.hosting.tell(&mut self.host) {
+            for (color, what) in self.hosting.tell(&mut self.host, 1) {
+                self.told += 1;
                 if let Some(d) = self.friends.iter_mut().find(|d| d.color == color) {
                     d.down.send(now, what.bytes());
                 }
             }
-            for d in &mut self.friends {
+            for d in self.friends.iter_mut().filter(|d| !d.asleep) {
                 for bytes in d.down.landed(now) {
                     let what = ToFriend::read(&bytes).expect("news");
                     d.friend.told(&mut d.shown, what);
@@ -132,8 +149,13 @@ impl Game {
                     own.hand = hand(d.color, now);
                 }
                 d.friend.run_on(&mut d.shown, 1);
+                if let Some(has) = d.friend.wants().filter(|_| now - d.asked > HZ) {
+                    d.asked = now;
+                    d.friend.asked();
+                    d.up.send(now, ToHost::Hi(0, has).bytes());
+                }
                 for hands in d.friend.say(&d.shown) {
-                    d.up.send(now, hands.bytes());
+                    d.up.send(now, ToHost::Hands(hands).bytes());
                 }
             }
         }
@@ -213,30 +235,47 @@ fn a_friends_marble_answers_at_once_and_goes_where_it_was_shown_to() {
     assert!(host.distance(shown) < 0.05, "{host} is not {shown}");
 }
 
+fn tick(s: &Session) -> u32 {
+    s.sim.state(0).tick
+}
+
+fn seat(s: &Session, color: usize) -> usize {
+    s.seats.iter().position(|s| s.color == color).unwrap()
+}
+
 #[test]
-fn whoever_goes_is_not_waited_for_and_comes_back_for_the_next_game() {
+fn whoever_goes_is_not_waited_for_and_comes_back_into_the_same_game() {
     let mut game = Game::new(&[1, 2]);
     game.play(Mode::default());
     game.run(300, wild);
     game.hosting.went(2);
     let gone = game.friends.remove(1);
     game.run(60, wild);
-    let who = game.host.seats.iter().position(|s| s.color == 2).unwrap();
+    let who = seat(&game.host, 2);
     assert!(game.host.seats[who].away);
-    // Back in the middle of it: this one is lost to them.
+    // They load the page again, and catch up with what they missed.
     game.join(gone.color);
-    game.run(60, wild);
-    assert_eq!(game.friends[1].friend.standing, Standing::Waiting);
-    assert_eq!(game.friends[0].friend.standing, Standing::Playing);
+    game.run(200, wild);
+    assert!(game.all_along() && !game.host.seats[who].away);
+    let far = |g: &Game| {
+        let (a, b) = (&g.host, &g.friends[1].shown);
+        tick(a).abs_diff(tick(b))
+    };
+    assert!(far(&game) < 40, "{} ticks apart", far(&game));
+    // Someone new plays from the next one on.
+    game.join(5);
+    game.run(200, wild);
+    assert_eq!(game.friends[2].friend.standing, Standing::Waiting);
     game.play(Mode::Paint);
     game.run(300, wild);
     assert!(game.all_along());
-    assert_eq!(game.friends[1].shown.stage, Stage::Play);
-    assert_eq!(game.friends[1].shown.mode, Mode::Paint);
+    for d in &game.friends {
+        assert_eq!((d.shown.stage, d.shown.mode), (Stage::Play, Mode::Paint));
+    }
 }
 
 #[test]
-fn a_silent_host_stops_the_picture_and_a_ninth_player_is_told() {
+fn a_silent_host_stops_the_picture() {
     let mut game = Game::new(&[1]);
     game.play(Mode::default());
     game.run(250, |_, _| still());
@@ -245,7 +284,167 @@ fn a_silent_host_stops_the_picture_and_a_ninth_player_is_told() {
         d.friend.run_on(&mut d.shown, 1);
     }
     assert!(d.friend.is_stuck());
-    game.hosting.came(8);
-    let told = game.hosting.tell(&mut game.host);
-    assert!(told.contains(&(8, ToFriend::Full)));
+    assert!(matches!(d.friend.wants(), Some(Has::Ticks { .. })));
+}
+
+#[test]
+fn everyone_sees_how_a_match_ended_and_goes_on_seeing_it() {
+    let teams = [Contest::Heist, Contest::Football].map(Mode::Team);
+    let modes = [Mode::Knockout, Mode::Fuse, Mode::Paint];
+    for mode in modes.into_iter().chain(teams) {
+        for idle in 0..3 {
+            let mut game = Game::new(&[1, 3]);
+            game.run(idle, wild);
+            game.play(mode);
+            let mut ticks = 0;
+            while game.host.stage != Stage::Done {
+                game.run(1, wild);
+                ticks += 1;
+                assert!(ticks < HZ * 600, "{mode:?} never ends");
+            }
+            game.run(HZ * 2, wild);
+            for d in &game.friends {
+                assert_eq!(d.shown.stage, Stage::Done, "{mode:?}");
+                assert_eq!(d.shown.bout.scores, game.host.bout.scores, "{mode:?}");
+                assert!(!d.friend.is_stuck() && d.friend.standing == Standing::Playing);
+            }
+        }
+    }
+}
+
+#[test]
+fn what_is_lost_on_the_way_is_only_late() {
+    let mut game = Game::new(&[1, 2]);
+    game.play(Mode::Knockout);
+    game.run(200, wild);
+    for (down, up) in [(true, false), (false, true), (true, true)] {
+        for ticks in [2, 30, 200] {
+            (game.friends[0].down.dead, game.friends[0].up.dead) = (down, up);
+            game.run(ticks, wild);
+            (game.friends[0].down.dead, game.friends[0].up.dead) = (false, false);
+            game.run(HZ * 3, wild);
+            let d = &game.friends[0];
+            let what = format!("{ticks} ticks, down {down}, up {up}");
+            assert!(game.all_along() && !d.friend.is_stuck(), "{what}");
+            assert!(tick(&d.shown).abs_diff(tick(&game.host)) < 40, "{what}");
+        }
+    }
+    // And they are the same game still, to the last bit.
+    game.run(HZ * 3, |_, _| still());
+    assert!(game.all_along());
+}
+
+#[test]
+fn a_host_who_was_away_goes_on_with_the_same_game() {
+    let mut game = Game::new(&[1, 2]);
+    game.play(Mode::default());
+    game.run(300, wild);
+    // Its connection went, and is back: the relay says nothing of it to the friends.
+    game.hosting.went(1);
+    game.hosting.went(2);
+    let run = game.host.run;
+    game.run(HZ * 4, wild);
+    assert!(game.all_along() && game.host.run == run);
+    assert!(game.host.seats.iter().all(|s| !s.away));
+    assert!(game.friends.iter().all(|d| !d.friend.is_stuck()));
+}
+
+#[test]
+fn a_locked_phone_lets_go_and_nobody_waits_for_it() {
+    let mut game = Game::new(&[1, 2]);
+    game.play(Mode::default());
+    game.run(250, |_, _| still());
+    let push = |c: usize, _| (Vec2::new(0.3 * f32::from(c == 1), 0.0), false);
+    game.run(30, push);
+    game.friends[0].asleep = true;
+    game.run(HZ * 2, |_, _| still());
+    let who = seat(&game.host, 1);
+    let before = game.host.sim.marble(who).at;
+    game.run(HZ * 2, |_, _| still());
+    let went = game.host.sim.marble(who).at.distance(before);
+    assert!(
+        went < 0.6 && !game.host.seats[who].away,
+        "it rolled {went} m"
+    );
+    game.run(HZ * 4, |_, _| still());
+    assert!(game.host.seats[who].away);
+    // It wakes, and plays on.
+    game.friends[0].asleep = false;
+    game.run(HZ * 4, |_, _| still());
+    assert!(!game.host.seats[who].away && game.all_along());
+}
+
+#[test]
+fn a_race_is_not_held_up_by_whoever_stands_still() {
+    let mut game = Game::new(&[1, 2]);
+    game.play(Mode::default());
+    game.run(250, |_, _| still());
+    let ring = Mode::default().course().unwrap().ring;
+    let (host, me) = (&mut game.host, 0);
+    // Nobody's hands do this, so it is asked of the host alone.
+    host.place(
+        me,
+        ring + glam::Vec3::new(0.0, 1.0, 0.0),
+        glam::Vec3::new(0.0, -3.0, 0.0),
+    );
+    for _ in 0..HZ * 40 {
+        host.step();
+    }
+    assert!(host.seats[me].place.is_some() && host.stage == Stage::Play);
+    for _ in 0..HZ * 25 {
+        host.step();
+    }
+    assert_eq!(host.stage, Stage::Done);
+}
+
+#[test]
+fn a_device_that_makes_something_else_of_it_says_so_and_plays_the_next() {
+    let mut game = Game::new(&[1, 2]);
+    game.play(Mode::Knockout);
+    game.run(200, wild);
+    let d = &mut game.friends[0];
+    // Until one falls where this device has a sum of its own to set against it.
+    for at in 0..400 {
+        d.friend.told(&mut d.shown, ToFriend::Check(at, 1));
+    }
+    assert_eq!(d.friend.standing, Standing::Waiting);
+    game.run(HZ * 2, wild);
+    let who = seat(&game.host, 1);
+    assert!(game.host.seats[who].away);
+    assert_eq!(game.friends[0].friend.standing, Standing::Waiting);
+    game.play(Mode::Fuse);
+    game.run(200, wild);
+    assert!(game.all_along() && !game.host.seats[who].away);
+}
+
+/// The relay lets 300 messages a second by from the host, and 100 at once.
+#[test]
+fn eight_players_stay_well_under_what_the_relay_lets_by() {
+    let mut game = Game::new(&[1, 2, 3, 4, 5, 6, 7]);
+    game.play(Mode::Knockout);
+    game.run(HZ, wild);
+    let before = game.told;
+    game.run(HZ * 10, wild);
+    let each = (game.told - before) / 10;
+    println!("{each} messages a second");
+    assert!(each < 170, "{each} a second");
+    // Everyone catching up at once is still no flood.
+    for d in &mut game.friends {
+        d.down.dead = true;
+    }
+    game.run(HZ * 5, wild);
+    for d in &mut game.friends {
+        d.down.dead = false;
+    }
+    for _ in 0..10 {
+        let before = game.told;
+        game.run(HZ, wild);
+        assert!(
+            game.told - before < 290,
+            "{} in a second",
+            game.told - before
+        );
+    }
+    assert!(game.all_along());
+    assert!(game.friends.iter().all(|d| !d.friend.is_stuck()));
 }

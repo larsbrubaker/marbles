@@ -77,6 +77,10 @@ fn room(told: &Receiver<To>) {
                     if let Some(end) = ends.get(&None) {
                         let _ = end.send(vec![2, seat as u8]);
                     }
+                } else {
+                    for end in ends.values() {
+                        let _ = end.send(vec![2, 0]);
+                    }
                 }
             }
         }

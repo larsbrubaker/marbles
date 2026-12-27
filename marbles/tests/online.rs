@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use agg_gui::event::Key;
+use marbles::controller::Controller;
 use marbles::hands::Steer;
 use marbles::mode::Mode;
 use marbles::online;
@@ -124,4 +125,28 @@ fn when_the_host_goes_the_friend_is_told_and_can_leave() {
     assert_eq!(friend.borrow().session.stage, Stage::Choose);
     friend.borrow_mut().act(Action::Pick(Steer::Stick));
     assert_eq!(friend.borrow().session.stage, Stage::Play);
+}
+
+/// A friend's page that is still in the room is not a phone, whatever this screen does next.
+#[test]
+fn a_friend_left_behind_is_not_a_controller() {
+    let site = relay();
+    let host = screen(&site);
+    host.borrow_mut().act(Action::Together);
+    let phone = State::share();
+    phone.borrow_mut().controller = Controller::join(&site, "ABC234");
+    let friend = screen(&site);
+    friend.borrow_mut().join("ABC234");
+    friend.borrow_mut().act(Action::Pick(Steer::Stick));
+    // The relay here has one room, so both of them are in the party's.
+    until(&[&host, &phone, &friend], "the phone alone", || {
+        colors(&host).len() == 1
+    });
+    for _ in 0..200 {
+        for s in [&host, &phone, &friend] {
+            s.borrow_mut().advance(1.0 / 60.0);
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(colors(&host), [0]);
 }

@@ -4,6 +4,9 @@
 //! byte is one that no message to or from a controller (`wire`) begins with, so the two are never
 //! taken for each other.
 
+use gfg_pad::frame::MOST_TO_PAD;
+
+use crate::friends::Has;
 use crate::mode::Mode;
 use crate::run::{Action, Stage};
 use crate::sim::Command;
@@ -22,8 +25,10 @@ const HANDS: u8 = 69;
 const HI: u8 = 70;
 const ASK: u8 = 71;
 
-/// Ticks to a message: thirty messages a second for each friend.
-pub const TICKS_EACH: usize = 2;
+/// How many ticks of this many players' hands one message takes.
+pub fn turns_that_fit(players: usize) -> usize {
+    (MOST_TO_PAD - 8) / (2 + 2 * players)
+}
 /// The most a friend's message carries.
 pub const HANDS_EACH: usize = 4;
 
@@ -66,23 +71,31 @@ pub enum ToFriend {
     /// There are eight already.
     Full,
     Begin {
+        /// Which host's.
+        id: u16,
         stage: Stage,
         mode: Mode,
         run: u8,
         round: u32,
         colors: Vec<usize>,
     },
-    /// How many of the friend's own are used, and the ticks.
-    Ticks(u8, Vec<Turn>),
-    /// What `Sim::hash` was after the ticks so far.
-    Check(u32),
+    /// Ticks of a run, after the first `from` of them. `used` is the number of the friend's own
+    /// hand that comes next.
+    Ticks {
+        run: u8,
+        from: u32,
+        used: u8,
+        turns: Vec<Turn>,
+    },
+    /// What `Sim::hash` was after this many ticks.
+    Check(u32, u32),
 }
 
 /// A friend to the host.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToHost {
-    /// Here I am, with this `build`.
-    Hi(u32),
+    /// Here I am, with this `build` and this much of the game.
+    Hi(u32, Has),
     Hands(HandsSaid),
     /// Would you press this for everyone: `Go`, `Next` or a `Mode`.
     Ask(Action),
@@ -91,7 +104,19 @@ pub enum ToHost {
 impl ToHost {
     pub fn bytes(&self) -> Vec<u8> {
         match self {
-            ToHost::Hi(build) => [&[HI][..], &build.to_le_bytes()].concat(),
+            ToHost::Hi(build, has) => {
+                let mut out = [&[HI][..], &build.to_le_bytes()].concat();
+                match has {
+                    Has::Nothing => {}
+                    Has::Lost => out.push(0),
+                    Has::Ticks { id, run, ticks } => {
+                        out.extend(id.to_le_bytes());
+                        out.push(*run);
+                        out.extend(ticks.to_le_bytes());
+                    }
+                }
+                out
+            }
             ToHost::Hands(hands) => hands.bytes(),
             ToHost::Ask(Action::Mode(mode)) => {
                 [&[ASK, 2][..], &(mode.number() as u16).to_le_bytes()].concat()
@@ -103,7 +128,19 @@ impl ToHost {
 
     pub fn read(bytes: &[u8]) -> Option<ToHost> {
         match bytes {
-            [HI, build @ ..] => Some(ToHost::Hi(u32::from_le_bytes(build.try_into().ok()?))),
+            [HI, a, b, c, d, has @ ..] => {
+                let has = match *has {
+                    [] => Has::Nothing,
+                    [0] => Has::Lost,
+                    [i0, i1, run, a, b, c, d] => Has::Ticks {
+                        id: u16::from_le_bytes([i0, i1]),
+                        run,
+                        ticks: u32::from_le_bytes([a, b, c, d]),
+                    },
+                    _ => return None,
+                };
+                Some(ToHost::Hi(u32::from_le_bytes([*a, *b, *c, *d]), has))
+            }
             [ASK, 0] => Some(ToHost::Ask(Action::Go)),
             [ASK, 1] => Some(ToHost::Ask(Action::Next)),
             [ASK, 2, low, high] => {
@@ -143,6 +180,7 @@ impl ToFriend {
             ToFriend::Foreign => vec![HELLO],
             ToFriend::Full => vec![FULL],
             ToFriend::Begin {
+                id,
                 stage,
                 mode,
                 run,
@@ -151,14 +189,21 @@ impl ToFriend {
             } => {
                 let stage = u8::from(*stage != Stage::Lobby);
                 let mut out = vec![BEGIN, stage, *run];
+                out.extend(id.to_le_bytes());
                 out.extend((mode.number() as u16).to_le_bytes());
                 out.extend(round.to_le_bytes());
                 out.extend(colors.iter().map(|c| *c as u8));
                 out
             }
-            ToFriend::Ticks(used, turns) => {
+            ToFriend::Ticks {
+                run,
+                from,
+                used,
+                turns,
+            } => {
                 let players = turns.first().map_or(0, |t| t.said.len());
-                let mut out = vec![TICKS, *used, players as u8];
+                let mut out = vec![TICKS, *used, players as u8, *run];
+                out.extend(from.to_le_bytes());
                 for t in turns {
                     let buttons = t.said.iter().enumerate();
                     let buttons = buttons.map(|(i, c)| u8::from(c.button) << i);
@@ -167,7 +212,9 @@ impl ToFriend {
                 }
                 out
             }
-            ToFriend::Check(hash) => [&[CHECK][..], &hash.to_le_bytes()].concat(),
+            ToFriend::Check(at, hash) => {
+                [&[CHECK][..], &at.to_le_bytes(), &hash.to_le_bytes()].concat()
+            }
         }
     }
 
@@ -178,10 +225,11 @@ impl ToFriend {
             }
             [HELLO, ..] => Some(ToFriend::Foreign),
             [FULL] => Some(ToFriend::Full),
-            [BEGIN, stage, run, m0, m1, r0, r1, r2, r3, colors @ ..] => {
+            [BEGIN, stage, run, i0, i1, m0, m1, r0, r1, r2, r3, colors @ ..] => {
                 let fine = colors.len() <= 8 && colors.iter().all(|c| *c < 8);
                 let mode = Mode::of(usize::from(u16::from_le_bytes([*m0, *m1])));
                 Some(ToFriend::Begin {
+                    id: u16::from_le_bytes([*i0, *i1]),
                     stage: if *stage == 0 {
                         Stage::Lobby
                     } else {
@@ -193,7 +241,7 @@ impl ToFriend {
                     colors: colors.iter().map(|c| usize::from(*c)).collect(),
                 })
             }
-            [TICKS, used, players @ 0..=8, ticks @ ..] => {
+            [TICKS, used, players @ 0..=8, run, f0, f1, f2, f3, ticks @ ..] => {
                 let long = 2 + 2 * usize::from(*players);
                 if ticks.len() % long != 0 {
                     return None;
@@ -205,9 +253,17 @@ impl ToFriend {
                         .collect(),
                 };
                 let turns = ticks.chunks_exact(long).map(turn).collect();
-                Some(ToFriend::Ticks(*used, turns))
+                Some(ToFriend::Ticks {
+                    run: *run,
+                    from: u32::from_le_bytes([*f0, *f1, *f2, *f3]),
+                    used: *used,
+                    turns,
+                })
             }
-            [CHECK, hash @ ..] => Some(ToFriend::Check(u32::from_le_bytes(hash.try_into().ok()?))),
+            [CHECK, a, b, c, d, hash @ ..] => {
+                let hash = u32::from_le_bytes(hash.try_into().ok()?);
+                Some(ToFriend::Check(u32::from_le_bytes([*a, *b, *c, *d]), hash))
+            }
             _ => None,
         }
     }
@@ -239,7 +295,7 @@ impl HandsSaid {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gfg_pad::frame::{MOST_TO_HOST, MOST_TO_PAD};
+    use gfg_pad::frame::MOST_TO_HOST;
 
     fn said(n: usize) -> Vec<Command> {
         let one = |i: usize| Command {
@@ -260,14 +316,20 @@ mod tests {
             ToFriend::Foreign,
             ToFriend::Full,
             ToFriend::Begin {
+                id: 0xBEEF,
                 stage: Stage::Play,
                 mode: Mode::Big(2),
                 run: 200,
                 round: 70_000,
                 colors: (0..8).collect(),
             },
-            ToFriend::Ticks(9, vec![turn; TICKS_EACH]),
-            ToFriend::Check(0xDEAD_BEEF),
+            ToFriend::Ticks {
+                run: 9,
+                from: 70_000,
+                used: 200,
+                turns: vec![turn; turns_that_fit(8)],
+            },
+            ToFriend::Check(120, 0xDEAD_BEEF),
         ] {
             let bytes = m.bytes();
             assert!(bytes.len() <= MOST_TO_PAD, "{m:?} is {}", bytes.len());
@@ -280,7 +342,13 @@ mod tests {
         };
         let asks = [Action::Go, Action::Next, Action::Mode(Mode::Level(39))];
         let asks = asks.map(ToHost::Ask).into_iter();
-        for m in asks.chain([ToHost::Hi(build()), ToHost::Hands(hands)]) {
+        let ticks = Has::Ticks {
+            id: 7,
+            run: 2,
+            ticks: 90_000,
+        };
+        let his = [Has::Nothing, Has::Lost, ticks].map(|h| ToHost::Hi(build(), h));
+        for m in asks.chain(his).chain([ToHost::Hands(hands)]) {
             assert!(m.bytes().len() <= MOST_TO_HOST);
             assert_eq!(ToHost::read(&m.bytes()), Some(m));
         }
@@ -291,12 +359,12 @@ mod tests {
         for bytes in [
             &[][..],
             &[BEGIN],
-            &[BEGIN, 1, 0, 255, 255, 0, 0, 0, 0],
-            &[TICKS, 0, 9],
+            &[BEGIN, 1, 0, 0, 0, 255, 255, 0, 0, 0, 0],
+            &[TICKS, 0, 9, 0, 0, 0, 0, 0],
         ] {
             assert_eq!(ToFriend::read(bytes), None, "{bytes:?}");
         }
-        assert_eq!(ToFriend::read(&[TICKS, 0, 2, 0, 0, 1]), None);
+        assert_eq!(ToFriend::read(&[TICKS, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1]), None);
         assert_eq!(HandsSaid::read(&[HANDS, 0, 0, 1]), None);
         for first in 0..HELLO {
             assert_eq!(HandsSaid::read(&[first, 0, 0]), None);

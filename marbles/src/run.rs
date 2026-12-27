@@ -11,6 +11,7 @@ use glam::{Vec2, Vec3};
 
 use crate::bench::{self, Cost};
 use crate::course::MARBLE_R;
+use crate::ghost::Ghost;
 use crate::gremlin::{Gremlin, REST};
 use crate::hands::{Hands, Steer};
 use crate::knockout::Bout;
@@ -32,6 +33,9 @@ pub enum Stage {
     Play,
     Done,
 }
+
+/// Ticks the rest have to come in, online, once the first has.
+const IN_BY: u32 = HZ * 60;
 
 /// The speed two marbles must meet at to throw sparks, m/s, and how many seconds those last.
 pub(crate) const HARD: f32 = 2.2;
@@ -133,6 +137,8 @@ pub struct Session {
     pub hands: Hands,
     pub sim: Sim,
     pub record: Record,
+    /// The best run of the course being played, to race against (`ghost`).
+    pub(crate) ghost: Ghost,
     pub cost: Option<Cost>,
     /// Seconds a frame has been taking lately, as this device really draws them.
     pub frame: f32,
@@ -201,7 +207,9 @@ pub struct Seat {
     /// Online, where the marble is drawn from where it is: a correction, fading (`friends`).
     pub(crate) off: Vec3,
     /// What a friend's device has sent for the ticks to come, and how many of those are used up.
-    pub(crate) queue: VecDeque<Command>,
+    pub(crate) queue: VecDeque<(u8, Command)>,
+    /// Ticks since they were heard.
+    pub(crate) quiet: u32,
     pub(crate) last: Command,
     pub(crate) used: u8,
 }
@@ -221,6 +229,7 @@ impl Seat {
             hits: Vec::new(),
             off: Vec3::ZERO,
             queue: VecDeque::new(),
+            quiet: 0,
             last: Command::default(),
             used: 0,
         }
@@ -250,6 +259,7 @@ impl Session {
             sparks: Vec::new(),
             hands: Hands::new(Steer::Stick),
             record: Record::default(),
+            ghost: Ghost::default(),
             cost: None,
             frame: 1.0 / 60.0,
             best_yet: false,
@@ -567,6 +577,25 @@ impl Session {
         let waiting = |s: &Seat| s.place.is_none() && !s.away;
         let any = self.seats.iter().any(|s| s.place.is_some());
         if self.stage == Stage::Play && any && !self.seats.iter().any(waiting) {
+            self.stage = Stage::Done;
+            self.stage_age = 0.0;
+        }
+    }
+
+    /// Friends online do not wait for ever for the last of a race: it is over a while after the
+    /// first is in.
+    pub(crate) fn hurry_in(&mut self) {
+        let first = (0..self.seats.len()).filter_map(|i| self.sim.state(i).finished);
+        let Some(first) = first.min().filter(|_| self.mode.is_race()) else {
+            return;
+        };
+        let left = (first + IN_BY).saturating_sub(self.sim.tick);
+        if self.stage == Stage::Play && left == 10 * HZ {
+            for seat in self.seats.iter_mut().filter(|s| s.place.is_none()) {
+                seat.word = Word::new("10 SECONDS", 1.6);
+            }
+        }
+        if self.stage == Stage::Play && left == 0 {
             self.stage = Stage::Done;
             self.stage_age = 0.0;
         }

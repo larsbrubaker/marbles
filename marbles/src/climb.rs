@@ -334,10 +334,10 @@ impl Sim {
     pub(crate) fn bring_up(&mut self, who: usize) {
         let Some(c) = &self.climb else { return };
         let (ball, own) = (self.pose(c.big).at, self.marble(who).at);
-        let back = c.hill.back(c.reached);
         self.marbles[who].state.checkpoint = c.reached;
-        let nearer = back.distance(ball) + 3.0 < own.distance(ball);
-        if own.distance(ball) > BEHIND && nearer && !self.marbles[who].state.falling() {
+        // Every climb goes up: below where it rested last is behind it, and above may be ahead.
+        let behind = own.z < c.hill.rests[c.reached].middle.z - 0.3;
+        if own.distance(ball) > BEHIND && behind && !self.marbles[who].state.falling() {
             self.put_back(who);
         }
     }

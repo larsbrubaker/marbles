@@ -21,9 +21,12 @@ fn sources(dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=src");
     let mut all = Vec::new();
-    sources(Path::new("src"), &mut all);
+    // The marbles roll by the physics library's sums as much as by this crate's.
+    for dir in ["src", "../../box3d-rust/src"] {
+        println!("cargo:rerun-if-changed={dir}");
+        sources(Path::new(dir), &mut all);
+    }
     all.sort();
     // FNV-1a. A checkout on Windows may have other line ends.
     let bytes = all

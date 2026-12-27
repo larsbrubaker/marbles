@@ -164,6 +164,7 @@ impl Session {
             let way = self.steering();
             self.record.tally_mut(self.mode, way).runs += 1;
         }
+        self.trail();
         self.moved();
         for (who, event) in self.sim.take_events() {
             self.on_event(who, event, sound);
@@ -175,6 +176,7 @@ impl Session {
         self.judge(sound);
         if self.online.is_some() {
             self.end_if_all_in();
+            self.hurry_in();
         }
     }
 
@@ -205,6 +207,7 @@ impl Session {
     pub(crate) fn look_on(&mut self, dt: f32, sound: &mut Sound) {
         self.seconds += dt;
         self.stage_age += dt;
+        self.haunt();
         for i in 0..self.seats.len() {
             // Only the fastest is heard: the rest would be a drone.
             let state = self.sim.state(i);

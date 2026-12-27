@@ -18,6 +18,8 @@ mod browser {
         WebShellError, WebShellHost,
     };
     use marbles::controller::Controller;
+    use marbles::ghost::Trail;
+    use marbles::mode::Mode;
     use marbles::record::Record;
     use marbles::run::Hit;
     use marbles::view::{RollView, Shared, Site, State};
@@ -46,6 +48,7 @@ mod browser {
                 .map_or(0.0, |l| now.duration_since(l).as_secs_f32());
             self.last = Some(now);
             let mut heard = self.state.borrow_mut().advance(dt);
+            self.haunt();
             if heard.hits.contains(&Hit::Finish) {
                 self.save();
             }
@@ -64,7 +67,27 @@ mod browser {
         }
     }
 
+    /// Where a course's ghost is kept.
+    fn ghosts(of: Mode) -> LocalStorageSettings {
+        LocalStorageSettings::new(format!("marbles.ghost.{}", of.name()))
+    }
+
     impl Host {
+        /// Fetches the ghost of a course when it is come to, and keeps a new best run. Only the one
+        /// being raced is ever held.
+        fn haunt(&self) {
+            use agg_gui_web_shell::SettingsStore;
+            let session = &mut self.state.borrow_mut().session;
+            if let Some((of, trail)) = session.new_ghost() {
+                // With no room left the run is still the one to beat until the page goes.
+                let _ = ghosts(of).save(&trail.text());
+            }
+            if let Some(of) = session.wants_ghost() {
+                let kept = ghosts(of).load();
+                session.give_ghost(kept.and_then(|k| Trail::read(&k)));
+            }
+        }
+
         /// Keeps the levels finished and the best times for the next visit.
         fn save(&mut self) {
             use agg_gui_web_shell::SettingsStore;

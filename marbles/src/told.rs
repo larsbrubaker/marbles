@@ -105,7 +105,9 @@ impl Session {
             }
             Event::Checkpoint(_) => {
                 sound.hits.push(Hit::Checkpoint);
-                self.seats[who].word = Word::new("CHECKPOINT", WORD);
+                let ahead = self.ahead().map(|s| format!("{s:.1} AHEAD"));
+                let word = ahead.as_deref().unwrap_or("CHECKPOINT");
+                self.seats[who].word = Word::new(word, WORD);
             }
             // `on_event` has had it.
             Event::Out(_) | Event::Goal(_) | Event::Boom(_) => {}
@@ -183,6 +185,7 @@ impl Session {
                 if self.best_yet {
                     t.best = Some(time);
                 }
+                self.leave_ghost(time);
                 self.stage = Stage::Done;
                 self.stage_age = 0.0;
                 self.seats[0].word = None;

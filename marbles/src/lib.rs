@@ -21,6 +21,7 @@
 //! - `hands`: tilt, stick, swipe, keys and gamepad, each turned into the same push and button.
 //! - `run`: the session around the simulation: choosing, playing, finishing; a seat for
 //!   each player. `told`: what it makes of each thing that happens. `record`: how often each game was played here, and the best times.
+//! - `ghost`: a lone player's best run of a course, to race against.
 //! - `party`: phones as controllers, the big screen's end; `controller`: the phone's; `wire`: what
 //!   they say to each other. `lobby`: the big screen while they gather.
 //! - `hill`: what The Big One is pushed up; `climb`: the ball, its bridges and what rolls down at it;
@@ -49,6 +50,7 @@ mod floor;
 pub mod friends;
 pub mod fuse;
 mod fuse_bot;
+pub mod ghost;
 pub mod gremlin;
 pub mod hands;
 pub mod hill;
