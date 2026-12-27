@@ -20,6 +20,7 @@ use box3d_rust::math_functions::atan2;
 use glam::{Vec2, Vec3};
 
 use crate::course::*;
+use crate::steel::{Steel, STEEL_WIDE};
 
 /// How wide a road is, unless its piece says otherwise.
 const WIDE: f32 = 3.2;
@@ -97,6 +98,7 @@ impl Maker {
             course: Course {
                 map,
                 roads: vec![start],
+                steels: Vec::new(),
                 rails: Vec::new(),
                 pegs: Vec::new(),
                 checkpoints: vec![whole(&start)],
@@ -280,6 +282,82 @@ impl Maker {
         });
     }
 
+    /// The way off the side of the road away from the player, where what stands hides nobody.
+    fn far_side(&self) -> f32 {
+        let left = self.way.vector().perp();
+        (left.x + left.y).signum()
+    }
+
+    /// A bird that pecks a little off the middle of a road.
+    fn bird(&mut self, long: f32, drop: f32) {
+        let far = self.far_side();
+        let phase = self.phase();
+        self.course.toys.push(Toy::Bird {
+            at: self.ahead(long / 2.0, 0.4 * far, drop / 2.0),
+            from: self.way.vector().perp() * far,
+            ticks: 130,
+            phase,
+        });
+        self.aim(long / 2.0 - 1.4, -far, 3.0);
+        self.aim(long / 2.0 + 1.4, -far, 4.0);
+        self.railed(long, drop, Surface::Grip);
+    }
+
+    /// A wider road with a glove on it, and its plate, which there is room to roll past.
+    fn glove(&mut self, long: f32, drop: f32) {
+        const GLOVE_WIDE: f32 = 4.4;
+        let far = self.far_side();
+        let on = long / 2.0 + 0.6;
+        self.course.toys.push(Toy::Glove {
+            at: self.ahead(on, far * (GLOVE_WIDE / 2.0 - 0.1), drop * on / long),
+            way: self.way.vector().perp() * -far,
+            plate: self.ahead(on - 1.0, 0.0, drop * (on - 1.0) / long),
+        });
+        self.toys += 1;
+        self.aim(on - 2.4, -far * 1.4, 3.0);
+        self.aim(on + 1.0, -far * 1.4, 4.0);
+        let road = self.road(long, drop, GLOVE_WIDE, Kind::Ramp, Surface::Grip);
+        self.course.rails.extend(both_sides(&road));
+    }
+
+    /// A deck with a crab going from side to side over it.
+    fn crab(&mut self) {
+        let wide = 6.4;
+        self.aim(0.2, 1.0, 3.0);
+        self.aim(2.2, 2.65, 3.5);
+        self.aim(4.2, 1.0, 3.5);
+        let aims = self.line.len();
+        let deck = self.deck(DECK, wide, true);
+        self.line.truncate(aims);
+        let phase = self.phase();
+        self.course.toys.push(Toy::Crab {
+            at: (deck.a + deck.b) / 2.0,
+            side: self.way.vector().perp().abs(),
+            reach: 1.3,
+            ticks: 280,
+            phase,
+        });
+    }
+
+    /// A deck with a roller going round and round on it.
+    fn roller(&mut self) {
+        let (long, wide) = (7.2, 6.8);
+        self.aim(0.2, 1.0, 3.0);
+        self.aim(2.4, 2.85, 3.5);
+        self.aim(4.8, 2.85, 3.5);
+        self.aim(7.0, 1.0, 3.5);
+        let aims = self.line.len();
+        let deck = self.deck(long, wide, true);
+        self.line.truncate(aims);
+        let phase = self.phase();
+        self.course.toys.push(Toy::Roller {
+            at: (deck.a + deck.b) / 2.0,
+            way: self.way.vector(),
+            ticks: 480,
+            phase,
+        });
+    }
+
     /// A run-up, a jelly pad, a gap and somewhere soft to land.
     fn jelly(&mut self) {
         self.railed(5.0, 0.5, Surface::Grip);
@@ -303,6 +381,17 @@ impl Maker {
         if let Some(last) = self.line.last_mut() {
             last.2 = 5.0;
         }
+    }
+
+    /// Steel from the open end, bent as `bend` has it.
+    fn steel(&mut self, bend: impl FnOnce(Steel) -> Steel) {
+        self.leave(STEEL_WIDE);
+        self.aim(0.0, 0.0, 3.0);
+        let steel = bend(Steel::from(self.at, self.way.vector()));
+        self.at = steel.to();
+        self.course.steels.push(steel);
+        (self.wide, self.slope) = (STEEL_WIDE, 0.0);
+        self.aim(0.0, 0.0, 3.5);
     }
 
     /// A platform over a gap, that waits at each end, and somewhere level to wait for it.
@@ -525,11 +614,21 @@ impl Maker {
             "bumpers" => self.weave(long(4.0), drop, Peg::bumper),
             "hammer" => self.hammer(long(6.0), drop),
             "sweeper" => self.sweeper(),
+            "crab" => self.crab(),
+            "roller" => self.roller(),
+            "bird" => self.bird(long(5.0), drop),
+            "glove" => self.glove(long(6.0), drop),
             "jelly" => self.jelly(),
             "gap" => self.gap(),
             "shuttle" => self.shuttle(long(6.0)),
             "bridge" => self.bridge(long(5.0), drop),
             "beams" => self.beams(long(4.0), drop),
+            "steel" => self.steel(|s| s.on(long(2.0), drop)),
+            "wall" => self.steel(|s| s.on(0.8, 0.0).wall(long(1.0)).on(0.8, 0.0)),
+            "loop" => self.steel(|s| s.on(0.8, 0.0).round().on(0.8, 0.0)),
+            // Its face is out of sight going east.
+            "drop" if self.way == Way::East => return Err("a drop cannot go east".into()),
+            "drop" => self.steel(|s| s.on(0.8, 0.0).stand(-long(3.6)).on(0.8, 0.0)),
             "steps" => self.steps(long(1.0) as u32),
             "table" => self.table(long(6.0), drop),
             "cut" => self.short_cut(long(5.0), drop)?,
@@ -608,6 +707,23 @@ impl Maker {
                 (low + 0.05, high - 0.05)
             })
             .collect();
+        for steel in &self.course.steels {
+            // Only its own ends touch a road, and the blocks a magnet stands on touch none.
+            let half = steel.wide / 2.0;
+            let own = steel.parts.iter().map(|s| {
+                let out = (s.side * half).truncate().abs();
+                (s.at.truncate() - out, s.at.truncate() + out)
+            });
+            let stand = steel.magnet().map(|at| at.truncate());
+            let across = steel.heading.abs() * 1.45 + steel.heading.perp().abs() * 0.5;
+            for a in own.chain(stand.map(|at| (at - across, at + across))) {
+                for b in &boxes {
+                    if a.0.cmplt(b.1).all() && b.0.cmplt(a.1).all() {
+                        return Err(Wrong(1, format!("steel runs into a road at {}", a.0)));
+                    }
+                }
+            }
+        }
         for (i, a) in boxes.iter().enumerate() {
             for b in &boxes[..i] {
                 if a.0.cmplt(b.1).all() && b.0.cmplt(a.1).all() {

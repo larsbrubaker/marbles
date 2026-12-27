@@ -6,5 +6,6 @@
 pub mod flipper;
 pub mod glass;
 pub mod jelly;
+pub mod magnet;
 pub mod timber;
 pub mod tin;

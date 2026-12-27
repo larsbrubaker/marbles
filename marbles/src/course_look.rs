@@ -10,7 +10,9 @@ use crate::course::{
     self, both_sides, ramp, Bridge, Course, Kind, Look, Rail, Road, Surface, Top, Toy,
 };
 use crate::look::{brass, paint, wood, FLOOR, MAPLE, RED, ROPE, TEAL, YELLOW};
+use crate::steel_look;
 use crate::toys::BAR_R;
+use crate::windup_look;
 
 /// An arrow head on a belt, pointing along x.
 pub(crate) fn chevron() -> Mesh {
@@ -37,6 +39,9 @@ pub(crate) fn course_mesh(course: &Course, ringed: bool) -> Mesh {
             _ => road(&mut m, r, n, look),
         }
     }
+    for s in &course.steels {
+        steel_look::steel(&mut m, s, look);
+    }
     legs(&mut m, &course.roads, look);
     rails(&mut m, &course.rails);
     for (i, peg) in course.pegs.iter().enumerate() {
@@ -55,6 +60,7 @@ pub(crate) fn course_mesh(course: &Course, ringed: bool) -> Mesh {
                 m.turned(at, &hub.map(Vec2::from), brass());
             }
             Toy::Shuttle { .. } => {}
+            _ => windup_look::stand(&mut m, toy),
         }
     }
     for b in &course.bridges {
@@ -183,6 +189,7 @@ pub(crate) fn toy_mesh(toy: &Toy, look: &Look) -> Mesh {
             road(&mut m, &floor, 1, look);
             rails(&mut m, &both_sides(&floor));
         }
+        _ => return windup_look::mesh(toy).unwrap_or_default(),
     }
     m
 }

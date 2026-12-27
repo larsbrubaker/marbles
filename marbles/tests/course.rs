@@ -194,7 +194,7 @@ fn a_flipper_bats_up_its_table_and_stays_on_it() {
                 continue;
             };
             let tip = |tick: u32| {
-                let pose = toy.pose(tick);
+                let pose = toy.pose(tick, None);
                 pose.at + pose.turn * Vec3::X * long
             };
             let on = |at: Vec3| {

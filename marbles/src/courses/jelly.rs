@@ -61,6 +61,7 @@ pub fn course() -> Course {
         roads: (decks.iter().chain(&railed).chain(&pads))
             .copied()
             .collect(),
+        steels: Vec::new(),
         rails,
         pegs: Vec::new(),
         checkpoints: [start, fork, long, landing].iter().map(whole).collect(),

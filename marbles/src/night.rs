@@ -27,6 +27,7 @@ const DECK: [&[Mode]; 3] = [
         Mode::Race(Map::Flipper),
         Mode::Race(Map::Glass),
         Mode::Race(Map::Jelly),
+        Mode::Race(Map::Magnet),
     ],
     &[Mode::Knockout, Mode::Paint, Mode::Fuse],
     &[Mode::Team(Contest::Heist), Mode::Team(Contest::Football)],

@@ -15,6 +15,7 @@ use glam::{Quat, Vec2, Vec3};
 use crate::course::{self, Toy, MARBLE_R};
 use crate::physics::{bq, bv, wood};
 use crate::sim::{Pose, DT};
+use crate::windup;
 
 /// How thick a bar or a paddle is, and how high its middle is over the floor.
 pub(crate) const BAR_R: f32 = 0.2;
@@ -26,20 +27,20 @@ const LIP: f32 = 0.05;
 const BAT: [u32; 3] = [7, 16, 30];
 
 /// A turn about z.
-fn yaw(angle: f32) -> Quat {
+pub(crate) fn yaw(angle: f32) -> Quat {
     let half = compute_cos_sin(angle / 2.0);
     Quat::from_xyzw(0.0, 0.0, half.sine, half.cosine).normalize()
 }
 
 /// 0 to 1, easing off at both ends.
-fn ease(t: f32) -> f32 {
+pub(crate) fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 impl Toy {
-    /// Where it is at a tick.
-    pub fn pose(&self, tick: u32) -> Pose {
+    /// Where it is at a tick, last set off at `set_off` if it is something that waits for that.
+    pub fn pose(&self, tick: u32, set_off: Option<u32>) -> Pose {
         match *self {
             Toy::Hammer {
                 axle,
@@ -100,6 +101,34 @@ impl Toy {
                     turn: Quat::IDENTITY,
                 }
             }
+            Toy::Crab {
+                at,
+                side,
+                reach,
+                ticks,
+                phase,
+            } => {
+                let t = ((tick + phase) % ticks) as f32 / ticks as f32;
+                windup::crab(at, side, reach, t)
+            }
+            Toy::Bird {
+                at,
+                from,
+                ticks,
+                phase,
+            } => windup::bird(at, from, (tick + phase) % ticks),
+            Toy::Glove { at, way, .. } => {
+                windup::glove(at, way, set_off.map(|t| tick.saturating_sub(t)))
+            }
+            Toy::Roller {
+                at,
+                way,
+                ticks,
+                phase,
+            } => {
+                let t = ((tick + phase) % ticks) as f32 / ticks as f32;
+                windup::roller(at, way, t)
+            }
         }
     }
 
@@ -108,15 +137,15 @@ impl Toy {
         let Toy::Shuttle { half, .. } = *self else {
             return None;
         };
-        let own = self.pose(tick).at;
+        let own = self.pose(tick, None).at;
         let off = at - own;
         let on = off.x.abs() < half.x && off.y.abs() < half.y;
         let near = (off.z - MARBLE_R).abs() < 0.15;
-        (on && near).then(|| (own - self.pose(tick.max(1) - 1).at).truncate() / DT)
+        (on && near).then(|| (own - self.pose(tick.max(1) - 1, None).at).truncate() / DT)
     }
 
     pub(crate) fn add(&self, world: &mut World) -> BodyId {
-        let start = self.pose(0);
+        let start = self.pose(0, None);
         let mut d = default_body_def();
         d.type_ = BodyType::Kinematic;
         d.position = bv(start.at);
@@ -166,6 +195,8 @@ impl Toy {
                     create_hull_shape(world, body, &wood(), &lip.base);
                 }
             }
+            // The wind-up toys knock marbles away without one (`windup`).
+            _ => {}
         }
         body
     }
@@ -177,9 +208,8 @@ fn quarter() -> Quat {
     Quat::from_xyzw(0.0, 0.0, -half, half)
 }
 
-/// Sends a toy to where it is at `tick`, over one tick.
-pub(crate) fn drive(world: &mut World, body: BodyId, toy: &Toy, tick: u32) {
-    let to = toy.pose(tick);
+/// Sends a toy to `to`, over one tick.
+pub(crate) fn drive(world: &mut World, body: BodyId, to: Pose) {
     let target = Transform {
         p: bv(to.at),
         q: bq(to.turn),

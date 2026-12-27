@@ -9,6 +9,8 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use crate::course::{Course, Road, Surface, Toy};
 use crate::course_look::{chevron, course_mesh, gear_mesh, toy_mesh};
 use crate::run::Session;
+use crate::steel::Steel;
+use crate::windup_look;
 
 /// How much road is one stretch, metres.
 const STRETCH: f32 = 26.0;
@@ -24,8 +26,8 @@ struct Stretch {
     course: Course,
     /// Which of the whole course's toys are on it.
     toys: Vec<usize>,
-    /// Itself, then its toys, while it is wanted.
-    made: Option<(MeshId, Vec<MeshId>)>,
+    /// Itself, then its toys but for the wind-up ones, while it is wanted.
+    made: Option<(MeshId, Vec<Option<MeshId>>)>,
     last: bool,
 }
 
@@ -41,13 +43,22 @@ pub(crate) struct CourseSet {
     stretches: Vec<Stretch>,
     gear: MeshId,
     chevron: MeshId,
+    /// The key in each of those, and the arms that hold a glove out.
+    wound: Option<[MeshId; 2]>,
+    /// One of each wind-up toy the course has (`windup_look::kind`).
+    windups: [Option<MeshId>; 4],
 }
 
 /// Where a toy stands.
 fn foot(toy: &Toy) -> Vec3 {
     match *toy {
         Toy::Hammer { axle, .. } => axle,
-        Toy::Sweeper { at, .. } | Toy::Flipper { at, .. } => at,
+        Toy::Sweeper { at, .. }
+        | Toy::Flipper { at, .. }
+        | Toy::Crab { at, .. }
+        | Toy::Bird { at, .. }
+        | Toy::Glove { at, .. }
+        | Toy::Roller { at, .. } => at,
         Toy::Shuttle { a, .. } => a,
     }
 }
@@ -57,6 +68,7 @@ fn cut(course: &Course, stretch: f32) -> Vec<Stretch> {
     let empty = || Course {
         map: course.map,
         roads: Vec::new(),
+        steels: Vec::new(),
         rails: Vec::new(),
         pegs: Vec::new(),
         checkpoints: Vec::new(),
@@ -70,6 +82,13 @@ fn cut(course: &Course, stretch: f32) -> Vec<Stretch> {
     let mut out: Vec<Stretch> = Vec::new();
     let mut long = 0.0;
     for road in &course.roads {
+        // Steel that comes to this road is much of what is drawn by it.
+        let comes = |s: &&Steel| s.to().distance(road.a) < 0.1;
+        let steel = course.steels.iter().find(comes);
+        long += steel.map_or(0.0, |s| {
+            let parts = s.parts.windows(2);
+            parts.map(|w| w[0].at.distance(w[1].at)).sum()
+        });
         if out.is_empty() || long > stretch {
             long = 0.0;
             out.push(Stretch {
@@ -89,6 +108,10 @@ fn cut(course: &Course, stretch: f32) -> Vec<Stretch> {
         let all = 0..out.len();
         all.min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(0)
     };
+    for s in &course.steels {
+        let i = nearest(&out, s.parts[s.parts.len() / 2].at);
+        out[i].course.steels.push(s.clone());
+    }
     for r in &course.rails {
         let i = nearest(&out, (r.a + r.b) / 2.0);
         out[i].course.rails.push(*r);
@@ -123,11 +146,21 @@ impl CourseSet {
         let stretch = if long > 120.0 { STRETCH } else { f32::MAX };
         let mut stretches = cut(course, stretch);
         stretches.iter_mut().for_each(|s| s.last &= ringed);
+        let mut windups = [None; 4];
+        for toy in &course.toys {
+            if let Some(kind) = windup_look::kind(toy) {
+                windups[kind].get_or_insert_with(|| renderer.add(toy_mesh(toy, &course.look)));
+            }
+        }
         CourseSet {
+            windups,
             course,
             stretches,
             gear: renderer.add(gear_mesh()),
             chevron: renderer.add(chevron()),
+            wound: windups.iter().any(Option::is_some).then(|| {
+                [windup_look::key_mesh(), windup_look::arms_mesh()].map(|m| renderer.add(m))
+            }),
         }
     }
 
@@ -137,8 +170,12 @@ impl CourseSet {
 
     pub fn meshes(&self) -> Vec<MeshId> {
         let made = self.stretches.iter().filter_map(|s| s.made.as_ref());
-        let theirs = made.flat_map(|(m, toys)| toys.iter().chain([m]).copied());
-        theirs.chain([self.gear, self.chevron]).collect()
+        let theirs = made.flat_map(|(m, toys)| toys.iter().flatten().chain([m]).copied());
+        theirs
+            .chain([self.gear, self.chevron])
+            .chain(self.wound.into_iter().flatten())
+            .chain(self.windups.into_iter().flatten())
+            .collect()
     }
 
     /// Has what is near these places ready. What is only coming up is made one stretch a call.
@@ -154,11 +191,16 @@ impl CourseSet {
                 let toys = s.course.toys.iter();
                 s.made = Some((
                     renderer.add(course_mesh(&s.course, s.last)),
-                    toys.map(|t| renderer.add(toy_mesh(t, look))).collect(),
+                    toys.map(|t| {
+                        let own = windup_look::kind(t).is_none();
+                        own.then(|| renderer.add(toy_mesh(t, look)))
+                    })
+                    .collect(),
                 ));
             } else if !whole && far > DROP {
                 if let Some((mesh, toys)) = s.made.take() {
                     toys.into_iter()
+                        .flatten()
                         .chain([mesh])
                         .for_each(|m| renderer.remove(m));
                 }
@@ -177,7 +219,15 @@ impl CourseSet {
             for (n, mesh) in s.toys.iter().zip(toys) {
                 let at = session.toy(*n);
                 let place = Mat4::from_rotation_translation(at.turn, at.at);
-                parts.push(Part::new(*mesh, place));
+                let toy = &self.course.toys[*n];
+                let shared = windup_look::kind(toy).and_then(|k| self.windups[k]);
+                parts.extend(mesh.or(shared).map(|m| Part::new(m, place)));
+                if let Some([key, arms]) = self.wound {
+                    let place = windup_look::key(toy, &at, time);
+                    parts.extend(place.map(|place| Part::new(key, place)));
+                    let place = windup_look::arms(toy, &at);
+                    parts.extend(place.map(|place| Part::new(arms, place)));
+                }
             }
             for at in &s.course.gears {
                 let place = Mat4::from_rotation_translation(Quat::from_rotation_y(time * 0.5), *at);
@@ -235,6 +285,7 @@ mod tests {
             };
             count(|c| c.roads.len());
             count(|c| c.rails.len());
+            count(|c| c.steels.len());
             count(|c| c.pegs.len());
             count(|c| c.toys.len());
             count(|c| c.bridges.len());

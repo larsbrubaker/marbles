@@ -28,6 +28,11 @@ impl Bot {
         if to.length() < 0.6 && self.next + 1 < self.path.len() {
             self.next += 1;
         }
+        // Steel takes it one way, up and over as may be: it keeps to the middle and to that.
+        if let Some(held) = sim.held(who) {
+            let want = held.heading * speed.max(4.0) - held.heading.perp() * held.off * 3.0;
+            return Command::new((want * 1.2 + (want - sim.pace(who)) * 6.0) / 9.0, false);
+        }
         // It rides in the platform's middle, and gets on and off only where that waits.
         let mut speed = speed;
         if let Some(on) = self.ride(sim, at) {
@@ -64,7 +69,7 @@ impl Bot {
                 return Some(now - at);
             }
             // Only just come, so there is time to get on.
-            let soon = toy.pose(sim.state(0).tick + 45).at.truncate();
+            let soon = toy.pose(sim.state(0).tick + 45, None).at.truncate();
             if is_next(a) && !aboard && now.distance(a).max(soon.distance(a)) > 0.02 {
                 return Some(Vec2::ZERO);
             }

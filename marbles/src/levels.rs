@@ -6,12 +6,13 @@ use std::sync::OnceLock;
 
 use crate::level::Level;
 
-const FILES: [&str; 5] = [
+const FILES: [&str; 6] = [
     include_str!("../levels/timber.txt"),
     include_str!("../levels/tin.txt"),
     include_str!("../levels/flipper.txt"),
     include_str!("../levels/glass.txt"),
     include_str!("../levels/jelly.txt"),
+    include_str!("../levels/magnet.txt"),
 ];
 
 /// Tethered's own (`tether`), kept apart from the rest.

@@ -296,7 +296,8 @@ pub(crate) fn ball(session: &Session, i: usize) -> Ball {
 fn ball_over(session: &Session, i: usize, floor: f32) -> Ball {
     let pose = session.marble(i);
     // Over a drop, what is under the glass is the floor.
-    let ground = session.sim.below(pose.at);
+    let steel = session.sim.held(i).map(|h| (h.at, h.up));
+    let ground = steel.or_else(|| session.sim.below(pose.at));
     let wound = session.wound(i);
     Ball {
         at: pose.at,

@@ -3,10 +3,10 @@ world tin
 road 5 0.4
 belt 6 0.3 2.5
 road 6 0.7
-sweeper
+crab
 east
 shuttle 7
-sweeper
+crab
 down
 shuttle 8
 road 8 0.7
@@ -16,7 +16,7 @@ shuttle 9
 road 5 0.7
 down
 belt 7 0.3 2.5
-sweeper
+crab
 shuttle 9
 rest
 
@@ -25,23 +25,23 @@ world tin
 road 5 0.4
 road 7 0.3
 belt 8 0.3 3
-sweeper
+crab
 west
 shuttle 8
 road 5 0.7
 down
 shuttle 8
-sweeper
+crab
 belt 9 0.3 2
 west
 shuttle 8
-sweeper
+crab
 down
 belt 7 0.3 2.5
 road 7 0.3
 belt 6 0.3 2
 east
-sweeper
+crab
 road 6 0.7
 
 name Round and Round
@@ -49,26 +49,26 @@ world tin
 road 5 0.4
 belt 7 0.3 2
 road 6 0.5
-sweeper
+crab
 east
-hammer 8 0.6
+bird 7 0.5
 shuttle 8
 down
-sweeper
+crab
 shuttle 7
-hammer 7 0.6
+bird 6 0.5
 west
 road 7 0.3
 belt 6 0.3 2
 down
 shuttle 8
-hammer 8 0.6
-sweeper
+bird 7 0.5
+crab
 east
 road 5 0.5
 belt 7 0.3 2.5
 down
-sweeper
+crab
 road 8 0.7
 shuttle 8
 rest
@@ -76,192 +76,192 @@ rest
 name Ferry Works
 world tin
 road 5 0.4
-sweeper
+crab
 shuttle 9
 belt 8 0.3 2
 east
 road 7 0.7
-hammer 9 0.6
+bird 8 0.5
 down
 shuttle 7
 belt 6 0.3 2.5
-sweeper
+crab
 east
-hammer 9 0.6
+bird 8 0.5
 road 5 0.5
 down
 belt 6 0.3 2
 road 4 0.7
 shuttle 9
 east
-hammer 8 0.6
-sweeper
+bird 7 0.5
+crab
 down
 belt 6 0.3 2
 road 5 0.3
 shuttle 9
 east
-sweeper
-hammer 8 0.6
+crab
+bird 7 0.5
 
 name Against the Grain
 world tin
 road 5 0.4
 belt 6 0.3 2
-belt 6 0.5 -1.2
+glove 8 0.6
 shuttle 8
 east
-sweeper
+crab
 road 6 0.3
 down
-hammer 8 0.6
+bird 7 0.5
 road 7 0.7
 belt 7 0.3 2.5
 west
-hammer 9 0.6
-sweeper
+bird 8 0.5
+crab
 down
 road 6 0.7
-belt 5 0.5 -1.2
+glove 7 0.6
 shuttle 9
 west
 road 7 0.5
 belt 8 0.3 3
 down
 road 8 0.3
-belt 6 0.5 -1.2
+glove 8 0.6
 road 6 0.7
 east
 shuttle 7
-sweeper
+crab
 down
-hammer 7 0.6
-belt 6 0.5 -1.2
+bird 6 0.5
+glove 8 0.6
 shuttle 9
 rest
 
 name Night Shift
 world tin
 road 5 0.4
-hammer 8 0.6
+bird 7 0.5
 road 4 0.5
-belt 5 0.5 -1.2
+glove 7 0.6
 east
 belt 6 0.3 2
 road 6 0.7
 down
 shuttle 7
-sweeper
-belt 6 0.5 -1.2
+crab
+glove 8 0.6
 east
-hammer 7 0.6
+bird 6 0.5
 belt 9 0.3 2
 down
 road 6 0.5
-sweeper
+crab
 road 6 0.7
 east
 shuttle 7
-sweeper
+crab
 down
-belt 6 0.5 -1.2
-hammer 9 0.6
+glove 8 0.6
+bird 8 0.5
 belt 8 0.3 2
 west
 road 6 0.7
 shuttle 9
 down
 road 8 0.3
-sweeper
+crab
 road 7 0.3
 east
-hammer 9 0.6
+bird 8 0.5
 belt 7 0.3 2
 
 name Overtime
 world tin
 road 5 0.4
-pegs 7 0.6
-sweeper
-belt 5 0.5 -1.2
+roller
+crab
+glove 7 0.6
 west
-hammer 8 0.6
-road 6 0.5
+bird 6 0.5
+road 5 0.5
 down
-shuttle 7
-road 6 0.5
-belt 9 0.3 3
+shuttle 8
+road 6 0.3
+belt 8 0.3 2.5
 east
-belt 5 0.5 -1.2
+shuttle 8
+belt 7 0.3 3
+down
+bird 7 0.5
+crab
+road 4 0.5
+west
+roller
+glove 7 0.6
+down
+road 7 0.3
+crab
+road 6 0.7
+east
+roller
+road 7 0.3
+down
 belt 9 0.3 2.5
-down
-road 4 0.5
-sweeper
-pegs 7 0.6
-west
-road 4 0.5
-hammer 9 0.6
-down
-shuttle 7
-belt 6 0.5 -1.2
-shuttle 7
+bird 6 0.5
+glove 9 0.6
 east
-belt 6 0.3 2
-hammer 7 0.6
+shuttle 7
+roller
 down
-sweeper
-road 7 0.5
-pegs 7 0.6
-west
-road 6 0.5
-pegs 11 0.8
-down
-belt 7 0.5 -1.2
-hammer 9 0.6
-belt 7 0.3 2
+bird 7 0.5
+glove 8 0.6
+crab
 rest
 
 name The Whole Factory
 world tin
 road 5 0.4
-sweeper
+crab
 belt 7 0.3 3
-hammer 8 0.6
+bird 7 0.5
 east
-pegs 11 0.8
+roller
 shuttle 9
 down
-belt 7 0.5 -1.2
-road 8 0.5
-road 5 0.5
+glove 8 0.6
+road 8 0.7
+road 6 0.3
 west
+road 8 0.3
+road 8 0.3
+down
 road 5 0.7
-road 4 0.3
+road 7 0.5
+road 6 0.5
+east
+road 7 0.7
+road 6 0.3
 down
 road 8 0.5
 road 7 0.5
 road 7 0.3
 east
-road 8 0.5
-road 5 0.7
-down
-road 8 0.5
-road 7 0.5
-road 7 0.3
-west
 road 5 0.3
 road 6 0.5
 down
 road 5 0.7
 road 5 0.3
 road 7 0.3
-east
+west
 road 4 0.5
 road 8 0.7
 down
 road 7 0.7
 road 8 0.3
 road 7 0.5
-east
+west
 road 6 0.3
 road 5 0.3

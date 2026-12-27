@@ -1,0 +1,267 @@
+name Attraction
+world magnet
+road 5 0.4
+wall 3
+loop
+steel 7 0.8
+east
+road 6 0.3
+steel 4 0.8
+down
+road 4 0.7
+loop
+wall 2
+west
+road 6 0.3
+wall 3
+down
+steel 5 0.8
+loop
+steel 6 0.4
+rest
+
+name Up the Wall
+world magnet
+road 5 0.4
+loop
+wall 6
+steel 6 0.8
+east
+road 7 0.5
+wall 4
+down
+loop
+road 7 0.7
+steel 5 0.4
+west
+road 5 0.7
+steel 6 0.4
+down
+loop
+wall 3
+loop
+west
+wall 3
+road 5 0.3
+
+name Loop the Loop
+world magnet
+road 5 0.4
+wall 4
+road 5 0.3
+drop 4.6
+west
+steel 4 0.8
+loop
+down
+wall 5
+loop
+road 7 0.7
+west
+drop 4
+steel 5 0.4
+down
+loop
+wall 4
+drop 4
+east
+road 5 0.5
+steel 4 0.8
+down
+road 5 0.3
+drop 3.6
+loop
+rest
+
+name Straight Down
+world magnet
+road 5 0.4
+drop 3.6
+wall 3
+loop
+west
+road 8 0.5
+steel 4 0.8
+down
+road 8 0.5
+steel 5 0.8
+drop 4.6
+east
+wall 3
+loop
+down
+drop 4
+road 8 0.7
+wall 3
+east
+steel 5 0.4
+loop
+down
+steel 7 0.8
+loop
+wall 3
+east
+road 6 0.7
+road 7 0.3
+
+name Opposites
+world magnet
+road 5 0.4
+loop
+road 5 0.3
+steel 7 0.4
+east
+bridge 7 0.3
+wall 5
+down
+drop 3.6
+road 5 0.5
+drop 4.6
+west
+road 5 0.3
+wall 3
+down
+bridge 9 0.3
+road 4 0.7
+steel 5 0.8
+west
+loop
+road 5 0.3
+down
+drop 4.6
+wall 6
+steel 7 0.8
+east
+loop
+road 4 0.7
+down
+bridge 10 0.3
+road 4 0.3
+wall 4
+rest
+
+name The Long Way Round
+world magnet
+road 5 0.4
+road 5 0.5
+wall 6
+road 7 0.5
+west
+drop 4.6
+bridge 6 0.3
+down
+steel 7 0.8
+loop
+road 7 0.5
+west
+drop 3.6
+wall 3
+down
+steel 7 0.4
+loop
+road 5 0.3
+east
+bridge 7 0.3
+road 7 0.5
+down
+drop 3.6
+bridge 7 0.3
+steel 4 0.8
+east
+wall 3
+loop
+down
+road 6 0.5
+loop
+wall 4
+west
+road 5 0.7
+drop 3.6
+
+name Pull Yourself Together
+world magnet
+road 5 0.4
+drop 3.6
+bridge 6 0.3
+road 7 0.7
+west
+gap
+wall 3
+down
+loop
+road 4 0.5
+steel 4 0.8
+west
+drop 4
+steel 7 0.8
+down
+wall 3
+gap
+bridge 6 0.3
+west
+road 7 0.5
+loop
+down
+road 8 0.5
+loop
+bridge 9 0.3
+east
+wall 5
+road 8 0.3
+down
+drop 3.6
+gap
+road 7 0.3
+west
+steel 4 0.8
+gap
+down
+loop
+drop 3.6
+road 6 0.3
+rest
+
+name Full Polarity
+world magnet
+road 5 0.4
+wall 4
+gap
+road 5 0.3
+east
+bridge 7 0.3
+road 6 0.3
+down
+drop 3.6
+loop
+steel 6 0.4
+west
+gap
+steel 6 0.4
+down
+road 8 0.3
+loop
+road 6 0.3
+west
+drop 4
+bridge 7 0.3
+down
+wall 6
+gap
+wall 4
+west
+bridge 7 0.3
+steel 6 0.4
+down
+drop 3.6
+road 6 0.5
+loop
+east
+road 8 0.5
+wall 3
+down
+drop 4.6
+gap
+loop
+east
+road 5 0.7
+steel 5 0.8

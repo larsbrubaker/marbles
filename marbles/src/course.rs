@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use glam::{Vec2, Vec3};
 
 use crate::courses;
+use crate::steel::{self, Held, Steel};
 
 /// The marble's radius.
 pub const MARBLE_R: f32 = 0.36;
@@ -31,10 +32,18 @@ pub enum Map {
     Flipper,
     Glass,
     Jelly,
+    Magnet,
 }
 
 impl Map {
-    pub const ALL: [Map; 5] = [Map::Timber, Map::Tin, Map::Flipper, Map::Glass, Map::Jelly];
+    pub const ALL: [Map; 6] = [
+        Map::Timber,
+        Map::Tin,
+        Map::Flipper,
+        Map::Glass,
+        Map::Jelly,
+        Map::Magnet,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -43,6 +52,7 @@ impl Map {
             Map::Flipper => "FLIPPER ALLEY",
             Map::Glass => "GLASSHOUSE",
             Map::Jelly => "JELLY PIER",
+            Map::Magnet => "MAGNET LOOP",
         }
     }
 
@@ -54,6 +64,7 @@ impl Map {
             Map::Flipper => "flipper",
             Map::Glass => "glass",
             Map::Jelly => "jelly",
+            Map::Magnet => "magnet",
         }
     }
 
@@ -65,6 +76,7 @@ impl Map {
             Map::Flipper => "FLIPPERS",
             Map::Glass => "GLASS",
             Map::Jelly => "JELLY",
+            Map::Magnet => "MAGNETS",
         }
     }
 
@@ -76,6 +88,7 @@ impl Map {
             Map::Flipper => "Everything bounces you",
             Map::Glass => "Glass slides. Brake early",
             Map::Jelly => "Jelly throws you. Aim first",
+            Map::Magnet => "Steel holds you. Just keep going",
         }
     }
 
@@ -85,13 +98,15 @@ impl Map {
     }
 
     pub fn course(self) -> &'static Course {
-        static ALL: [OnceLock<Course>; Map::ALL.len()] = [const { OnceLock::new() }; 5];
+        static ALL: [OnceLock<Course>; Map::ALL.len()] =
+            [const { OnceLock::new() }; Map::ALL.len()];
         ALL[self as usize].get_or_init(|| match self {
             Map::Timber => courses::timber::course(),
             Map::Tin => courses::tin::course(),
             Map::Flipper => courses::flipper::course(),
             Map::Glass => courses::glass::course(),
             Map::Jelly => courses::jelly::course(),
+            Map::Magnet => courses::magnet::course(),
         })
     }
 }
@@ -102,6 +117,8 @@ pub type Line = &'static [(f32, f32, f32)];
 pub struct Course {
     pub map: Map,
     pub roads: Vec<Road>,
+    /// Track that holds a marble whichever way it faces (`steel`).
+    pub steels: Vec<Steel>,
     pub rails: Vec<Rail>,
     pub pegs: Vec<Peg>,
     /// In the order they are reached; the first is where a run starts.
@@ -282,6 +299,31 @@ pub enum Toy {
         half: Vec2,
         ticks: u32,
     },
+    /// A crab that scuttles `reach` to each end of `side`, a unit vector, and nips there.
+    Crab {
+        at: Vec3,
+        side: Vec2,
+        reach: f32,
+        ticks: u32,
+        phase: u32,
+    },
+    /// A bird beside the road that pecks at `at`, standing off `from` there.
+    Bird {
+        at: Vec3,
+        from: Vec2,
+        ticks: u32,
+        phase: u32,
+    },
+    /// A boxing glove in a box with its back at `at`, that punches along `way` a moment after
+    /// someone rolls over its `plate`.
+    Glove { at: Vec3, way: Vec2, plate: Vec3 },
+    /// A steamroller going round `at`, longest along `way`.
+    Roller {
+        at: Vec3,
+        way: Vec2,
+        ticks: u32,
+        phase: u32,
+    },
 }
 
 /// A hammer: how far below its axle the head hangs, and its size.
@@ -390,13 +432,21 @@ impl Course {
         middle + p(0.9 - row * 1.1, (place - (in_row - 1.0) / 2.0) * 1.2, 0.0)
     }
 
+    /// The steel that holds a marble at `at`, if any does.
+    pub fn held(&self, at: Vec3) -> Option<Held> {
+        steel::held(&self.steels, at)
+    }
+
     /// Whether a marble here has fallen off: well below every road it is near.
     pub fn fallen(&self, at: Vec3) -> bool {
+        if self.held(at).is_some() {
+            return false;
+        }
         const NEAR: f32 = 4.5;
         let flat = at.truncate();
         let (mut near, mut low) = ((f32::MAX, 0.0), f32::MAX);
-        for road in &self.roads {
-            let top = road.nearest(flat);
+        let steel = self.steels.iter().flat_map(|s| &s.parts).map(|p| p.at);
+        for top in self.roads.iter().map(|r| r.nearest(flat)).chain(steel) {
             let far = top.truncate().distance(flat);
             if far < near.0 {
                 near = (far, top.z);

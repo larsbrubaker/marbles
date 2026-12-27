@@ -73,6 +73,7 @@ pub fn course() -> Course {
             .chain(&[first, second, plank])
             .copied()
             .collect(),
+        steels: Vec::new(),
         rails,
         pegs: (bumpers.iter())
             .map(|(t, x, y)| Peg::bumper(on(t, *x, *y)))

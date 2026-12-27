@@ -10,7 +10,7 @@ use crate::run::{Hit, Stage};
 
 /// Goes up whenever a message changes its meaning, and with every game or level added: a phone
 /// has to know them all by number.
-pub const VERSION: u8 = 7;
+pub const VERSION: u8 = 8;
 
 /// The words that come up over a player's course, by their number on the wire.
 const WORDS: [&str; 18] = [
@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn a_game_or_level_more_is_another_version() {
         let many = (0..).map_while(Mode::of).count();
-        assert_eq!((VERSION, many), (7, 56), "raise VERSION with what is added");
+        assert_eq!((VERSION, many), (8, 65), "raise VERSION with what is added");
     }
 
     #[test]

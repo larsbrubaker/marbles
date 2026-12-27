@@ -12,9 +12,10 @@ use glam::{Vec2, Vec3};
 use crate::course::{Surface, MARBLE_R};
 use crate::fuse;
 use crate::gremlin::GRIP;
-use crate::physics::{bv, gv, MARBLE_KG};
+use crate::physics::{bv, gv, GRAVITY, MARBLE_KG};
 use crate::power::{self, Power};
 use crate::sim::{Command, Event, Sim, DT};
+use crate::steel::{CLING, PULL};
 
 /// A full push speeds a rolling marble up by this, m/s².
 const PUSH: f32 = 9.0;
@@ -97,14 +98,31 @@ impl Sim {
         if !self.marbles[who].state.grounded {
             return;
         }
-        let v = self.velocity(who).truncate() - self.flow(who).0;
+        let v = self.pace(who) - self.flow(who).0;
         let grip = self.grip(who);
         let slow = v.clamp_length_max(BRAKE * grip * DT) / DT;
         self.force(who, -slow * ROLLING);
     }
 
+    /// What steel does to a marble it holds, in place of gravity: over a head it pulls as much
+    /// harder as the marble's speed would throw it off.
+    pub(crate) fn cling(&mut self, who: usize) {
+        let Some(held) = self
+            .held(who)
+            .filter(|_| !self.marbles[who].state.falling())
+        else {
+            return;
+        };
+        let v = self.velocity(who);
+        let away = v.dot(held.up).max(0.0);
+        let turns = held.bend.max(0.0) * v.dot(held.along).powi(2);
+        let a = Vec3::Z * GRAVITY - held.up * (PULL + CLING * away + turns);
+        let body = self.marbles[who].body;
+        body_apply_force_to_center(&mut self.world, body, bv(a * MARBLE_KG), true);
+    }
+
     pub(crate) fn force(&mut self, who: usize, a: Vec2) {
-        let f = bv((a * MARBLE_KG).extend(0.0));
+        let f = bv(self.lie(who).lift(a) * MARBLE_KG);
         body_apply_force_to_center(&mut self.world, self.marbles[who].body, f, true);
     }
 
@@ -127,7 +145,7 @@ impl Sim {
             return;
         }
         let wind = std::mem::take(&mut s.wind);
-        let v = self.velocity(who).truncate();
+        let v = self.pace(who);
         let grip = self.grip(who);
         let (flow, drag) = self.flow(who);
         self.force(who, (push * PUSH - (v - flow) * drag) * ROLLING * grip);
@@ -147,10 +165,11 @@ impl Sim {
 
     /// Adds this velocity, rolling at the new speed at once, so the road takes none of it back.
     pub(crate) fn kick(&mut self, who: usize, add: Vec2) {
-        let add = add.extend(0.0);
+        let lie = self.lie(who);
+        let add = lie.lift(add);
         let body = self.marbles[who].body;
         let v = self.velocity(who) + add;
-        let w = gv(body_get_angular_velocity(&self.world, body)) + Vec3::Z.cross(add) / MARBLE_R;
+        let w = gv(body_get_angular_velocity(&self.world, body)) + lie.up.cross(add) / MARBLE_R;
         body_set_linear_velocity(&mut self.world, body, bv(v));
         body_set_angular_velocity(&mut self.world, body, bv(w));
     }

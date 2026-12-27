@@ -4,14 +4,14 @@
 
 Glass marbles on toy-box courses, after Marble Madness. The games so far:
 
-- **Levels**: forty long, gentle roads through the five worlds, one to four hundred metres each,
+- **Levels**: forty-eight long, gentle roads through the six worlds, one to four hundred metres each,
   with a checkpoint at nearly every turn. Finished levels and best times are kept in the browser.
   Each is a few hundred bytes of text in `marbles/levels/` (`marbles/src/level.rs` says what the
   lines mean), and a test rolls every one to its finish.
-- **Race**, alone against the clock or up to eight against each other, on five courses, each a
+- **Race**, alone against the clock or up to eight against each other, on six courses, each a
   world with one rule and with a safe and a bold way round: Timber Run (wood grips), Tin Works (the
-  floor moves), Flipper Alley (everything bounces you), Glasshouse (glass slides) and Jelly Pier
-  (jelly throws you).
+  floor moves), Flipper Alley (everything bounces you), Glasshouse (glass slides), Jelly Pier
+  (jelly throws you) and Magnet Loop (steel holds you, up walls and round loops).
 - **Knockout**, up to eight in one arena whose floor falls away: a point for each marble you knock
   off, two for being the last one rolling, first to ten. Whoever falls comes back as a gremlin over the arena, with a bump, a pot of grease and a tile to drop, and
   still scores. Alone, you play three bots.

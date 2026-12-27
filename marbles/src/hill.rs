@@ -291,6 +291,7 @@ fn make(name: &'static str, map: Map, pieces: &[Piece]) -> Hill {
             course: Course {
                 map,
                 roads: vec![start],
+                steels: Vec::new(),
                 rails: Vec::new(),
                 pegs: Vec::new(),
                 checkpoints: vec![whole(&start)],

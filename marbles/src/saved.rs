@@ -21,6 +21,7 @@ pub struct Saved {
     /// Where it was: a tick of one course means nothing on another.
     course: Option<&'static Course>,
     states: Vec<State>,
+    set_off: Vec<Option<u32>>,
     floor: Option<Floor>,
     pitch: Option<Pitch>,
     fuse: Option<Fuse>,
@@ -40,7 +41,8 @@ impl Saved {
 impl Sim {
     /// The same number wherever the same commands were run.
     pub fn hash(&self) -> u64 {
-        let hash = self.hash_mischief(hash_world_state(&self.world));
+        let hash = self.hash_windups(hash_world_state(&self.world));
+        let hash = self.hash_mischief(hash);
         let hash = self.hash_pitch(self.hash_powers(hash));
         self.hash_climb(self.hash_paint(self.hash_fuse(hash)))
     }
@@ -54,6 +56,7 @@ impl Sim {
             tick: self.tick,
             course: self.course,
             states: self.marbles.iter().map(|m| m.state).collect(),
+            set_off: self.set_off.clone(),
             floor: self.floor.clone(),
             pitch: self.pitch.clone(),
             fuse: self.fuse.clone(),
@@ -86,6 +89,7 @@ impl Sim {
         }
         self.world = world;
         self.tick = saved.tick;
+        self.set_off.clone_from(&saved.set_off);
         self.floor.clone_from(&saved.floor);
         self.pitch.clone_from(&saved.pitch);
         self.fuse.clone_from(&saved.fuse);

@@ -17,7 +17,7 @@ use box3d_rust::shape::{create_hull_shape, create_mesh_shape};
 use box3d_rust::types::{default_body_def, default_query_filter};
 use box3d_rust::world::{world_cast_ray_closest, World};
 use box3d_rust::{BodyId, ShapeId};
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 
 use crate::arena::{self, Tile};
 use crate::climb::Climb;
@@ -29,6 +29,7 @@ use crate::paint::Paint;
 use crate::physics::{add_marble, add_post, bq, bv, empty_world, frame, gq, gv, wood, COURSE};
 use crate::pitch::{Contest, Pitch};
 use crate::roads;
+use crate::steel::{Held, Lie, Steel, LIP_HIGH};
 use crate::toys;
 
 pub use crate::rolling::WIND_UP;
@@ -58,6 +59,8 @@ pub struct Sim {
     pub(crate) course: Option<&'static Course>,
     /// The course's, in its order.
     toys: Vec<BodyId>,
+    /// When each was last set off, if it is a glove (`windup`).
+    pub(crate) set_off: Vec<Option<u32>>,
     pub(crate) bumpers: Vec<(ShapeId, Peg)>,
     pub(crate) floor: Option<Floor>,
     /// Where teams play (`pitch`).
@@ -128,17 +131,38 @@ impl Sim {
             def.base_material.restitution = 0.35;
             create_hull_shape(&mut world, body, &def, &hull.base);
         }
+        for steel in course.steels.iter().filter(|s| s.lipped) {
+            for w in steel.parts.windows(2) {
+                let turn = Steel::turn(&w[0], &w[1]);
+                let long = w[0].at.distance(w[1].at);
+                for side in [-1.0f32, 1.0] {
+                    let mut d = default_body_def();
+                    let out = Vec3::Y * side * (steel.wide / 2.0 - 0.05);
+                    let at = (w[0].at + w[1].at) / 2.0;
+                    d.position = bv(at + turn * (out + Vec3::Z * LIP_HIGH / 2.0));
+                    d.rotation = bq(turn);
+                    let body = create_body(&mut world, &d);
+                    let hull = make_box_hull(long / 2.0 + 0.02, 0.05, LIP_HIGH / 2.0);
+                    let mut def = wood();
+                    def.base_material.friction = 0.1;
+                    def.base_material.restitution = 0.2;
+                    create_hull_shape(&mut world, body, &def, &hull.base);
+                }
+            }
+        }
         let bumpers = (course.pegs.iter())
             .map(|peg| (add_post(&mut world, ground, peg.at, 0.7), *peg))
             .filter(|(_, peg)| peg.kick > 0.0)
             .collect();
         let toys = course.toys.iter().map(|t| t.add(&mut world)).collect();
+        course.toys.iter().for_each(|t| t.add_still(&mut world));
         let starts = (0..players.max(1)).map(|i| course.start(i, players));
         Sim {
             marbles: add_marbles(&mut world, starts),
             world,
             course: Some(course),
             toys,
+            set_off: vec![None; course.toys.len()],
             bumpers,
             floor: None,
             pitch: None,
@@ -163,6 +187,7 @@ impl Sim {
             world,
             course: None,
             toys: Vec::new(),
+            set_off: Vec::new(),
             bumpers: Vec::new(),
             floor: Some(floor),
             pitch: None,
@@ -186,6 +211,7 @@ impl Sim {
             world,
             course: None,
             toys: Vec::new(),
+            set_off: Vec::new(),
             bumpers: Vec::new(),
             floor: None,
             pitch: Some(pitch),
@@ -279,6 +305,21 @@ impl Sim {
         ))
     }
 
+    /// The steel that holds a marble, if any does.
+    pub fn held(&self, who: usize) -> Option<Held> {
+        self.course?.held(self.marble(who).at)
+    }
+
+    /// How the world lies for a marble: flat, unless steel holds it.
+    pub(crate) fn lie(&self, who: usize) -> Lie {
+        self.held(who).map_or(Lie::FLAT, |h| h.lie())
+    }
+
+    /// How fast a marble goes along what it is on, as its player steers it.
+    pub fn pace(&self, who: usize) -> Vec2 {
+        self.lie(who).lay(self.velocity(who))
+    }
+
     /// The course straight below `from`: the point and which way it faces. None over a drop.
     pub fn below(&self, from: Vec3) -> Option<(Vec3, Vec3)> {
         let mut filter = default_query_filter();
@@ -295,12 +336,10 @@ impl Sim {
     /// Runs one tick; a marble with no command is left alone.
     pub fn step(&mut self, commands: &[Command]) {
         self.tick += 1;
-        for (body, toy) in self
-            .toys
-            .iter()
-            .zip(self.course.iter().flat_map(|c| &c.toys))
-        {
-            toys::drive(&mut self.world, *body, toy, self.tick);
+        self.trip();
+        let toys = self.course.iter().flat_map(|c| &c.toys);
+        for ((body, toy), set_off) in self.toys.iter().zip(toys).zip(&self.set_off) {
+            toys::drive(&mut self.world, *body, toy.pose(self.tick, *set_off));
         }
         self.crumble();
         self.empower();
@@ -323,12 +362,14 @@ impl Sim {
                 self.haunt(who, command);
                 continue;
             }
-            if s.finished.is_none() {
+            self.cling(who);
+            if self.marbles[who].state.finished.is_none() {
                 self.drive(who, command);
             } else {
                 self.park(who);
             }
         }
+        self.wallop();
         self.world.step(DT, SUBSTEPS);
         self.knocks();
         for who in 0..self.marbles.len() {
@@ -340,11 +381,12 @@ impl Sim {
         if self.marbles[who].state.gone() {
             return;
         }
+        let up = self.lie(who).up;
         let grounded = body_get_contact_data(&self.world, self.marbles[who].body, 16)
             .iter()
             .flat_map(|c| &c.manifolds)
             .any(|m| {
-                m.normal.z.abs() > 0.5
+                gv(m.normal).dot(up).abs() > 0.5
                     && m.points[..m.point_count as usize]
                         .iter()
                         .any(|p| p.total_normal_impulse > 0.0)

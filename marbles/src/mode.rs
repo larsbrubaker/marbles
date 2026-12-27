@@ -35,7 +35,7 @@ impl Default for Mode {
 impl Mode {
     /// Every one but the levels, in the order they are offered: also what a mode's number means
     /// on the wire, where the levels follow.
-    pub const ALL: [Mode; 12] = [
+    pub const ALL: [Mode; 13] = [
         Mode::Race(Map::Timber),
         Mode::Knockout,
         Mode::Fuse,
@@ -48,6 +48,7 @@ impl Mode {
         Mode::Race(Map::Flipper),
         Mode::Race(Map::Glass),
         Mode::Race(Map::Jelly),
+        Mode::Race(Map::Magnet),
     ];
 
     pub fn name(self) -> &'static str {

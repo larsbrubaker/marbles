@@ -56,6 +56,7 @@ pub fn course() -> Course {
     Course {
         map: Map::Tin,
         roads: decks.iter().chain(&railed).copied().collect(),
+        steels: Vec::new(),
         rails,
         pegs: Vec::new(),
         checkpoints: vec![
@@ -84,6 +85,19 @@ pub fn course() -> Course {
             },
             hammer(5.8, 6.87, 150),
             hammer(2.6, 5.96, 120),
+            // A bird over each of the ways down that has nothing else on it.
+            Toy::Bird {
+                at: p(0.4, 15.3, 7.87),
+                from: Vec2::X,
+                ticks: 130,
+                phase: 0,
+            },
+            Toy::Bird {
+                at: p(13.4, -6.2, 5.0),
+                from: Vec2::X,
+                ticks: 110,
+                phase: 60,
+            },
         ],
         bridges: Vec::new(),
         gears: vec![p(6.6, 15.2, 6.2)],

@@ -26,6 +26,14 @@ PIECES = {
     "table": lambda r: f"table {r.randint(8, 12)} {r.choice([0.8, 1.0])}",
     "glass": lambda r: f"glass {r.randint(5, 9)} {r.choice([0.2, 0.4])}",
     "jelly": lambda r: "jelly",
+    "loop": lambda r: "loop",
+    "wall": lambda r: f"wall {r.randint(2, 6)}",
+    "drop": lambda r: f"drop {r.choice([3.6, 4, 4.6])}",
+    "steel": lambda r: f"steel {r.randint(4, 7)} {r.choice([0.4, 0.8])}",
+    "crab": lambda r: "crab",
+    "roller": lambda r: "roller",
+    "bird": lambda r: f"bird {r.randint(6, 8)} 0.5",
+    "glove": lambda r: f"glove {r.randint(7, 9)} 0.6",
     "cut": lambda r: f"cut {r.randint(7, 9)} 0.6",
 }
 
@@ -36,7 +44,7 @@ WORLDS = {
          "Two Ways Down", "Sawdust Trail", "The Long Plank", "Grandfather Clock"],
     ),
     "tin": (
-        ["belt", "sweeper", "shuttle", "hammer", "back", "pegs"],
+        ["belt", "crab", "shuttle", "bird", "glove", "roller", "sweeper", "hammer", "back", "pegs"],
         ["Clock In", "The Moving Floor", "Round and Round", "Ferry Works",
          "Against the Grain", "Night Shift", "Overtime", "The Whole Factory"],
     ),
@@ -55,6 +63,11 @@ WORLDS = {
         ["Wobble", "Hop to It", "The Trifle", "Sugar Rush",
          "Pier Pressure", "Sprinkles", "Double Helping", "The Whole Dessert"],
     ),
+    "magnet": (
+        ["loop", "wall", "steel", "drop", "bridge", "gap", "pegs"],
+        ["Attraction", "Up the Wall", "Loop the Loop", "Straight Down",
+         "Opposites", "The Long Way Round", "Pull Yourself Together", "Full Polarity"],
+    ),
 }
 
 
@@ -72,7 +85,8 @@ def deal(world, n, name):
                 bag = known + ["road"] * (1 + n // 4)
                 r.shuffle(bag)
             pick = next((i for i, p in enumerate(bag)
-                         if p != last and (p != "cut" or way == "down")), None)
+                         if p != last and (p != "cut" or way == "down")
+                         and (p != "drop" or way != "east")), None)
             piece = bag.pop(pick) if pick is not None else "road"
             # Its own way round needs the ground beside it.
             lines.append(PIECES[piece](r))
