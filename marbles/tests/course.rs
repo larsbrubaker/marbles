@@ -350,9 +350,9 @@ fn whoever_has_finished_is_out_of_the_way_of_the_rest() {
                 let c: Vec<Command> = (0..many).map(|i| bots[i].command(&sim, i)).collect();
                 sim.step(&c);
                 // One that fell starts its line again from where it is put.
-                for i in 0..many {
+                for (i, bot) in bots.iter_mut().enumerate() {
                     if sim.state(i).falling() {
-                        bots[i].again(sim.state(i).checkpoint);
+                        bot.again(sim.state(i).checkpoint);
                     }
                 }
                 if done(&sim) == many {
