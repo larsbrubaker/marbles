@@ -167,6 +167,7 @@ impl State {
         self.seen = fingers.iter().map(|f| f.id).collect();
         self.spent.retain(|id| fingers.iter().any(|f| f.id == *id));
         fingers.retain(|f| !self.spent.contains(&f.id));
+        self.hands().refused = agg_gui::tilt::is_refused();
         let (tilt, now) = (agg_gui::tilt::reading(), self.now());
         if let Some(c) = &mut self.controller {
             return c.advance(dt, now, &fingers, tilt, self.size);
@@ -268,7 +269,11 @@ impl State {
                     online.ask(&mut self.session, action, now);
                 }
                 Action::Invite => self.to_send = Some(online.invitation.page.clone()),
-                Action::Games | Action::Levels | Action::Page(_) | Action::Steer => {
+                Action::Games
+                | Action::Levels
+                | Action::Page(_)
+                | Action::Use(_)
+                | Action::Steer => {
                     self.session.act(action);
                 }
                 Action::Menu => {

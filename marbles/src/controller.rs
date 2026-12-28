@@ -142,6 +142,10 @@ impl Controller {
                 None => {}
             }
         }
+        if self.picked && self.hands.tilt_refused() {
+            // Waiting for it would wait for ever: they pick again.
+            self.act(Action::Menu);
+        }
         self.hands.dome = Some(crate::pad::dome(size));
         self.hand = match (self.picked, self.held) {
             // A thumb on the board steers nothing.
@@ -427,9 +431,13 @@ impl Controller {
             // Trouble takes the heading's place: they can still pick meanwhile.
             let (what, color) = match self.trouble() {
                 Some((what, _)) => (what, GOLD),
+                None if self.hands.tilt_refused() => {
+                    ("Motion is turned off. Pick Swipe or Stick", GOLD)
+                }
                 None => ("Pick how you steer", PAPER),
             };
-            hud::banner(ctx, what, cx, y, fit(19.0, 18.0), color);
+            let big = hud::fit(ctx, what, fit(19.0, 18.0), size.x * 0.94);
+            hud::banner(ctx, what, cx, y, big, color);
             return;
         }
         if let Some((board, _)) = self.picking {

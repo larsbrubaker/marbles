@@ -294,6 +294,9 @@ pub fn print(ctx: &mut dyn DrawCtx, session: &Session, door: &Door, size: Vec2) 
     let (what, y) = match session.seats.len() {
         n if session.net.online.is_some() => (
             match (session.sent, n) {
+                _ if session.hands.tilt_refused() => {
+                    "Motion is turned off. Press TILT to steer another way".to_string()
+                }
                 (true, _) => "Link copied. Send it to your friends".to_string(),
                 (_, 0 | 1) => "Friends scan this, or send them the link".to_string(),
                 (_, n) => format!("{n} players in. Any of you can start"),

@@ -571,6 +571,15 @@ fn buttons(
                     Stand::STILL
                 });
             }
+            Action::Use(steer) => {
+                let tint = steer_tint(steer);
+                signs.tile(parts, b, f, tint, Quat::IDENTITY, 1.0);
+                let big = b.size.y * f.unit() * 0.42;
+                let at = f.toward(middle - Vec3::Z * big * 0.36, 0.1);
+                signs.write(parts, steer.name(), &line(at, big, tint, PLUM), |_| {
+                    Stand::STILL
+                });
+            }
             Action::Together | Action::Games | Action::Next | Action::Night | Action::Friends => {
                 let grow = ease::pop((age - 0.7) / 0.5);
                 if grow < 0.01 {

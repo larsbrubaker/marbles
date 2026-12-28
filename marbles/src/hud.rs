@@ -45,6 +45,9 @@ pub(crate) fn unit(size: Vec2) -> f32 {
     (size.min_element() / 390.0).clamp(0.8, 1.6)
 }
 
+/// How far up the ways to steer without the sensor stand: clear of the marble under them.
+const REFUSED: f32 = 0.57;
+
 /// The three ways to steer: side by side on a wide screen, stacked on a tall one. `top` is the
 /// height they start from.
 fn cards(size: Vec2, top: f32) -> [Button; 3] {
@@ -168,6 +171,20 @@ pub fn buttons(session: &Session, size: Vec2) -> Vec<Button> {
             // A game with friends is the host's to start over.
             if (session.net.online.is_none() || session.net.told) && session.night.is_none() {
                 out.push(corner(size.x - small.x - 10.0 * u, Action::Restart));
+            }
+            if session.hands.tilt_refused() && !session.net.watching {
+                // The ways that need no sensor, right here: the run goes on.
+                let (big, gap) = (Vec2::new(130.0, 48.0) * u, 14.0 * u);
+                for (steer, x) in [
+                    (Steer::Swipe, -big.x - gap / 2.0),
+                    (Steer::Stick, gap / 2.0),
+                ] {
+                    out.push(Button {
+                        at: Vec2::new(size.x / 2.0 + x, size.y * REFUSED),
+                        size: big,
+                        action: Action::Use(steer),
+                    });
+                }
             }
             out
         }
@@ -385,6 +402,18 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
         };
         return banner(ctx, &what, cx, y - 20.0 * u, 12.0 * u, PAPER);
     }
+    if session.hands.tilt_refused() && !session.party {
+        let y = size.y * REFUSED + 82.0 * u;
+        banner(ctx, "Motion is turned off", cx, y, 19.0 * u, GOLD);
+        return banner(
+            ctx,
+            "Pick another way to steer",
+            cx,
+            y - 20.0 * u,
+            13.0 * u,
+            PAPER,
+        );
+    }
     if let Some(contest) = session.mode.contest() {
         // Whose side they are on, and what to do, while they find their marble.
         if session.is_own() && session.sim.state(0).clock() < 240 {
@@ -513,8 +542,18 @@ mod tests {
         let mut session = Session::new();
         session.music = Some(true);
         session.act(Action::Mode(Mode::Level(0)));
-        for stage in [Stage::Choose, Stage::Play, Stage::Done] {
+        for (stage, refused) in [
+            (Stage::Choose, false),
+            (Stage::Play, false),
+            (Stage::Play, true),
+            (Stage::Done, false),
+        ] {
             session.stage = stage;
+            session.hands.use_steer(Steer::Tilt);
+            session.hands.refused = refused;
+            let uses = buttons(&session, Vec2::new(780.0, 390.0));
+            let uses = uses.iter().filter(|b| matches!(b.action, Action::Use(_)));
+            assert_eq!(uses.count(), if refused { 2 } else { 0 });
             for size in [(390.0, 780.0), (780.0, 390.0), (1280.0, 720.0)].map(Vec2::from) {
                 let all = buttons(&session, size);
                 for (i, a) in all.iter().enumerate() {

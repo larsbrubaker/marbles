@@ -71,6 +71,8 @@ pub struct Hands {
     /// Where the button is and how big, when this phone is only a controller: `pad` draws it, and
     /// the rest of the screen steers.
     pub dome: Option<(Vec2, f32)>,
+    /// Whether the player, or a setting of theirs, refused this page the motion sensor.
+    pub refused: bool,
     keys: Vec<Key>,
     /// Fingers seen last time, and those of them holding the button.
     seen: Vec<u64>,
@@ -91,6 +93,7 @@ impl Hands {
         Hands {
             steer,
             dome: None,
+            refused: false,
             keys: Vec::new(),
             seen: Vec::new(),
             pressing: Vec::new(),
@@ -131,6 +134,8 @@ impl Hands {
 
     pub fn use_steer(&mut self, steer: Steer) {
         self.steer = steer;
+        // Asked anew, tilt has its answer still to come.
+        self.refused = false;
         self.let_go();
         if steer == Steer::Tilt && !agg_gui::tilt::is_enabled() {
             agg_gui::tilt::request_enable();
@@ -170,6 +175,11 @@ impl Hands {
     /// Whether tilt has been asked for and nothing has come.
     pub fn tilt_silent(&self) -> bool {
         self.steer == Steer::Tilt && self.lean.is_none()
+    }
+
+    /// Whether tilt was picked and can't be had: no tap brings it.
+    pub fn tilt_refused(&self) -> bool {
+        self.steer == Steer::Tilt && self.refused
     }
 
     /// How the phone leans from what counts as level, while tilt steers.
@@ -348,6 +358,18 @@ mod tests {
             h.read(&[finger(1, 9.0, 9.0)], Some((0.0, 40.0)), SIZE, DT)
                 .1
         );
+    }
+
+    #[test]
+    fn only_tilt_can_be_refused_and_it_can_be_asked_for_again() {
+        let mut h = Hands::new(Steer::Tilt);
+        h.refused = true;
+        assert!(h.tilt_refused());
+        h.use_steer(Steer::Tilt);
+        assert!(!h.tilt_refused(), "its answer is still to come");
+        h.use_steer(Steer::Swipe);
+        h.refused = true;
+        assert!(!h.tilt_refused(), "a swipe needs no sensor");
     }
 
     #[test]

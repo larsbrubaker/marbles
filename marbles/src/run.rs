@@ -100,6 +100,8 @@ pub enum Action {
     Friends,
     /// Hand on the invitation to it.
     Invite,
+    /// Steer this way from here on, without starting anything.
+    Use(Steer),
     /// Steer the next way, without starting anything.
     Steer,
     /// See how late the TV is (`timing`).
@@ -308,6 +310,7 @@ impl Session {
             Action::Go if self.is_many() && !self.seats.is_empty() => self.begin(Stage::Play),
             // `party` begins a night: it knows who is here.
             Action::Go | Action::Night | Action::Friends | Action::Invite => {}
+            Action::Use(steer) => self.hands.use_steer(steer),
             Action::Steer => {
                 let at = Steer::ALL.iter().position(|s| *s == self.hands.steer);
                 let next = at.map_or(0, |i| (i + 1) % Steer::ALL.len());
