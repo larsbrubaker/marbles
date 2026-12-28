@@ -12,6 +12,10 @@ publish.workspace = true
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false
 
+[features]
+# Plays a game by itself, for measuring on a phone (`lab`). Never in a released build.
+lab = ["dep:glam"]
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 
@@ -19,6 +23,8 @@ crate-type = ["cdylib", "rlib"]
 marbles = { workspace = true }
 gfg-pad = { workspace = true }
 gfg-page = { workspace = true }
+gfg-toy = { workspace = true }
+glam = { workspace = true, optional = true }
 agg-gui = { workspace = true }
 agg-gui-web-shell = { workspace = true, features = ["webgpu", "webgl"] }
 agg-gui-wgpu = { workspace = true, features = ["webgl"] }

@@ -6,5 +6,6 @@ echo "== fmt";    cargo fmt -p marbles -p marbles-web -p marbles-native -p marbl
 echo "== clippy"; cargo clippy --workspace --all-targets -- -D warnings
 echo "== tests";  cargo test --workspace
 echo "== wasm";   cargo check -p marbles-web --target wasm32-unknown-unknown
+echo "== lab";    cargo check -p marbles-web --target wasm32-unknown-unknown --features lab
 echo "== same";   node scripts/same.mjs
 echo "gates: all passed"

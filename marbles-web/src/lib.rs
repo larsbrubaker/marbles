@@ -6,6 +6,8 @@
 
 #[cfg(target_arch = "wasm32")]
 mod band;
+#[cfg(all(target_arch = "wasm32", feature = "lab"))]
+mod lab;
 #[cfg(target_arch = "wasm32")]
 mod sound;
 
@@ -19,6 +21,7 @@ mod browser {
         start, Frame, LocalStorageSettings, RedrawPolicy, SettingsAutoSave, WebShellConfig,
         WebShellError, WebShellHost,
     };
+    use gfg_toy::{Pace, Quality};
     use marbles::controller::Controller;
     use marbles::ghost::Trail;
     use marbles::mode::Mode;
@@ -51,6 +54,8 @@ mod browser {
                 .last
                 .map_or(0.0, |l| now.duration_since(l).as_secs_f32());
             self.last = Some(now);
+            #[cfg(feature = "lab")]
+            crate::lab::drive(&mut self.state.borrow_mut());
             let mut heard = self.state.borrow_mut().advance(dt);
             self.haunt();
             if heard.hits.contains(&Hit::Finish) {
@@ -168,11 +173,26 @@ mod browser {
         Ok(())
     }
 
+    /// A phone's picture is lighter, and one whose frames are slow gives up more pixels for good.
+    /// Its marbles stay clear, which costs a second pass: that glass is the look of the game.
+    fn draw_for_phone(state: &mut State, window: &web_sys::Window) {
+        if gfg_page::is_phone(window) {
+            state.quality = Quality {
+                clear: true,
+                ..Quality::PHONE
+            };
+            state.pace = Some(Pace::phone(window.device_pixel_ratio() as f32));
+        }
+    }
+
     #[wasm_bindgen(start)]
     pub fn main() -> Result<(), JsValue> {
         let window = web_sys::window().ok_or("no window")?;
         let state = State::share();
         settle(&state, &window)?;
+        draw_for_phone(&mut state.borrow_mut(), &window);
+        #[cfg(feature = "lab")]
+        crate::lab::set(&mut state.borrow_mut(), &window.location().search()?);
         let (saver, kept) = SettingsAutoSave::new(LocalStorageSettings::new("marbles.record"));
         let record = kept.map_or(Record::default(), |k| Record::read(&k));
         state.borrow_mut().session.record = record.clone();

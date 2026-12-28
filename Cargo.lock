@@ -2185,6 +2185,8 @@ dependencies = [
  "agg-gui-wgpu",
  "gfg-pad",
  "gfg-page",
+ "gfg-toy",
+ "glam",
  "marbles",
  "wasm-bindgen",
  "web-sys",

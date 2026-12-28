@@ -14,7 +14,7 @@ use agg_gui::text::Font;
 use agg_gui::widget::Widget;
 use agg_gui::{Color, Size};
 use gfg_net::online::Online;
-use gfg_toy::{paint_toys, ToyRenderer, View};
+use gfg_toy::{paint_toys, Pace, Quality, ToyRenderer, View};
 use glam::Vec2;
 
 use web_time::Instant;
@@ -97,6 +97,9 @@ pub struct State {
     size: Vec2,
     /// Whose eyes this screen is.
     pub screen: Screen,
+    /// How well it is drawn, and what finds out how many pixels a phone has time for.
+    pub quality: Quality,
+    pub pace: Option<Pace>,
     mouse: Option<Vec2>,
     /// Fingers already looked at, and those of them that came down on a button or a menu: they
     /// steer nothing until they lift.
@@ -129,6 +132,8 @@ impl State {
             started: Instant::now(),
             size: Vec2::new(1280.0, 720.0),
             screen: Screen::default(),
+            quality: Quality::FULL,
+            pace: None,
             mouse: None,
             seen: Vec::new(),
             spent: Vec::new(),
@@ -138,6 +143,10 @@ impl State {
 
     /// Runs on by a frame of `dt` seconds.
     pub fn advance(&mut self, dt: f32) -> Sound {
+        if let Some(pace) = &mut self.pace {
+            pace.frame(dt);
+            self.quality.share = pace.share();
+        }
         let mut fingers: Vec<Finger> = agg_gui::touch_points::active()
             .iter()
             .map(|t| Finger {
@@ -648,7 +657,11 @@ impl Widget for RollView {
                 .chain(spare)
                 .collect()
         };
-        self.renderer.borrow_mut().set_views(views);
+        {
+            let mut renderer = self.renderer.borrow_mut();
+            renderer.set_quality(state.quality);
+            renderer.set_views(views);
+        }
         if !paint_toys(ctx, &self.renderer, w, h) {
             ctx.set_fill_color(Color::rgba(0.61, 0.77, 0.84, 1.0));
             ctx.begin_path();
