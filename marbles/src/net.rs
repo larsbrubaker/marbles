@@ -133,14 +133,14 @@ fn read_night(bytes: &[u8]) -> Option<Night> {
         3 => Part::Over,
         _ => return None,
     };
-    let each = points.chunks_exact(3);
-    if played.is_empty() || !each.remainder().is_empty() || each.len() > 8 {
+    let (each, over) = points.as_chunks::<3>();
+    if played.is_empty() || !over.is_empty() || each.len() > 8 {
         return None;
     }
     let played = played.iter().map(mode).collect::<Option<Vec<_>>>()?;
-    let colors = each.clone().map(|p| Some((color(p[0])?, u32::from(p[1]))));
+    let colors = each.iter().map(|p| Some((color(p[0])?, u32::from(p[1]))));
     let points = colors.collect::<Option<Vec<_>>>()?;
-    let gained = each.map(|p| u32::from(p[2])).collect();
+    let gained = each.iter().map(|p| u32::from(p[2])).collect();
     let age = f32::from(*age) / 10.0;
     Some(Night::told(
         played,
