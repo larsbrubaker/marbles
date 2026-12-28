@@ -25,6 +25,8 @@ const LAMPS: usize = 12;
 const DISH: f32 = 3.05;
 const MARBLE: f32 = 1.42;
 const TRAVEL: f32 = 1.30;
+/// The ring the marble sits in while the phone is level.
+const LEVEL: f32 = 1.68;
 
 /// What a controller shows: from a run on this device (`of`), or from what the game says.
 pub struct Shown<'a> {
@@ -49,6 +51,8 @@ pub struct Shown<'a> {
     pub seconds: f32,
     /// How the marble has been spun, when that is how it is steered.
     pub spin: Option<Quat>,
+    /// Steered by leaning: how level the phone is, 0 to 1, which a ring in the dish shows.
+    pub level: Option<f32>,
     /// The player is picking how to steer: only their marble shows.
     pub asking: bool,
 }
@@ -73,6 +77,7 @@ pub fn of(session: &Session, who: usize) -> Shown<'_> {
         flash: 0.0,
         seconds: session.seconds,
         spin: None,
+        level: None,
         asking: false,
     }
 }
@@ -119,6 +124,7 @@ pub fn dome(size: Vec2) -> (Vec2, f32) {
 pub struct Pad {
     tray: MeshId,
     dish: MeshId,
+    level: MeshId,
     well: MeshId,
     lamp: MeshId,
     plaque: MeshId,
@@ -170,6 +176,14 @@ impl Pad {
         };
         dish.tube(&circle(DISH + 0.02, 0.50), 0.085, 0.0, brass);
 
+        let mut level = Mesh::new();
+        let enamel = (Material::Lacquer, Vec3::ONE);
+        level.tube(&circle(LEVEL, 0.0), 0.055, 0.0, enamel);
+        for i in 0..4 {
+            let way = (Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_2)).extend(0.0);
+            level.tube(&[way * LEVEL, way * (LEVEL + 0.42)], 0.055, 0.0, enamel);
+        }
+
         // What the dome sits in, with a seat for each lamp.
         let mut well = Mesh::new();
         let r = 2.75;
@@ -200,6 +214,7 @@ impl Pad {
         Pad {
             tray: renderer.add(tray),
             dish: renderer.add(dish),
+            level: renderer.add(level),
             well: renderer.add(well),
             lamp: renderer.add(lamp),
             plaque: renderer.add(plaque),
@@ -236,11 +251,24 @@ impl Pad {
                 1.0,
             ));
         }
+        // Seen from nearly straight above, a little from the near edge, so everything has a side.
+        let fov_y = 0.42f32;
+        let far = high / 2.0 / (fov_y / 2.0).tan();
+        let eye = Vec3::new(0.0, -0.17, 1.0).normalize() * far;
         if shown.asking {
             dish = Vec2::new(0.0, high * 0.27);
         } else {
             parts.push(part(self.dish, dish.extend(0.0), 1.0));
             parts.push(part(self.well, button.extend(0.0), 1.0));
+            if let Some(level) = shown.level {
+                // Where the marble at rest hides it evenly from the eye, which looks from one side.
+                let (rest, low) = (dish.extend(0.08 + MARBLE), 0.13);
+                let at = eye + (rest - eye) * ((eye.z - low) / (eye.z - rest.z));
+                let mut ring = part(self.level, at, 1.0);
+                ring.tint = srgb(PLUM).lerp(srgb(CREAM), level);
+                ring.glow = level;
+                parts.push(ring);
+            }
         }
 
         // The marble rolls as far as the push says, and really rolls.
@@ -270,13 +298,9 @@ impl Pad {
             self.works(&mut parts, shown, signs, button, sign);
         }
 
-        // Nearly straight down, a little from the near edge, so everything has a side to it.
-        let fov_y = 0.42f32;
-        let away = Vec3::new(0.0, -0.17, 1.0).normalize();
-        let far = high / 2.0 / (fov_y / 2.0).tan();
         Toy {
             camera: Camera {
-                eye: away * far,
+                eye,
                 target: Vec3::ZERO,
                 fov_y,
                 near: far * 0.3,

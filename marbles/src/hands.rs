@@ -14,6 +14,7 @@
 use agg_gui::event::Key;
 use agg_gui::gamepad::{self, buttons};
 use gfg_drive::stick::{FloatingStick, StickPose, StickSettings, Zone};
+use gfg_drive::Lean;
 use glam::Vec2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,6 +170,12 @@ impl Hands {
     /// Whether tilt has been asked for and nothing has come.
     pub fn tilt_silent(&self) -> bool {
         self.steer == Steer::Tilt && self.lean.is_none()
+    }
+
+    /// How the phone leans from what counts as level, while tilt steers.
+    pub fn lean(&self) -> Option<Lean> {
+        let off = (self.lean? - self.level?).as_dvec2();
+        (self.steer == Steer::Tilt).then(|| Lean::of(off.x, off.y))
     }
 
     /// The button's circle on a view of `size`.

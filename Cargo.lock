@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "agg-path-edit",
  "agg-rust",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui-shell"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui-web-shell"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "agg-gui",
  "agg-gui-wgpu",
@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui-wgpu"
-version = "0.11.1"
+version = "0.12.0"
 dependencies = [
  "agg-gui",
  "agg-rust",

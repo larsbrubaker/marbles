@@ -3,6 +3,7 @@
 
 use agg_gui::draw_ctx::DrawCtx;
 use agg_gui::Color;
+use gfg_toy::gauge;
 use glam::Vec2;
 
 use crate::hands::Steer;
@@ -361,8 +362,18 @@ pub fn dim(session: &Session) -> f32 {
     }
 }
 
+/// How the phone leans and where level is, in the corner a right thumb leaves clear.
+fn dial(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
+    let lean = session.hands.lean().filter(|_| !session.net.watching);
+    if let Some(l) = lean {
+        let r = f64::from(32.0 * unit(size));
+        gauge::dial(ctx, (r * 1.6, r * 1.6), r, (l.x, l.y), l.level, PAPER);
+    }
+}
+
 fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
     let u = unit(size);
+    dial(ctx, session, size);
     let cx = size.x / 2.0;
     if session.net.watching {
         let y = size.y * 0.10;

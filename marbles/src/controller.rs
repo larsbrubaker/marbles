@@ -339,6 +339,7 @@ impl Controller {
             flash: self.flash,
             seconds: self.seconds,
             spin: (self.hands.steer == Steer::Swipe).then_some(self.spin),
+            level: self.hands.lean().map(|l| l.level as f32),
             asking: !self.picked,
         }
     }
