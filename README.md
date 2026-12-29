@@ -4,6 +4,8 @@
 
 **[Play it now](https://gf.games/play/marbles/)**: click the picture. Nothing to install.
 
+> Part of the [rust-apps](https://github.com/larsbrubaker/rust-apps) suite — a collection of Rust graphics and geometry libraries by Lars Brubaker.
+
 Glass marbles on toy-box courses, after Marble Madness. The games so far:
 
 - **Levels**: forty-eight long, gentle roads through the six worlds, one to four hundred metres each,
