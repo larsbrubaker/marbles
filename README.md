@@ -1,6 +1,8 @@
 # Marbles
 
-![Six glass marbles on a toy-box course of maple and brass, a red hammer swinging behind them](readme_hero.jpg)
+[![Six glass marbles on a toy-box course of maple and brass, a red hammer swinging behind them](readme_hero.jpg)](https://gf.games/play/marbles/)
+
+**[Play it now](https://gf.games/play/marbles/)**: click the picture. Nothing to install.
 
 Glass marbles on toy-box courses, after Marble Madness. The games so far:
 
