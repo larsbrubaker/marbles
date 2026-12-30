@@ -64,7 +64,13 @@ fn table() -> (Table, String) {
     (table, site)
 }
 
+/// A press on a phone, once it has its seat: the big screen may see a phone before the phone hears
+/// so, and has no buttons to press until then.
 fn act(t: &Table, phone: usize, action: Action) {
+    t.until("the phone's own seat", |t| {
+        let p = t.phones[phone].borrow();
+        p.controller.as_ref().unwrap().seat().is_some()
+    });
     let mut p = t.phones[phone].borrow_mut();
     p.controller.as_mut().unwrap().act(action);
 }
