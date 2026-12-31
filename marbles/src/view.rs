@@ -448,7 +448,11 @@ impl State {
                 stage == Stage::Play || self.online.is_some() && stage == Stage::Lobby
             }
         };
-        if hit.is_some() || !steers {
+        // Where the dial is drawn. The other fingers may be braking all the while.
+        let shown = self.controller.is_some() || self.session.stage == Stage::Play;
+        let size = self.size;
+        let levels = hit.is_none() && steers && shown && self.hands().tap(f.at, size);
+        if hit.is_some() || !steers || levels {
             self.spent.push(f.id);
         }
         if let Some(action) = hit {
@@ -727,6 +731,25 @@ mod tests {
         let all = hud::buttons(&state.session, state.size);
         let b = all.iter().find(|b| b.action == action).expect("the button");
         b.at + b.size / 2.0
+    }
+
+    #[test]
+    fn a_tap_on_the_dial_shorter_than_a_frame_makes_level_and_never_brakes() {
+        let state = State::share();
+        let mut s = state.borrow_mut();
+        s.size = Vec2::new(844.0, 390.0);
+        let size = s.size;
+        s.act(Action::Pick(Steer::Tilt));
+        let lean = |s: &mut State, fingers: &[Finger], x: f64| {
+            let hands = &mut s.session.hands;
+            hands.read(fingers, Some((x, 40.0)), size, 1.0 / 60.0)
+        };
+        lean(&mut s, &[], 0.0);
+        assert!(lean(&mut s, &[], 12.0).0.x > 0.5);
+        let (at, _) = crate::hands::Hands::dial(size);
+        s.pressed(at);
+        assert!(s.spent.contains(&MOUSE), "it is no brake while it is held");
+        assert_eq!(lean(&mut s, &[], 12.0), (Vec2::ZERO, false));
     }
 
     #[test]

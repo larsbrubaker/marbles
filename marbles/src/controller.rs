@@ -147,6 +147,7 @@ impl Controller {
             self.act(Action::Menu);
         }
         self.hands.dome = Some(crate::pad::dome(size));
+        self.hands.dish = Some(crate::pad::dish(size));
         self.hand = match (self.picked, self.held) {
             // A thumb on the board steers nothing.
             (true, None) if self.picking.is_some() => (Vec2::ZERO, false),
@@ -476,7 +477,10 @@ impl Controller {
         } else if self.face.stage == Stage::Lobby {
             (
                 "Roll about while you wait",
-                "START when everyone is in",
+                match self.hands.steer {
+                    Steer::Tilt => "Tap your marble to recenter the tilt",
+                    _ => "START when everyone is in",
+                },
                 PAPER,
             )
         } else {

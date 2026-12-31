@@ -3,7 +3,8 @@
 //! way was used and the three can be compared fairly.
 //!
 //! - **Tilt**: leaning the phone rolls the marble. However the phone is held as a run
-//!   begins, or as the marble comes back from a fall, counts as level. Touching anywhere is the button.
+//!   begins, or as the marble comes back from a fall, counts as level, until a tap on what shows
+//!   its lean says it is as it is held then. Touching anywhere else is the button.
 //! - **Stick**: a stick appears under a thumb on the left; the right side is the button.
 //! - **Swipe**: the screen is a trackball. Swiping spins the marble along, and it runs on for a
 //!   moment after the finger lifts. The button is in the corner.
@@ -71,6 +72,8 @@ pub struct Hands {
     /// Where the button is and how big, when this phone is only a controller: `pad` draws it, and
     /// the rest of the screen steers.
     pub dome: Option<(Vec2, f32)>,
+    /// The marble's dish on such a phone, its middle and how far out the marble reaches.
+    pub dish: Option<(Vec2, f32)>,
     /// Whether the player, or a setting of theirs, refused this page the motion sensor.
     pub refused: bool,
     keys: Vec<Key>,
@@ -93,6 +96,7 @@ impl Hands {
         Hands {
             steer,
             dome: None,
+            dish: None,
             refused: false,
             keys: Vec::new(),
             seen: Vec::new(),
@@ -192,6 +196,26 @@ impl Hands {
     pub fn button(size: Vec2) -> (Vec2, f32) {
         let r = size.min_element() * 0.13;
         (Vec2::new(size.x - r * 1.6, r * 1.6), r)
+    }
+
+    /// The dial that shows how the phone leans, on a view of `size`: its middle and radius, in the
+    /// corner a right thumb leaves clear.
+    pub fn dial(size: Vec2) -> (Vec2, f32) {
+        let r = 32.0 * crate::hud::unit(size);
+        (Vec2::splat(r * 1.6), r)
+    }
+
+    /// A finger came down at `at`: true if it was on what shows a player who tilts how the phone
+    /// leans, or a little outside it, and the phone is level as it is held now.
+    pub fn tap(&mut self, at: Vec2, size: Vec2) -> bool {
+        let (centre, r) = self.dish.unwrap_or_else(|| Hands::dial(size));
+        // Not `lean()`: just after a tap nothing is level until the next reading.
+        let tilts = self.steer == Steer::Tilt && self.lean.is_some();
+        let on = tilts && at.distance(centre) < r * 1.35;
+        if on {
+            self.level = None;
+        }
+        on
     }
 
     /// The push and the button now, `dt` seconds after the last call. `tilt` is the phone's lean
@@ -357,6 +381,27 @@ mod tests {
         assert!(
             h.read(&[finger(1, 9.0, 9.0)], Some((0.0, 40.0)), SIZE, DT)
                 .1
+        );
+    }
+
+    #[test]
+    fn a_tap_on_the_dial_makes_level_what_it_is_now() {
+        let (dial, _) = Hands::dial(SIZE);
+        let dish = (Vec2::new(200.0, 160.0), 100.0);
+        for (dish, at) in [(None, dial), (Some(dish), dish.0)] {
+            let mut h = Hands::new(Steer::Tilt);
+            h.dish = dish;
+            assert!(!h.tap(at, SIZE), "nothing shows a lean yet");
+            let now = Some((12.0, 40.0));
+            h.read(&[], Some((0.0, 40.0)), SIZE, DT);
+            assert!(!h.tap(Vec2::new(600.0, 300.0), SIZE));
+            assert!(h.read(&[], now, SIZE, DT).0.x > 0.5);
+            assert!(h.tap(at, SIZE) && h.tap(at, SIZE), "two landing together");
+            assert_eq!(h.read(&[], now, SIZE, DT).0, Vec2::ZERO);
+        }
+        assert!(
+            !Hands::new(Steer::Stick).tap(dial, SIZE),
+            "a drag has no dial"
         );
     }
 

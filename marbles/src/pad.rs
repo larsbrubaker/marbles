@@ -121,6 +121,16 @@ pub fn dome(size: Vec2) -> (Vec2, f32) {
     (size / 2.0 + p.button * one, 2.75 * one)
 }
 
+/// Where the marble's dish is on a screen of `size`, y up: its middle, and how far out the marble
+/// reaches, or as near the dome as that is on a squarish screen.
+pub fn dish(size: Vec2) -> (Vec2, f32) {
+    let p = places(size.x / size.y.max(1.0));
+    let one = size.y / p.high;
+    let clear = (p.dish.distance(p.button) - 2.75) / 1.35;
+    let r = (TRAVEL + MARBLE).min(clear).max(0.0);
+    (size / 2.0 + p.dish * one, r * one)
+}
+
 pub struct Pad {
     tray: MeshId,
     dish: MeshId,

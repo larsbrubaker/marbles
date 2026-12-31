@@ -6,7 +6,7 @@ use agg_gui::Color;
 use gfg_toy::gauge;
 use glam::Vec2;
 
-use crate::hands::Steer;
+use crate::hands::{Hands, Steer};
 use crate::knockout::{FIRST_TO, NAMES};
 use crate::mode::Mode;
 use crate::night::Night;
@@ -379,12 +379,19 @@ pub fn dim(session: &Session) -> f32 {
     }
 }
 
-/// How the phone leans and where level is, in the corner a right thumb leaves clear.
+/// How the phone leans and where level is. A tap on it is `Hands`' to answer.
 fn dial(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
     let lean = session.hands.lean().filter(|_| !session.net.watching);
     if let Some(l) = lean {
-        let r = f64::from(32.0 * unit(size));
-        gauge::dial(ctx, (r * 1.6, r * 1.6), r, (l.x, l.y), l.level, PAPER);
+        let (at, r) = Hands::dial(size);
+        gauge::dial(
+            ctx,
+            at.as_dvec2().into(),
+            r.into(),
+            (l.x, l.y),
+            l.level,
+            PAPER,
+        );
     }
 }
 
@@ -524,6 +531,10 @@ fn play(ctx: &mut dyn DrawCtx, session: &Session, size: Vec2) {
             _ => "Hold the button to brake, let go to burst",
         };
         banner(ctx, button, cx, y - 22.0 * u, 13.0 * u, PAPER);
+        if session.hands.steer == Steer::Tilt {
+            let how = "Tap the dial to recenter";
+            banner(ctx, how, cx, y - 42.0 * u, 13.0 * u, PAPER);
+        }
     }
 }
 
