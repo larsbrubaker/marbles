@@ -1,0 +1,39 @@
+# Release builds of Marbles, through the rust-apps family's shared release workflow in
+# NativeInstaller: a Linux tar.gz, a Windows zip and setup exe, and a macOS universal zip.
+#
+# A tag `v*` (matching the workspace version) builds everything and publishes a GitHub Release.
+# A manual run (workflow_dispatch) only builds the packages and keeps them as workflow artifacts.
+#
+# Friends online must run the very same game (`marbles/build.rs`), so release whenever the site gets
+# a new one: until then those who play on a desktop and those in a browser cannot meet.
+#
+# The uninstall GUID identifies Marbles' install on every PC: it must never change.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: larsbrubaker/NativeInstaller/.github/workflows/rust-app-release.yml@main
+    with:
+      name: Marbles
+      id: marbles
+      package: marbles-native
+      bin: marbles
+      siblings: GFG-Engine box3d-rust agg-gui agg-rust tess2-rust
+      linux-packages: libasound2-dev libudev-dev
+      ico: assets/icon/marbles.ico
+      png: assets/icon/marbles-1024.png
+      uninstall-guid: "{BC8ABF25-6181-4ABC-85F6-040E50D488FF}"
+      # With the lettering's license (SIL OFL 1.1).
+      files: >-
+        README.md
+        LICENSE
+        marbles/assets/TitanOne-OFL.txt
+      macos-category: public.app-category.arcade-games

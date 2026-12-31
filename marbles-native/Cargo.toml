@@ -1,4 +1,4 @@
-# Marbles in a desktop window, for working on it: no sound, no tilt.
+# Marbles on a desktop: the window, the sound, and what is kept from one time to the next.
 [package]
 name = "marbles-native"
 version.workspace = true
@@ -6,10 +6,17 @@ edition.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "marbles"
+path = "src/main.rs"
+
 [dependencies]
 marbles = { workspace = true }
+marbles-sound = { workspace = true }
 agg-gui = { workspace = true }
 agg-gui-shell = { workspace = true }
+cpal = "0.17"
+dirs = "6"
 
 [lints]
 workspace = true

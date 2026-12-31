@@ -3,10 +3,10 @@
 #
 # The engine (GFG-Engine) and our libraries (box3d-rust, agg-gui and the agg-rust and tess2-rust
 # it stands on) come from the checkouts beside this one; README.md lists them.
-# `cargo run` opens the native game.
+# `cargo run` opens the native game. `.github/workflows/release.yml` makes its downloads.
 [workspace]
 resolver = "2"
-members = ["marbles", "marbles-web", "marbles-native", "marbles-mcp"]
+members = ["marbles", "marbles-sound", "marbles-web", "marbles-native", "marbles-mcp"]
 default-members = ["marbles-native"]
 
 [workspace.package]
@@ -22,6 +22,7 @@ undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
 marbles = { path = "marbles" }
+marbles-sound = { path = "marbles-sound" }
 box3d-rust = { path = "../box3d-rust", version = "0.5.0" }
 gfg-scene = { path = "../GFG-Engine/crates/gfg-scene" }
 gfg-toy = { path = "../GFG-Engine/crates/gfg-toy" }
@@ -31,10 +32,10 @@ gfg-page = { path = "../GFG-Engine/crates/gfg-page" }
 gfg-pad = { path = "../GFG-Engine/crates/gfg-pad" }
 gfg-net = { path = "../GFG-Engine/crates/gfg-net" }
 gfg-stamp = { path = "../GFG-Engine/crates/gfg-stamp" }
-agg-gui = { version = ">=0.9.0, <0.11", default-features = false }
-agg-gui-wgpu = { version = ">=0.11.0, <0.13", default-features = false }
-agg-gui-shell = { version = ">=0.11.0, <0.13" }
-agg-gui-web-shell = { version = ">=0.10.0, <0.12", default-features = false }
+agg-gui = { version = "0.11", default-features = false }
+agg-gui-wgpu = { version = "0.13", default-features = false }
+agg-gui-shell = "0.13"
+agg-gui-web-shell = { version = "0.12", default-features = false }
 # The same sums on every machine: its fast ones on a Mac add in another order than a browser does,
 # and friends online must agree to the last bit.
 glam = { version = "0.30", default-features = false, features = ["std", "scalar-math"] }
@@ -59,6 +60,9 @@ opt-level = "z"
 strip = "symbols"
 
 [profile.release.package.marbles]
+opt-level = 3
+
+[profile.release.package.marbles-sound]
 opt-level = 3
 
 [profile.release.package.box3d-rust]

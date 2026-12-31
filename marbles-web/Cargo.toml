@@ -21,6 +21,7 @@ crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 marbles = { workspace = true }
+marbles-sound = { workspace = true }
 gfg-pad = { workspace = true }
 gfg-page = { workspace = true }
 gfg-toy = { workspace = true }

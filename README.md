@@ -3,13 +3,14 @@
 [![Six glass marbles on a toy-box course of maple and brass, a red hammer swinging behind them](readme_hero.jpg)](https://gf.games/play/marbles/)
 
 **[Play it now](https://gf.games/play/marbles/)**: click the picture. Nothing to install.
+Or **[download it](https://github.com/larsbrubaker/marbles/releases/latest)** for Windows, macOS or Linux.
 
 > Part of the [rust-apps](https://github.com/larsbrubaker/rust-apps) suite — a collection of Rust graphics and geometry libraries by Lars Brubaker.
 
 Glass marbles on toy-box courses, after Marble Madness. The games so far:
 
 - **Levels**: forty-eight long, gentle roads through the six worlds, one to four hundred metres each,
-  with a checkpoint at nearly every turn. Finished levels and best times are kept in the browser.
+  with a checkpoint at nearly every turn. Finished levels and best times are kept on your device.
   Each is a few hundred bytes of text in `marbles/levels/` (`marbles/src/level.rs` says what the
   lines mean), and a test rolls every one to its finish.
 - **Race**, alone against the clock or up to eight against each other, on six courses, each a
@@ -36,9 +37,9 @@ cargo run
 
 opens the desktop game. Pick **Stick** or **Swipe** and drag with the mouse, or steer with the
 arrow keys or a gamepad. Hold the red button to brake; let go once it is hot to burst away.
-Sound, music and tilt are only in the browser version. Each world has its own tune, written as a few lines
-of text and played by the browser's oscillators, so there is nothing to download; "Music: on" at the foot of
-the opening screen turns it off, and the browser remembers.
+Tilt needs a phone: play there, or use one as the controller. Each world has its own tune, written as a few lines
+of text and played by plain waves, as every sound is; "Music: on" at the foot of
+the opening screen turns it off, and it stays off.
 
 In Knockout a token comes up now and then. Roll over it and your marble is steel (heavy), rubber (its
 burst is a hop, even over a hole), a ghost (marbles pass through it) or a magnet (it drags the others)
@@ -124,7 +125,8 @@ relay, brings controllers and friends into it, and shows what each one shows (`p
 | Crate | What it is |
 | --- | --- |
 | `marbles` | The game: course and arena, simulation, bots, steering, camera, lettering, and both ends of a party: the big screen (`party`, `lobby`) and the phone (`controller`). No window, no browser. |
-| `marbles-native` | A desktop window round it. |
+| `marbles-sound` | What every sound is made of, and the synthesiser that makes them on a desktop. |
+| `marbles-native` | A desktop window round it, with sound; it keeps times, ghosts and the music's switch in a `marbles` folder among your own application data. |
 | `marbles-web`, `web/` | A browser round it, with sound; the page, its build and its server. |
 | `marbles-mcp` | The game with no window, for AI clients. |
 
