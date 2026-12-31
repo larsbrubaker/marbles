@@ -32,10 +32,10 @@ gfg-page = { path = "../GFG-Engine/crates/gfg-page" }
 gfg-pad = { path = "../GFG-Engine/crates/gfg-pad" }
 gfg-net = { path = "../GFG-Engine/crates/gfg-net" }
 gfg-stamp = { path = "../GFG-Engine/crates/gfg-stamp" }
-agg-gui = { version = "0.11", default-features = false }
-agg-gui-wgpu = { version = "0.13", default-features = false }
-agg-gui-shell = "0.13"
-agg-gui-web-shell = { version = "0.12", default-features = false }
+agg-gui = { version = ">=0.10.0, <0.12", default-features = false }
+agg-gui-wgpu = { version = ">=0.12.0, <0.14", default-features = false }
+agg-gui-shell = { version = ">=0.12.0, <0.14" }
+agg-gui-web-shell = { version = ">=0.11.0, <0.13", default-features = false }
 # The same sums on every machine: its fast ones on a Mac add in another order than a browser does,
 # and friends online must agree to the last bit.
 glam = { version = "0.30", default-features = false, features = ["std", "scalar-math"] }
