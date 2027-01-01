@@ -10,7 +10,7 @@ members = ["marbles", "marbles-sound", "marbles-web", "marbles-native", "marbles
 default-members = ["marbles-native"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 authors = ["Lars Brubaker"]
 publish = false
